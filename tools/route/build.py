@@ -251,11 +251,14 @@ def main():
     all_bridge = np.concatenate([t["bridge"] for t in tracks.values()])
 
     def ground(x, y):
-        """DEM, levelled to just under the rails beside the track except at bridges."""
+        """DEM, levelled to just under the rails beside the track. At bridges it is only
+        lowered, so roads and rivers keep their depth but abutments never cover the rails."""
         z = dem(x, y)
         d, i = tree.query(np.column_stack([x, y]))
-        w = np.clip((14 - d) / 8, 0, 1) * ~all_bridge[i]
-        return z * (1 - w) + (all_z[i] - 0.75) * w
+        w = np.clip((14 - d) / 8, 0, 1)
+        level = all_z[i] - 0.75
+        level = np.where(all_bridge[i], np.minimum(z, level), level)
+        return z * (1 - w) + level * w
 
     # Near terrain: 500 m chunks of float32 heights, concatenated in key order.
     n = CHUNK // CELL + 1

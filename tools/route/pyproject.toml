@@ -1,0 +1,7 @@
+[project]
+name = "route-pipeline"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["numpy", "scipy", "pyproj", "tifffile", "imagecodecs"]
+[tool.uv]
+package = false

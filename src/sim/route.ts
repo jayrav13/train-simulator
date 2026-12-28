@@ -1,0 +1,59 @@
+/** Route geometry: a single main track sampled at even spacing, addressed by chainage in metres. */
+export interface RouteData {
+  name: string;
+  attribution: string;
+  /** Sample spacing, m */
+  step: number;
+  /** Local metres: x east, y north, z up. */
+  x: number[];
+  y: number[];
+  z: number[];
+  /** Rise over run, positive uphill in the direction of travel. */
+  grade: number[];
+  /** 1/m, positive for a left-hand curve. */
+  curvature: number[];
+  /** Speed limits: each applies from `s` until the next entry. */
+  speedLimits: { s: number; mph: number }[];
+  stations: { name: string; s: number }[];
+  mileposts: { mile: number; s: number }[];
+}
+
+export class Route {
+  readonly length: number;
+
+  constructor(readonly data: RouteData) {
+    this.length = (data.x.length - 1) * data.step;
+  }
+
+  private sample(a: number[], s: number): number {
+    const f = Math.min(Math.max(s / this.data.step, 0), a.length - 1);
+    const i = Math.min(Math.floor(f), a.length - 2);
+    return a[i] + (a[i + 1] - a[i]) * (f - i);
+  }
+
+  grade(s: number) { return this.sample(this.data.grade, s); }
+  curvature(s: number) { return this.sample(this.data.curvature, s); }
+  position(s: number) {
+    return { x: this.sample(this.data.x, s), y: this.sample(this.data.y, s), z: this.sample(this.data.z, s) };
+  }
+
+  /** Limit at a point, mph. */
+  limitAt(s: number): number {
+    let mph = this.data.speedLimits[0].mph;
+    for (const l of this.data.speedLimits) {
+      if (l.s > s) break;
+      mph = l.mph;
+    }
+    return mph;
+  }
+
+  /** Most restrictive limit anywhere under the train. */
+  limitOver(rear: number, front: number): number {
+    let mph = this.limitAt(rear);
+    for (const l of this.data.speedLimits) if (l.s > rear && l.s <= front) mph = Math.min(mph, l.mph);
+    return mph;
+  }
+
+  nextLimitChange(s: number) { return this.data.speedLimits.find((l) => l.s > s); }
+  nextStation(s: number) { return this.data.stations.find((st) => st.s > s); }
+}

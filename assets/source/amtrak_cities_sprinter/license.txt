@@ -1,0 +1,11 @@
+Model Information:
+* title:	Amtrak Cities Sprinter
+* source:	https://sketchfab.com/3d-models/amtrak-cities-sprinter-0464d9762dd647ff81bec2e1a165fed3
+* author:	Mavis_Ow (https://sketchfab.com/Mavis_Ow)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Amtrak Cities Sprinter" (https://sketchfab.com/3d-models/amtrak-cities-sprinter-0464d9762dd647ff81bec2e1a165fed3) by Mavis_Ow (https://sketchfab.com/Mavis_Ow) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

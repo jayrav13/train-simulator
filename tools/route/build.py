@@ -1,0 +1,319 @@
+"""Build public/route from cached raw data (downloading whatever is missing).
+
+Coordinates are UTM 18N metres relative to Trenton station: x east, y north, z up (NAVD88).
+UTM distances here are about 0.04% short of true ground distance, which is ignored.
+"""
+
+import json
+import shutil
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+import tifffile
+from pyproj import Transformer
+from scipy.interpolate import make_smoothing_spline, splev, splprep
+from scipy.ndimage import map_coordinates
+from scipy.spatial import cKDTree
+
+import fetch
+from config import (CACHE, COARSE_BOUNDS, COARSE_RES, CRS, HAMILTON, OUT, PRINCETON_JN, ROOT,
+                    TRENTON)
+
+STEP = 5.0  # track sample spacing
+MAX_GRADE = 0.025
+MIN_RADIUS = 250.0
+MAX_SHIFT = 1.5  # furthest the smoothed track may move from the OSM line
+CHUNK, CELL, FAR_CELL = 500, 5, 50  # terrain chunk size, near and far grid spacing
+NEAR = 400.0  # near terrain extends this far from the track
+
+to_utm = Transformer.from_crs("EPSG:4326", CRS)
+OX, OY = to_utm.transform(*TRENTON)
+
+
+def project(lat, lon):
+    x, y = to_utm.transform(lat, lon)
+    return np.column_stack([np.asarray(x) - OX, np.asarray(y) - OY])
+
+
+def geometry(way):
+    return project([p["lat"] for p in way["geometry"]], [p["lon"] for p in way["geometry"]])
+
+
+def chainage(p):
+    return np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
+
+
+def stitch(ways):
+    """Join ways sharing end nodes into one polyline running south to north."""
+    left = list(ways)
+    nodes, pts, tags = [], None, []
+
+    def oriented(w, first):
+        g = geometry(w)
+        return (w["nodes"], g) if w["nodes"][0] == first else (w["nodes"][::-1], g[::-1])
+
+    ends = {}
+    for w in left:
+        for n in (w["nodes"][0], w["nodes"][-1]):
+            ends[n] = ends.get(n, 0) + 1
+    loose = [n for n, c in ends.items() if c == 1]
+    if len(loose) != 2:
+        raise SystemExit(f"track is not one continuous line: {len(loose)} loose ends")
+    lat = {n: p["lat"] for w in left for n, p in zip(w["nodes"], w["geometry"])}
+    at = min(loose, key=lat.get)
+    while left:
+        w = next((w for w in left if at in (w["nodes"][0], w["nodes"][-1])), None)
+        if w is None:
+            raise SystemExit("gap in track")
+        left.remove(w)
+        n, g = oriented(w, at)
+        start = 0 if pts is None else len(pts) - 1
+        pts = g if pts is None else np.vstack([pts, g[1:]])
+        nodes += n if not nodes else n[1:]
+        tags.append((start, len(pts) - 1, w["tags"]))
+        at = n[-1]
+    return pts, tags
+
+
+def nearest_s(p, points):
+    """Chainage and distance of the closest point on polyline p."""
+    s, a, d = chainage(p), p[:-1], np.diff(p, axis=0)
+    out = []
+    for q in np.atleast_2d(points):
+        t = np.clip(((q - a) * d).sum(1) / (d * d).sum(1), 0, 1)
+        dist = np.hypot(*(a + d * t[:, None] - q).T)
+        i = dist.argmin()
+        out.append((s[i] + t[i] * (s[i + 1] - s[i]), dist[i]))
+    return np.array(out)
+
+
+def smooth_plan(p):
+    """Curvature-continuous track sampled every STEP metres, with signed curvature."""
+    s = chainage(p)
+    grid = np.arange(0, s[-1], 10.0)
+    dense = np.column_stack([np.interp(grid, s, p[:, k]) for k in (0, 1)])
+    tck, u = splprep(dense.T, u=grid, s=len(grid) * 0.15**2, k=5)
+    fine = np.arange(0, grid[-1], 0.5)
+    q = np.column_stack(splev(fine, tck))
+    arc = chainage(q)
+    t = np.interp(np.arange(0, arc[-1], STEP), arc, fine)
+    q = np.column_stack(splev(t, tck))
+    (dx, dy), (ex, ey) = splev(t, tck, 1), splev(t, tck, 2)
+    return q, (dx * ey - dy * ex) / np.hypot(dx, dy) ** 3
+
+
+def read_grid(name):
+    a = tifffile.imread(CACHE / name).astype(float)
+    a[(a < -100) | (a > 1000)] = np.nan
+    return a
+
+
+class Dem:
+    """1 m tiles where available, 10 m grid elsewhere. Input is local metres."""
+
+    def __init__(self, tiles):
+        self.fine = {t: read_grid(f"dem_{t[0]}_{t[1]}.tif") for t in tiles}
+        self.coarse = read_grid("dem_coarse.tif")
+
+    @staticmethod
+    def pick(a, x, y, x0, y1, res):
+        return map_coordinates(a, [(y1 - y) / res - 0.5, (x - x0) / res - 0.5], order=1, mode="nearest")
+
+    def __call__(self, x, y):
+        x, y = np.asarray(x, float) + OX, np.asarray(y, float) + OY
+        z = self.pick(self.coarse, x, y, COARSE_BOUNDS[0], COARSE_BOUNDS[3], COARSE_RES)
+        tx, ty = np.floor(x / 1000).astype(int), np.floor(y / 1000).astype(int)
+        for (i, j), a in self.fine.items():
+            m = (tx == i) & (ty == j)
+            if m.any():
+                f = self.pick(a, x[m], y[m], i * 1000, (j + 1) * 1000, 1)
+                z[m] = np.where(np.isnan(f), z[m], f)
+        return z
+
+
+def profile(q, bridge, dem):
+    """Rail height: bare-earth DEM, bridged across spans where it drops away, then smoothed."""
+    s = np.arange(len(q)) * STEP
+    z = dem(q[:, 0], q[:, 1])
+    ok = ~bridge & ~np.isnan(z)
+    z = np.interp(s, s[ok], z[ok])
+    spline = make_smoothing_spline(s, z, lam=3e6)
+    return spline(s), spline.derivative()(s), z
+
+
+def mph(tag):
+    return int(tag.split()[0]) if tag and tag.endswith("mph") else None
+
+
+def height(tags, area):
+    """Few buildings are tagged with a height, so guess from use and footprint."""
+    try:
+        if "height" in tags:
+            return float(tags["height"].split()[0])
+        if "building:levels" in tags:
+            return float(tags["building:levels"]) * 3.3 + 1
+    except ValueError:
+        pass
+    if tags["building"] in ("garage", "garages", "shed", "carport"):
+        return 3.0
+    return 9.0 if area > 2000 else 7.0 if area > 60 else 3.5
+
+
+def r(a, n=3):
+    return np.round(np.asarray(a, float), n).tolist()
+
+
+def main():
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with ThreadPoolExecutor(2) as ex:
+        list(ex.map(lambda f: print(f()), [fetch.fetch_osm, fetch.fetch_coarse]))
+    conf = json.loads((ROOT / "data/nec-trenton-pj/overrides.json").read_text())
+    osm = json.loads((CACHE / "osm.json").read_text())["elements"]
+    rails = [e for e in osm if e["type"] == "way" and e["tags"].get("railway") == "rail"]
+    stops = {"Trenton": TRENTON, "Hamilton": HAMILTON, "Princeton Junction": PRINCETON_JN}
+    stop_xy = np.vstack([project([a], [b]) for a, b in stops.values()])
+
+    tracks, errors = {}, []
+    for ref in "1234":
+        raw, tags = stitch([w for w in rails if w["tags"].get("railway:track_ref") == ref])
+        rs = chainage(raw)
+        at = nearest_s(raw, stop_xy)[:, 0]
+        lo, hi = at[0] - conf["marginBefore"], at[-1] + conf["marginAfter"]
+        ends = np.column_stack([np.interp([lo, hi], rs, raw[:, k]) for k in (0, 1)])
+        clip = np.vstack([ends[:1], raw[(rs > lo) & (rs < hi)], ends[1:]])
+        q, curv = smooth_plan(clip)
+        s = np.arange(len(q)) * STEP
+        shift = nearest_s(clip, q[::4])[:, 1].max()
+
+        bridge = np.zeros(len(q), bool)
+        limits, last = [], None
+        for a, b, t in tags:
+            sa, sb = (max(v - lo, 0) for v in (rs[a], rs[b]))
+            if t.get("bridge", "no") != "no":
+                bridge |= (s > sa - 15) & (s < sb + 15)
+            limit = mph(t.get("maxspeed")) or last
+            if sb > 0 and sa < s[-1] and limit and limit != last:
+                limits.append({"s": round(float(sa), 1), "mph": limit})
+            last = limit
+        limits[0]["s"] = 0
+        tracks[ref] = {"q": q, "curv": curv, "bridge": bridge, "limits": limits, "clip": clip}
+        radius = 1 / np.abs(curv).max()
+        print(f"track {ref}: {s[-1]:.0f} m, min radius {radius:.0f} m, max shift {shift:.2f} m, limits {limits}")
+        if radius < MIN_RADIUS:
+            errors.append(f"track {ref}: radius {radius:.0f} m")
+        if shift > MAX_SHIFT:
+            errors.append(f"track {ref}: smoothing moved it {shift:.2f} m")
+
+    every = np.vstack([t["q"] for t in tracks.values()])
+    tree = cKDTree(every)
+    pad = np.array([[dx, dy] for dx in (-100, 0, 100) for dy in (-100, 0, 100)])
+    km = np.floor((every[::10, None] + pad + [OX, OY]) / 1000).astype(int).reshape(-1, 2)
+    tiles = sorted(set(map(tuple, km.tolist())))
+    print(f"{len(tiles)} fine DEM tiles")
+    fetch.fetch_fine(tiles)
+    dem = Dem(tiles)
+
+    # The four tracks share one formation, so they share the player track's profile.
+    ref = tracks[conf["playerTrack"]]
+    zref, gref, zraw = profile(ref["q"], ref["bridge"], dem)
+    ref_tree = cKDTree(ref["q"])
+    for t in tracks.values():
+        i = ref_tree.query(t["q"])[1]
+        t["z"], t["grade"] = zref[i], gref[i]
+    print(f"max grade {np.abs(gref).max():.2%}, profile vs DEM: median {np.median(np.abs(zref - zraw)):.2f} m, "
+          f"max {np.abs(zref - zraw).max():.2f} m, z {zref.min():.1f} to {zref.max():.1f}")
+    if np.abs(gref).max() > MAX_GRADE:
+        errors.append(f"grade {np.abs(gref).max():.2%}")
+
+    q = ref["q"]
+    stations = [{"name": n, "s": round(float(v[0]), 1)} for n, v in zip(stops, nearest_s(q, stop_xy))]
+    miles = {}
+    for e in osm:
+        if e["type"] == "node" and e["tags"].get("railway") == "milestone":
+            v, d = nearest_s(q, project([e["lat"]], [e["lon"]]))[0]
+            if d < 25 and 0 < v < len(q) * STEP - 10:
+                miles.setdefault(int(e["tags"]["railway:position"][3:]), []).append(v)
+    mileposts = sorted(({"mile": m, "s": round(float(np.mean(v)), 1)} for m, v in miles.items()), key=lambda m: m["s"])
+    print("stations", stations)
+    gaps = np.diff([m["s"] for m in mileposts])
+    print("milepost spacing", gaps.round())
+    # Single markers can be misplaced (MP 54 is about 250 m off), but the total must agree.
+    if abs(gaps.mean() / 1609.34 - 1) > 0.005 or np.abs(gaps - 1609.34).max() > 300:
+        errors.append("track length disagrees with the mileposts")
+    if errors:
+        raise SystemExit("ROUTE INVALID\n" + "\n".join(errors))
+
+    tmp = OUT.with_name("route.tmp")
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+
+    all_z = np.concatenate([t["z"] for t in tracks.values()])
+    all_bridge = np.concatenate([t["bridge"] for t in tracks.values()])
+
+    def ground(x, y):
+        """DEM, levelled to just under the rails beside the track except at bridges."""
+        z = dem(x, y)
+        d, i = tree.query(np.column_stack([x, y]))
+        w = np.clip((14 - d) / 8, 0, 1) * ~all_bridge[i]
+        return z * (1 - w) + (all_z[i] - 0.75) * w
+
+    # Near terrain: 500 m chunks of float32 heights, concatenated in key order.
+    n = CHUNK // CELL + 1
+    around = np.array([[a, b] for a in (-NEAR, 0, NEAR) for b in (-NEAR, 0, NEAR)])
+    keys = sorted(set(map(tuple, np.floor((every[::10, None] + around) / CHUNK).astype(int).reshape(-1, 2).tolist())))
+
+    def chunk(k):
+        gx, gy = np.meshgrid(k[0] * CHUNK + np.arange(n) * CELL, k[1] * CHUNK + np.arange(n) * CELL)
+        return ground(gx.ravel(), gy.ravel()).astype("<f4")
+
+    with ThreadPoolExecutor() as ex:
+        (tmp / "terrain.bin").write_bytes(b"".join(c.tobytes() for c in ex.map(chunk, keys)))
+
+    fx0, fy0 = np.ceil((np.array(COARSE_BOUNDS[:2]) + 50 - [OX, OY]) / FAR_CELL) * FAR_CELL
+    fx1, fy1 = np.floor((np.array(COARSE_BOUNDS[2:]) - 50 - [OX, OY]) / FAR_CELL) * FAR_CELL
+    xs, ys = np.arange(fx0, fx1 + 1, FAR_CELL), np.arange(fy0, fy1 + 1, FAR_CELL)
+    gx, gy = np.meshgrid(xs, ys)
+    far = dem(gx.ravel(), gy.ravel()).astype("<f4")
+    (tmp / "far.bin").write_bytes(far.tobytes())
+
+    buildings, platforms = [], []
+    for e in osm:
+        if e["type"] != "way" or "geometry" not in e:
+            continue
+        t = e["tags"]
+        if not ("building" in t or t.get("railway") == "platform"):
+            continue
+        g = geometry(e)
+        d, i = tree.query(g)
+        if t.get("railway") == "platform":
+            if d.min() < 10:
+                platforms.append({"p": r(g, 2), "z": round(float(all_z[i[d.argmin()]]), 2)})
+            continue
+        if d.min() > 1000 or len(g) < 4 or d.min() < 2.2:
+            continue
+        area = abs(np.dot(g[:-1, 0], g[1:, 1]) - np.dot(g[1:, 0], g[:-1, 1])) / 2
+        buildings.append({"p": r(g[:-1], 1), "z": round(float(np.nanmin(dem(g[:, 0], g[:, 1]))), 1),
+                          "h": round(height(t, area), 1)})
+    (tmp / "scenery.json").write_text(json.dumps({"buildings": buildings, "platforms": platforms}, separators=(",", ":")))
+
+    (tmp / "route.json").write_text(json.dumps({
+        "name": conf["name"],
+        "attribution": "Track, stations and buildings © OpenStreetMap contributors (ODbL). Elevation: USGS 3DEP.",
+        "step": STEP,
+        "playerTrack": conf["playerTrack"],
+        "tracks": {k: {"x": r(t["q"][:, 0]), "y": r(t["q"][:, 1]), "z": r(t["z"]), "grade": r(t["grade"], 6),
+                       "curvature": r(t["curv"], 7), "speedLimits": t["limits"]} for k, t in tracks.items()},
+        "stations": stations,
+        "mileposts": mileposts,
+        "terrain": {"chunk": CHUNK, "cell": CELL, "keys": keys,
+                    "far": {"x0": float(fx0), "y0": float(fy0), "cell": FAR_CELL, "nx": len(xs), "ny": len(ys)}},
+    }, separators=(",", ":")))
+    shutil.rmtree(OUT, ignore_errors=True)
+    tmp.rename(OUT)
+    print(f"{len(keys)} terrain chunks, {len(buildings)} buildings, {len(platforms)} platforms")
+    for f in sorted(OUT.iterdir()):
+        print(f"  {f.name} {f.stat().st_size / 1e6:.2f} MB")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Route profile</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root { color-scheme: light dark; --page: light-dark(#f9f9f9, #0b0b0b); --surface: light-dark(#fff, #191919); --ink: light-dark(#191919, #efefef); --ink2: light-dark(#666, #9c9c9c); --grid: light-dark(#e7e7e7, #303030); --axis: light-dark(#c2c2c2, #474747); --series: light-dark(#257de0, #338ced); }
+    body { margin: 0 auto; max-width: 1100px; padding: 24px; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }
+    h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 14px; margin: 0 0 6px; }
+    p { color: var(--ink2); margin: 0 0 16px; }
+    figure { margin: 0 0 12px; padding: 14px 16px; background: var(--surface); border-radius: 8px; }
+    svg { display: block; width: 100%; height: auto; overflow: visible; }
+    text { fill: var(--ink2); font-size: 11px; }
+    .line { fill: none; stroke: var(--series); stroke-width: 2; stroke-linejoin: round; }
+    .grid { stroke: var(--grid); } .axis { stroke: var(--axis); } .hair { stroke: var(--ink2); }
+    .dot { fill: var(--series); stroke: var(--surface); stroke-width: 2; }
+    #tip { position: fixed; pointer-events: none; padding: 8px 10px; background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; white-space: pre; visibility: hidden; font-variant-numeric: tabular-nums; }
+    table { border-collapse: collapse; } th, td { padding: 4px 16px 4px 0; text-align: left; font-variant-numeric: tabular-nums; } th { color: var(--ink2); font-weight: 500; }
+  </style>
+</head>
+<body>
+  <h1 id="title">Loading…</h1>
+  <p>Player track, south to north. Hover any chart to read every value at that point.</p>
+  <main id="charts"></main>
+  <figure><h2>Values every kilometre</h2><table id="table"></table></figure>
+  <p id="credit"></p>
+  <div id="tip"></div>
+  <script type="module" src="/src/profile.ts"></script>
+</body>
+</html>

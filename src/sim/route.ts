@@ -1,3 +1,12 @@
+export interface Station {
+  name: string;
+  s: number;
+  /** Platform extent beside the player track */
+  platform: [number, number];
+  /** Where the front of the train should stop */
+  mark: number;
+}
+
 /** Route geometry: a single main track sampled at even spacing, addressed by chainage in metres. */
 export interface RouteData {
   name: string;
@@ -14,7 +23,7 @@ export interface RouteData {
   curvature: number[];
   /** Speed limits: each applies from `s` until the next entry. */
   speedLimits: { s: number; mph: number }[];
-  stations: { name: string; s: number }[];
+  stations: Station[];
   mileposts: { mile: number; s: number }[];
 }
 
@@ -55,5 +64,8 @@ export class Route {
   }
 
   nextLimitChange(s: number) { return this.data.speedLimits.find((l) => l.s > s); }
-  nextStation(s: number) { return this.data.stations.find((st) => st.s > s); }
+  /** Next station whose stop mark has not been passed by more than `tolerance`. */
+  nextStation(front: number, tolerance = 0) {
+    return this.data.stations.find((st) => st.mark + tolerance > front);
+  }
 }

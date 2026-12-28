@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Train Simulator</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/src/ui/style.css">
+</head>
+<body>
+  <div id="view"></div>
+  <div id="status" role="status">Loading route…</div>
+  <section class="panel" aria-label="Train">
+    <div class="speed"><b data-hud="speed">0</b><span>mph</span><i title="Speed limit" data-hud="limit">0</i></div>
+    <div class="lever"><span>Power</span><div><s class="power" data-hud="throttleBar"></s></div><em data-hud="throttleValue"></em></div>
+    <div class="lever"><span>Brake</span><div><s class="brake" data-hud="brakeBar"></s></div><em data-hud="brakeValue"></em></div>
+    <dl>
+      <dt>Next limit</dt><dd data-hud="next"></dd>
+      <dt>Station</dt><dd data-hud="station"></dd>
+      <dt>Grade</dt><dd data-hud="grade"></dd>
+      <dt>Tractive effort</dt><dd data-hud="effort"></dd>
+      <dt>Direction</dt><dd data-hud="direction"></dd>
+    </dl>
+  </section>
+  <footer>
+    <span><kbd>A</kbd> release brakes, <kbd>D</kbd> apply &nbsp; <kbd>W</kbd>/<kbd>S</kbd> power &nbsp; <kbd>Space</kbd> emergency &nbsp; <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> camera &nbsp; <kbd>P</kbd> pause</span>
+    <span><span data-hud="fps"></span> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, USGS 3DEP</span>
+  </footer>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

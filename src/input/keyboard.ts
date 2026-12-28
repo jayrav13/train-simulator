@@ -1,0 +1,33 @@
+import type { Train } from '../sim/train';
+import { clamp } from '../sim/units';
+
+/** Held keys move the levers; pressed keys trigger actions. */
+export class Keyboard {
+  private readonly held = new Set<string>();
+
+  constructor(private readonly train: Train, actions: Record<string, () => void>) {
+    window.addEventListener('keydown', (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      this.held.add(e.code);
+      if (e.repeat) return;
+      const c = train.controls;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (!c.emergency) Object.assign(c, { emergency: true, throttle: 0 });
+        else if (Math.abs(train.speed) < 0.01) Object.assign(c, { emergency: false, brake: 1 });
+      }
+      if (e.code === 'KeyR' && Math.abs(train.speed) < 0.01 && c.throttle === 0) c.reverser = c.reverser === 1 ? -1 : 1;
+      actions[e.code]?.();
+    });
+    window.addEventListener('keyup', (e) => this.held.delete(e.code));
+    window.addEventListener('blur', () => this.held.clear());
+  }
+
+  update(dt: number) {
+    const c = this.train.controls;
+    const axis = (more: string, less: string) => Number(this.held.has(more)) - Number(this.held.has(less));
+    c.throttle = clamp(c.throttle + axis('KeyW', 'KeyS') * 0.5 * dt, 0, 1);
+    c.brake = clamp(c.brake + axis('KeyD', 'KeyA') * 0.5 * dt, 0, 1);
+    if (c.brake > 0 || c.emergency) c.throttle = 0;
+  }
+}

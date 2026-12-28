@@ -294,6 +294,18 @@ def main():
         area = abs(np.dot(g[:-1, 0], g[1:, 1]) - np.dot(g[1:, 0], g[:-1, 1])) / 2
         buildings.append({"p": r(g[:-1], 1), "z": round(float(np.nanmin(dem(g[:, 0], g[:, 1]))), 1),
                           "h": round(height(t, area), 1)})
+    # A northbound train stops with its nose 20 m short of the far platform end.
+    for st in stations:
+        spans = []
+        for pl in platforms:
+            near = nearest_s(q, np.array(pl["p"]))
+            if near[:, 1].min() < 4 and abs(near[:, 0].mean() - st["s"]) < 300:
+                spans.append((near[:, 0].min(), near[:, 0].max()))
+        if len(spans) != 1:
+            raise SystemExit(f"{st['name']}: expected one platform beside the player track, found {len(spans)}")
+        st["platform"] = r(spans[0], 1)
+        st["mark"] = round(float(spans[0][1]) - 20, 1)
+    print("platforms", stations)
     (tmp / "scenery.json").write_text(json.dumps({"buildings": buildings, "platforms": platforms}, separators=(",", ":")))
 
     (tmp / "route.json").write_text(json.dumps({

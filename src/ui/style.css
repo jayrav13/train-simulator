@@ -2,7 +2,7 @@
 body { margin: 0; overflow: hidden; background: #b9cfe0; color: #f2f4f5; font: 14px/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 #view canvas { display: block; touch-action: none; }
 #status { position: fixed; inset: 40% 0 auto; text-align: center; font-size: 22px; text-shadow: 0 1px 6px #000a; pointer-events: none; }
-.panel { position: fixed; left: 16px; bottom: 48px; width: 310px; padding: 14px 16px; border-radius: 10px; background: #11171ccc; }
+.panel { position: fixed; left: 16px; bottom: 48px; width: 340px; padding: 14px 16px; border-radius: 10px; background: #11171ccc; }
 .speed { display: flex; align-items: baseline; gap: 6px; margin-bottom: 8px; }
 .speed b { font-size: 52px; line-height: 1; min-width: 1.8em; text-align: right; }
 .speed b.over { color: #ff6b5e; }
@@ -13,6 +13,13 @@ body { margin: 0; overflow: hidden; background: #b9cfe0; color: #f2f4f5; font: 1
 .lever em { font-style: normal; text-align: right; }
 .power { background: #5cc489; }
 .brake { background: #f0a04b; }
+.gauges { width: 100%; margin-top: 10px; border-collapse: collapse; text-align: center; }
+.gauges th { font: 11px system-ui; color: #aeb8bf; padding: 0; }
+.gauges td { font-size: 17px; font-weight: 600; padding: 0; }
+.lamps { display: flex; gap: 6px; margin-top: 8px; }
+.lamps span { flex: 1; text-align: center; font-size: 11px; padding: 2px 0; border-radius: 4px; background: #ffffff14; color: #8d979e; }
+.lamps .on { background: #cfe3f1; color: #111; }
+.lamps .warn.on { background: #ffb02e; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 10px 0 0; }
 dt { color: #aeb8bf; }
 dd { margin: 0; text-align: right; }

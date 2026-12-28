@@ -1,5 +1,7 @@
-import { ACS64, AMFLEET } from '../src/sim/config';
+import { ACS64, AIR, AMFLEET } from '../src/sim/config';
 import { Route, type RouteData } from '../src/sim/route';
+import type { Train } from '../src/sim/train';
+import { MPH } from '../src/sim/units';
 
 export const CONSIST = [ACS64, ...Array(7).fill(AMFLEET)];
 
@@ -14,4 +16,15 @@ export function straightRoute(length = 60_000, grade = 0): Route {
     speedLimits: [{ s: 0, mph: 125 }], stations: [], mileposts: [],
   };
   return new Route(data);
+}
+
+/** Put the train at a steady speed with brakes fully charged and released. */
+export function setSpeed(t: Train, mph: number) {
+  for (const u of t.vehicles) {
+    u.v = mph * MPH;
+    u.rim.fill(u.v);
+  }
+  t.brakes.equalizing = AIR.pipe;
+  t.brakes.pipe.fill(AIR.pipe);
+  t.brakes.cylinder.fill(0);
 }

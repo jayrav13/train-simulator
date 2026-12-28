@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import type { RailCondition } from '../src/sim/adhesion';
 import { TRACTION } from '../src/sim/config';
 import { availableEffort, DT, Train } from '../src/sim/train';
 import { G, MPH } from '../src/sim/units';
-import { CONSIST, straightRoute } from './helpers';
+import { CONSIST, setSpeed, straightRoute } from './helpers';
 
 const make = (grade = 0) => new Train(straightRoute(60_000, grade), CONSIST, 1000);
 const run = (t: Train, seconds: number) => { for (let i = 0; i < seconds / DT; i++) t.step(); };
-const setSpeed = (t: Train, mph: number) => {
-  for (const u of t.vehicles) { u.v = mph * MPH; u.brakeForce = 0; }
-};
-const stoppingDistance = (mph: number, emergency: boolean) => {
+const stoppingDistance = (mph: number, emergency: boolean, rail: RailCondition = 'dry') => {
   const t = make();
+  t.rail = rail;
   setSpeed(t, mph);
   t.controls.brake = 1;
   t.controls.emergency = emergency;
@@ -36,14 +35,16 @@ describe('train dynamics', () => {
 
   it('conserves momentum through the couplers', () => {
     const t = make();
+    setSpeed(t, 0);
     t.controls.brake = 0;
     // Remove every external force, then start the cars at different speeds.
     t.vehicles.forEach((u, i) => {
       u.spec = { ...u.spec, davis: { a: 0, b: 0, c: 0 } };
-      u.brakeForce = 0;
       u.v = 10 + (i % 2) * 0.2;
+      u.rim.fill(u.v);
     });
-    const p = () => t.vehicles.reduce((n, u) => n + u.spec.mass * (1 + u.spec.rotating) * u.v, 0);
+    const p = () => t.vehicles.reduce((n, { spec, v, rim }) =>
+      n + spec.mass * (v + (spec.rotating * rim.reduce((a, b) => a + b, 0)) / spec.axles), 0);
     const before = p();
     run(t, 20);
     expect(p() / before).toBeCloseTo(1, 9);
@@ -52,7 +53,7 @@ describe('train dynamics', () => {
   it('matches an independent single-mass integration of the effort curve', () => {
     const t = make();
     t.controls.brake = 0;
-    t.vehicles.forEach((u) => { u.brakeForce = 0; });
+    setSpeed(t, 0);
     t.controls.throttle = 1;
     while (t.speed < 100 * MPH && t.time < 600) t.step();
 
@@ -89,6 +90,55 @@ describe('train dynamics', () => {
     expect(service).toBeGreaterThan(1300);
     expect(service).toBeLessThan(2400);
     expect(emergency).toBeLessThan(service * 0.9);
+  });
+
+  it('needs more distance on slippery rail', () => {
+    const [dry, wet, leaves] = (['dry', 'wet', 'leaves'] as const).map((r) => stoppingDistance(100, true, r));
+    expect(wet).toBeGreaterThan(dry * 1.05);
+    expect(leaves).toBeGreaterThan(wet * 1.3);
+  });
+
+  it('grips on dry rail, slips on wet, and sand restores effort', () => {
+    const launch = (rail: RailCondition, sand: boolean) => {
+      const t = make();
+      setSpeed(t, 0);
+      Object.assign(t.controls, { brake: 0, throttle: 1, sand });
+      t.rail = rail;
+      let slipped = 0;
+      for (let i = 0; i < 20 / DT; i++) { t.step(); slipped += Number(t.vehicles[0].slipping); }
+      return { speed: t.speed, slipped };
+    };
+    const dry = launch('dry', false);
+    const wet = launch('wet', false);
+    const sanded = launch('wet', true);
+    expect(dry.slipped).toBe(0);
+    expect(wet.slipped).toBeGreaterThan(0);
+    expect(wet.speed).toBeLessThan(dry.speed * 0.9);
+    expect(sanded.speed).toBeGreaterThan(wet.speed * 1.05);
+  });
+
+  it('falls back to continuous power once the motors are hot', () => {
+    expect(availableEffort(40, TRACTION.continuousPower)).toBeLessThan(availableEffort(40));
+    const t = make(0.02);
+    setSpeed(t, 60);
+    Object.assign(t.controls, { brake: 0, throttle: 1 });
+    run(t, 60);
+    expect(t.heat).toBeGreaterThan(0.05);
+    t.heat = 1;
+    run(t, 5);
+    expect(Math.abs((t.effort * t.speed) / TRACTION.continuousPower - 1)).toBeLessThan(0.03);
+  });
+
+  it('returns energy when braking electrically, but not in emergency', () => {
+    const returned = (emergency: boolean) => {
+      const t = make();
+      setSpeed(t, 100);
+      Object.assign(t.controls, { brake: 0.5, emergency });
+      run(t, 15);
+      return t.energyReturned;
+    };
+    expect(returned(false)).toBeGreaterThan(1e7);
+    expect(returned(true)).toBe(0);
   });
 
   it('is deterministic', () => {

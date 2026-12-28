@@ -21,7 +21,10 @@ npm run dev
 |---|---|
 | W / S | More / less power |
 | D / A | Apply / release brakes |
-| Space | Emergency brake (press again to reset once stopped) |
+| E / Q | Apply / release the locomotive-only brake |
+| X (hold) | Sand, for grip on slippery rail |
+| O | Rail condition: dry, wet, leaves |
+| Space | Emergency brake (press again to reset once stopped, then wait for the pipe to recharge) |
 | R | Reverser (stopped only) |
 | 1 / 2 / 3 | Chase, front, trackside camera |
 | Mouse drag, wheel | Orbit and zoom the chase camera |

@@ -28,6 +28,8 @@ export class Keyboard {
     const axis = (more: string, less: string) => Number(this.held.has(more)) - Number(this.held.has(less));
     c.throttle = clamp(c.throttle + axis('KeyW', 'KeyS') * 0.5 * dt, 0, 1);
     c.brake = clamp(c.brake + axis('KeyD', 'KeyA') * 0.5 * dt, 0, 1);
+    c.independent = clamp(c.independent + axis('KeyE', 'KeyQ') * 0.5 * dt, 0, 1);
+    c.sand = this.held.has('KeyX');
     if (c.brake > 0 || c.emergency) c.throttle = 0;
   }
 }

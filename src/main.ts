@@ -46,6 +46,10 @@ async function start() {
   const look = (m: CameraMode) => () => { cameras.mode = m; };
   const keyboard = new Keyboard(train, {
     Digit1: look('chase'), Digit2: look('front'), Digit3: look('trackside'),
+    KeyO: () => {
+      const order = ['dry', 'wet', 'leaves'] as const;
+      train.rail = order[(order.indexOf(train.rail) + 1) % order.length];
+    },
     KeyP: () => { paused = !paused; status.textContent = paused ? 'Paused' : ''; },
   });
 
@@ -64,9 +68,10 @@ async function start() {
   let owed = 0;
   let fps = 60;
   const sunFocus = new THREE.Vector3();
-  const advance = (seconds: number) => {
+  const advance = (seconds: number, driver = auto) => {
     owed += seconds;
     while (owed >= DT) {
+      driver?.update();
       train.step(DT);
       owed -= DT;
     }
@@ -79,8 +84,7 @@ async function start() {
     const dt = Math.min(real, 0.1);
     if (real > 0) fps += (1 / real - fps) * 0.05;
     if (!paused) {
-      if (auto) auto.update();
-      else keyboard.update(dt);
+      if (!auto) keyboard.update(dt);
       advance(dt);
     }
     view.update(owed);
@@ -102,7 +106,7 @@ async function start() {
         /** Run the scripted driver for a while without drawing. */
         skip(seconds: number) {
           const d = auto ?? new Driver(train, route.data.stations.at(-1)!);
-          for (let t = 0; t < seconds; t += 0.1) { d.update(); advance(0.1); }
+          advance(seconds, d);
         },
       },
     });

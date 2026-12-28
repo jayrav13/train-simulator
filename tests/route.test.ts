@@ -44,7 +44,7 @@ describe('scripted run', () => {
         let moved = false;
         let top = 0;
         for (let i = 0; !(moved && t.speed < 1e-4); i++) {
-          if (i % 48 === 0) d.update();
+          d.update();
           t.step(DT);
           moved ||= t.speed > 1;
           top = Math.max(top, t.speed / MPH);

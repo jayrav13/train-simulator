@@ -3,7 +3,7 @@
  *   [sourced]   Siemens data sheet / Wikipedia "Siemens ACS-64"
  *   [estimated] engineering estimate, tune freely
  */
-import { LB } from './units';
+import { LB, MPH } from './units';
 
 export interface VehicleSpec {
   name: string;
@@ -45,25 +45,88 @@ export const AMFLEET: VehicleSpec = {
 };
 
 export const TRACTION = {
-  maxEffort: 320_000, // N [sourced]
+  maxEffort: 320_000, // N at standstill [sourced]
+  /** Effort falls in a line to this point, then follows constant power. */
+  corner: { effort: 270_000, speed: 53.5 * MPH }, // [sourced]
   peakPower: 6_400_000, // W at the wheel [sourced]
+  continuousPower: 5_000_000, // W [sourced]
+  /** Seconds at peak power before motors are limited to continuous power. */
+  thermalTime: 600, // [estimated]
   maxSpeed: 125, // mph [sourced]
   /** Seconds from zero to full effort. */
   rampTime: 4, // [estimated]
+  /** Electric brake */
+  maxElectricBrake: 150_000, // N [estimated]
+  electricBrakePower: 5_000_000, // W [estimated]
+  /** Electric braking fades out between these speeds, m/s */
+  electricFade: [1.5, 4] as const, // [estimated]
+  /** Drive and line efficiency for energy accounting */
+  efficiency: 0.86, // [estimated]
+  /** Train heating, lighting and cooling, W */
+  headEndPower: 400_000, // [estimated], supply is rated 1,000 kVA [sourced]
+  /** Centre of gravity height for weight transfer, m */
+  drawHeight: 0.9, // [estimated]
 };
 
-export const BRAKE = {
-  /** Seconds for friction brakes to build to full service, and to release. */
-  applyTime: 5, // [estimated]
-  releaseTime: 8, // [estimated]
-  /** Emergency force relative to full service, and its build-up time. */
-  emergencyRatio: 1.3, // [estimated]
-  emergencyTime: 2, // [estimated]
+/** Air brake pressures in psi, volumes in litres, rates per second. */
+export const AIR = {
+  pipe: 110, // [estimated] usual for passenger trains
+  mainMin: 125, // [estimated]
+  mainMax: 140, // [estimated]
+  minReduction: 6, // [estimated]
+  fullReduction: 26, // [estimated]
+  /** Reduction the control valves ignore */
+  dead: 2, // [estimated]
+  fullCylinder: 65, // [estimated]
+  emergencyCylinder: 85, // [estimated]
+  emergencyBelow: 45, // [estimated]
+  reduceRate: 8, // [estimated] equalizing reservoir
+  chargeRate: 12, // [estimated]
+  /** Flow between neighbouring vehicles, per psi of difference */
+  pipeConductance: 25, // [estimated]
+  relayGain: 40, // [estimated]
+  relayFeed: 70, // [estimated] psi/s for one vehicle's pipe
+  relayExhaust: 120, // [estimated]
+  /** Pipe drop that trips a vent valve, psi/s */
+  ventTrip: 30, // [estimated]
+  ventRate: 12, // [estimated]
+  ventReset: 8, // [estimated]
+  applyRate: 22, // [estimated] cylinder fill
+  emergencyRate: 45, // [estimated]
+  releaseRate: 12, // [estimated]
+  pipeVolume: 20, // [estimated] per vehicle
+  cylinderVolume: 20, // [estimated] per vehicle
+  supplyVolume: 200, // [estimated] per vehicle
+  supplyConductance: 0.15, // [estimated]
+  mainVolume: 1000, // [estimated]
+  compressorRate: 0.7, // [estimated]
 };
+
+export const ADHESION = {
+  /** Multipliers on the Curtius-Kniffler curve */
+  condition: { dry: 1.4, wet: 0.5, leaves: 0.25 }, // [estimated] dry assumes modern slip control
+  /** Share of the gap to dry adhesion that sand recovers */
+  sandRecovery: 0.7, // [estimated]
+  /** Creep at peak force */
+  peakCreep: 0.015, // [estimated]
+  /** Force left when fully sliding, relative to peak */
+  slidingRatio: 0.55, // [estimated]
+  /** Creep is measured against at least this speed, m/s */
+  minSpeed: 2,
+  /** Slip and slide protection acts beyond this creep */
+  protectAt: 0.03, // [estimated]
+  reduceRate: 4, // [estimated] per second
+  restoreRate: 0.5, // [estimated] per second
+};
+
+/** Friction brakes lose this share of their force at 125 mph. */
+export const BRAKE_FADE = 0.12; // [estimated]
 
 export const COUPLER = {
   stiffness: 2e7, // N/m [estimated]
-  damping: 6e5, // N s/m [estimated]
+  damping: 3e5, // N s/m [estimated]
   /** Free play each side of centre, m */
   slack: 0.01, // [estimated] tightlock couplers have very little
+  /** Draft gear friction: extra force when loading, less when unloading */
+  friction: 0.35, // [estimated]
 };

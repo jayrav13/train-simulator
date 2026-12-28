@@ -1,0 +1,105 @@
+/**
+ * On-board protection: cab signals with speed control, civil speed and positive stop
+ * enforcement (as ACSES does), and an alerter. It can only warn or apply the brakes.
+ */
+import { SAFETY } from './config';
+import { CAB, type CabAspect, type Signals } from './signals';
+import type { Train } from './train';
+import { MPH } from './units';
+
+export type Alarm = 'signal' | 'overspeed' | 'curve' | 'stop' | 'alerter';
+
+/** Highest speed (m/s) from which `target` can be reached in `distance` after a delay. */
+export function curveSpeed(target: number, distance: number, delay: number): number {
+  const a = SAFETY.curve;
+  return -a * delay + Math.sqrt((a * delay) ** 2 + target * target + 2 * a * Math.max(distance, 0));
+}
+
+export class Safety {
+  cab: CabAspect = CAB.restricting;
+  alarm: Alarm | null = null;
+  /** Why the penalty brake applied; null when released */
+  penalty: Alarm | null = null;
+  /** The lower of cab and civil speed now in force, mph */
+  limit = 0;
+
+  private unacknowledged = false;
+  private sinceDowngrade = 0;
+  private speeding = 0;
+  private idle = 0;
+  private lastControls = 0;
+
+  constructor(private readonly train: Train, private readonly signals: Signals) {
+    this.cab = signals.cab(train.front);
+  }
+
+  acknowledge() {
+    this.unacknowledged = false;
+    this.idle = 0;
+    if (this.penalty && Math.abs(this.train.speed) < 0.05) {
+      this.penalty = null;
+      this.train.penalty = false;
+      this.speeding = 0;
+      // Leave the train secured: the driver releases it deliberately.
+      Object.assign(this.train.controls, { brake: 1, throttle: 0 });
+    }
+  }
+
+  step(dt: number) {
+    const { train, signals } = this;
+    const { route, front, rear, controls: c } = train;
+    const v = Math.max(train.speed, 0);
+    let alarm: Alarm | null = null;
+    let penalty: Alarm | null = null;
+
+    // Cab signal: acknowledge every downgrade, and brake if over its speed.
+    const cab = signals.cab(front);
+    if (cab.mph < this.cab.mph) {
+      this.unacknowledged = true;
+      this.sinceDowngrade = 0;
+    } else if (cab.mph > this.cab.mph) this.unacknowledged = false;
+    this.cab = cab;
+    if (this.unacknowledged) {
+      this.sinceDowngrade += dt;
+      alarm = 'signal';
+      if (this.sinceDowngrade > SAFETY.acknowledge && v > 0.1) penalty = 'signal';
+    }
+    const over = v / MPH - cab.mph;
+    this.speeding = over > SAFETY.alarmOver && c.brake < SAFETY.suppression && !c.emergency ? this.speeding + dt : 0;
+    if (over > SAFETY.alarmOver) alarm ??= 'overspeed';
+    if (this.speeding > SAFETY.brakeWithin) penalty ??= 'overspeed';
+
+    // Civil speed: the limit under the train, and braking curves to lower ones ahead.
+    const civil = route.limitOver(rear, front);
+    this.limit = Math.min(civil, cab.mph);
+    if (v > (civil + SAFETY.alarmOver) * MPH) alarm ??= 'overspeed';
+    if (v > (civil + SAFETY.penaltyOver) * MPH) penalty ??= 'overspeed';
+    for (const l of route.data.speedLimits) {
+      if (l.s <= front || l.mph >= civil) continue;
+      const target = l.mph * MPH;
+      if (v > curveSpeed(target, l.s - front, SAFETY.alarmDelay) + SAFETY.alarmOver * MPH) alarm ??= 'curve';
+      if (v > curveSpeed(target, l.s - front, SAFETY.penaltyDelay) + SAFETY.alarmOver * MPH) penalty ??= 'curve';
+    }
+
+    // Positive stop at home signals.
+    const stop = signals.nextStop(front, true);
+    if (stop) {
+      const room = stop.s - front - SAFETY.stopMargin;
+      if (v > 0.2 && v > curveSpeed(0, room, SAFETY.alarmDelay) + 0.2) alarm = 'stop';
+      if (v > curveSpeed(0, room, SAFETY.penaltyDelay) + 0.2) penalty = 'stop';
+    }
+
+    // Alerter: any control movement counts as attention.
+    const controls = c.throttle + 2 * c.brake + 4 * c.independent + 8 * Number(c.emergency) + 16 * Number(c.sand);
+    this.idle = v < 0.5 || Math.abs(controls - this.lastControls) > 1e-3 ? 0 : this.idle + dt;
+    this.lastControls = controls;
+    if (this.idle > SAFETY.alerter) alarm ??= 'alerter';
+    if (this.idle > SAFETY.alerter + SAFETY.alerterWarning) penalty ??= 'alerter';
+
+    if (penalty && !this.penalty) {
+      this.penalty = penalty;
+      train.penalty = true;
+    }
+    this.alarm = this.penalty ?? alarm;
+  }
+}

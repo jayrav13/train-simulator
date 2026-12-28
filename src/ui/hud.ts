@@ -1,7 +1,23 @@
-import type { Train } from '../sim/train';
+import type { Alarm } from '../sim/safety';
+import type { Simulation } from '../sim/simulation';
 import { MPH } from '../sim/units';
 
 const distance = (m: number) => (m < 1000 ? `${Math.max(Math.round(m / 5) * 5, 0)} m` : `${(m / 1609.34).toFixed(1)} mi`);
+
+const ALARM: Record<Alarm, string> = {
+  signal: 'Cab signal dropped: press Z to acknowledge',
+  overspeed: 'Overspeed: brake now',
+  curve: 'Lower speed limit ahead: brake now',
+  stop: 'Stop signal ahead: brake now',
+  alerter: 'Alerter: press Z or move a control',
+};
+const PENALTY: Record<Alarm, string> = {
+  signal: 'cab signal not acknowledged',
+  overspeed: 'overspeed',
+  curve: 'too fast for the limit ahead',
+  stop: 'too fast for the stop signal ahead',
+  alerter: 'alerter not answered',
+};
 
 export class Hud {
   private readonly out: Record<string, HTMLElement> = {};
@@ -16,13 +32,25 @@ export class Hud {
     if (e.textContent !== text) e.textContent = text;
   }
 
-  update(train: Train, fps: number) {
+  update(sim: Simulation, fps: number) {
+    const { train, safety } = sim;
     const { route, controls: c, front, rear, speed } = train;
     const mph = Math.abs(speed) / MPH;
     const limit = route.limitOver(rear, front);
     this.set('speed', mph.toFixed(0));
     this.set('limit', String(limit));
-    this.out.speed.classList.toggle('over', mph > limit + 1);
+    this.out.speed.classList.toggle('over', mph > safety.limit + 1);
+    const { cab } = safety;
+    this.set('cab', `${cab.name} · ${cab.mph} mph`);
+    this.out.cab.dataset.level = cab.mph >= 125 ? 'clear' : cab.mph > 30 ? 'caution' : cab.mph > 20 ? 'approach' : 'restricting';
+    const halted = Math.abs(speed) < 0.05;
+    const held = sim.signals.nextStop(front);
+    const wait = halted && held && held.s - front < 60;
+    this.set('alarm', safety.penalty
+      ? `Penalty brake: ${PENALTY[safety.penalty]}. ${halted ? 'Press Z to reset' : 'Wait for the train to stop'}`
+      : safety.alarm ? ALARM[safety.alarm]
+        : wait ? 'Signal at stop: wait for it to clear' : '');
+    this.out.alarm.dataset.kind = safety.penalty ? 'penalty' : safety.alarm ? 'alarm' : 'info';
 
     const next = route.nextLimitChange(front);
     this.set('next', next ? `${next.mph} mph in ${distance(next.s - front)}` : 'no change ahead');
@@ -55,7 +83,7 @@ export class Hud {
     this.set('rail', train.rail === 'leaves' ? 'Leaves on rail' : train.rail === 'wet' ? 'Wet' : 'Dry');
     this.set('direction', c.reverser === 1 ? 'Forward' : 'Reverse');
     this.set('throttleValue', `${Math.round(c.throttle * 100)}%`);
-    this.set('brakeValue', c.emergency ? 'EMERGENCY' : `${Math.round(c.brake * 100)}%`);
+    this.set('brakeValue', c.emergency ? 'EMERGENCY' : train.penalty ? 'PENALTY' : `${Math.round(c.brake * 100)}%`);
     this.set('independentValue', `${Math.round(c.independent * 100)}%`);
     this.out.independentBar.style.width = `${c.independent * 100}%`;
     this.out.throttleBar.style.width = `${c.throttle * 100}%`;

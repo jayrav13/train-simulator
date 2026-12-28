@@ -2,12 +2,14 @@ import * as THREE from 'three';
 import { Keyboard } from './input/keyboard';
 import { Cameras, type CameraMode } from './render/cameras';
 import { loadWorld } from './render/load';
+import { SignalsView } from './render/signals-view';
 import { TrainView } from './render/train-view';
 import { buildWorld, updateDetail } from './render/world';
 import { playerRoute } from './route-file';
-import { ACS64, AMFLEET } from './sim/config';
 import { Driver } from './sim/driver';
-import { DT, Train } from './sim/train';
+import { Simulation } from './sim/simulation';
+import { DT } from './sim/train';
+import scenario from '../data/nec-trenton-pj/scenario.json';
 import { Hud } from './ui/hud';
 
 const status = document.querySelector<HTMLElement>('#status')!;
@@ -15,7 +17,8 @@ const status = document.querySelector<HTMLElement>('#status')!;
 async function start() {
   const data = await loadWorld();
   const route = playerRoute(data.file);
-  const train = new Train(route, [ACS64, ...Array(7).fill(AMFLEET)], route.data.stations[0].mark);
+  const sim = new Simulation(route, scenario);
+  const { train } = sim;
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -37,7 +40,10 @@ async function start() {
 
   const world = buildWorld(data);
   const view = new TrainView(train);
-  scene.add(world, view.group);
+  const leader = sim.traffic ? new TrainView(sim.traffic) : null;
+  const signals = new SignalsView(route, sim.signals);
+  scene.add(world, view.group, signals.group);
+  if (leader) scene.add(leader.group);
 
   const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 12_000);
   const cameras = new Cameras(camera, renderer.domElement);
@@ -50,11 +56,12 @@ async function start() {
       const order = ['dry', 'wet', 'leaves'] as const;
       train.rail = order[(order.indexOf(train.rail) + 1) % order.length];
     },
+    KeyZ: () => sim.safety.acknowledge(),
     KeyP: () => { paused = !paused; status.textContent = paused ? 'Paused' : ''; },
   });
 
-  const auto = new URLSearchParams(location.search).has('auto')
-    ? new Driver(train, route.data.stations.at(-1)!) : null;
+  const driver = () => new Driver(train, route.data.stations.at(-1)!);
+  if (new URLSearchParams(location.search).has('auto')) sim.autopilot = driver();
 
   const resize = () => {
     renderer.setSize(innerWidth, innerHeight);
@@ -68,11 +75,10 @@ async function start() {
   let owed = 0;
   let fps = 60;
   const sunFocus = new THREE.Vector3();
-  const advance = (seconds: number, driver = auto) => {
+  const advance = (seconds: number) => {
     owed += seconds;
     while (owed >= DT) {
-      driver?.update();
-      train.step(DT);
+      sim.step();
       owed -= DT;
     }
   };
@@ -84,29 +90,37 @@ async function start() {
     const dt = Math.min(real, 0.1);
     if (real > 0) fps += (1 / real - fps) * 0.05;
     if (!paused) {
-      if (!auto) keyboard.update(dt);
+      if (!sim.autopilot) keyboard.update(dt);
       advance(dt);
     }
     view.update(owed);
+    if (leader) {
+      leader.group.visible = sim.traffic !== null;
+      if (sim.traffic) leader.update(owed);
+    }
+    signals.update();
     cameras.update(train, view, owed);
     view.centre(sunFocus);
     sun.target.position.copy(sunFocus);
     sun.position.copy(sunFocus).add(new THREE.Vector3(180, 230, 140));
     updateDetail(world, camera.position);
-    hud.update(train, fps);
+    hud.update(sim, fps);
     renderer.render(scene, camera);
   });
   status.textContent = '';
 
   // For automated checks in development builds.
   if (import.meta.env.DEV) {
+    let skipper: Driver | null = null;
     Object.assign(window, {
       sim: {
-        train, cameras, renderer,
+        world: sim, train, cameras, renderer,
         /** Run the scripted driver for a while without drawing. */
         skip(seconds: number) {
-          const d = auto ?? new Driver(train, route.data.stations.at(-1)!);
-          advance(seconds, d);
+          const before = sim.autopilot;
+          sim.autopilot ??= (skipper ??= driver());
+          advance(seconds);
+          sim.autopilot = before;
         },
       },
     });

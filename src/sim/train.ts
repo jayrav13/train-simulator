@@ -52,6 +52,9 @@ export class Train {
   };
   readonly brakes: AirBrakes;
   readonly length: number;
+  /** Set by the safety system: cuts power and applies full service until reset */
+  penalty = false;
+  private readonly handles: BrakeHandles = { brake: 1, independent: 0, emergency: false };
   rail: RailCondition = 'dry';
   /** Tractive effort asked of the motors, N (signed). Slip control may deliver less. */
   effort = 0;
@@ -175,12 +178,15 @@ export class Train {
 
   /** Update tractive effort, electric braking and the air brakes that blend with it. */
   private motors(dt: number) {
-    const { controls: c, brakes } = this;
+    const { controls: c, brakes, handles: h } = this;
     const loco = this.vehicles[0];
+    h.brake = this.penalty ? 1 : c.brake;
+    h.independent = c.independent;
+    h.emergency = c.emergency;
     const slew = (TRACTION.maxEffort / TRACTION.rampTime) * dt;
 
     // Power is cut while the automatic brake is applied, and until the pipe recovers.
-    const interlock = c.emergency || c.brake > 0 || brakes.pipe[0] < AIR.pipe - AIR.fullReduction - 5;
+    const interlock = h.emergency || h.brake > 0 || brakes.pipe[0] < AIR.pipe - AIR.fullReduction - 5;
     const { peakPower: peak, continuousPower: steady } = TRACTION;
     const load = Math.abs(this.deliveredEffort * loco.v) / steady;
     // Heats at the peak rate for thermalTime, then settles at continuous power.
@@ -195,6 +201,6 @@ export class Train {
     const call = c.emergency || brakes.pipe[0] < AIR.emergencyBelow ? 0 : drop * loco.spec.serviceBrake;
     const limit = availableElectricBrake(loco.v);
     this.electricBrake = Math.min(approach(this.electricBrake, Math.min(call, limit), slew), limit);
-    brakes.step(dt, c, call > 0 ? clamp(this.electricBrake / call, 0, 1) : 0);
+    brakes.step(dt, h, call > 0 ? clamp(this.electricBrake / call, 0, 1) : 0);
   }
 }

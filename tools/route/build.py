@@ -141,6 +141,32 @@ def profile(q, bridge, dem):
     return spline(s), spline.derivative()(s), z
 
 
+def signals(osm, rails, ref, q, conf):
+    """Northbound signals on the player track: real ones from OSM, gaps filled by rule."""
+    found = {}
+    track = [w for w in rails if w["tags"].get("railway:track_ref") == ref]
+    for e in osm:
+        if e["type"] != "node" or e["tags"].get("railway") != "signal":
+            continue
+        way = next((w for w in track if e["id"] in w["nodes"]), None)
+        if way is None:
+            continue
+        with_way = e["tags"].get("railway:signal:direction") == "forward"
+        way_north = way["geometry"][-1]["lat"] > way["geometry"][0]["lat"]
+        s, d = nearest_s(q, project([e["lat"]], [e["lon"]]))[0]
+        if with_way == way_north and d < 5 and 10 < s < len(q) * STEP - 100:
+            name = e["tags"].get("ref")
+            found[round(float(s), 1)] = {"name": name or "", "kind": "home" if name else "block", "source": "osm"}
+    end = (len(q) - 1) * STEP - conf["endSignalMargin"]
+    real = sorted(found) + [end]
+    for a, b in zip(real, real[1:]):
+        n = max(round((b - a) / conf["blockLength"]), 1)
+        for k in range(1, n):
+            found[round(a + (b - a) * k / n, 1)] = {"name": "", "kind": "block", "source": "rule"}
+    found[end] = {"name": "End of route", "kind": "end", "source": "rule"}
+    return [{"s": s, **found[s]} for s in sorted(found)]
+
+
 def mph(tag):
     return int(tag.split()[0]) if tag and tag.endswith("mph") else None
 
@@ -247,6 +273,9 @@ def main():
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
 
+    signal_list = signals(osm, rails, conf["playerTrack"], q, conf)
+    print("signals", [(v["s"], v["name"] or v["kind"], v["source"]) for v in signal_list])
+
     all_z = np.concatenate([t["z"] for t in tracks.values()])
     all_bridge = np.concatenate([t["bridge"] for t in tracks.values()])
 
@@ -320,6 +349,7 @@ def main():
                        "curvature": r(t["curv"], 7), "speedLimits": t["limits"]} for k, t in tracks.items()},
         "stations": stations,
         "mileposts": mileposts,
+        "signals": signal_list,
         "terrain": {"chunk": CHUNK, "cell": CELL, "keys": keys,
                     "far": {"x0": float(fx0), "y0": float(fy0), "cell": FAR_CELL, "nx": len(xs), "ny": len(ys)}},
     }, separators=(",", ":")))

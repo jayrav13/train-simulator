@@ -7,6 +7,13 @@ export interface Station {
   mark: number;
 }
 
+export interface SignalSite {
+  s: number;
+  name: string;
+  /** home: controlled by the dispatcher. block: automatic. end: always at stop. */
+  kind: 'home' | 'block' | 'end';
+}
+
 /** Route geometry: a single main track sampled at even spacing, addressed by chainage in metres. */
 export interface RouteData {
   name: string;
@@ -25,6 +32,8 @@ export interface RouteData {
   speedLimits: { s: number; mph: number }[];
   stations: Station[];
   mileposts: { mile: number; s: number }[];
+  /** Signals facing the player, in order */
+  signals: SignalSite[];
 }
 
 export class Route {

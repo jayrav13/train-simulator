@@ -13,7 +13,7 @@ export function straightRoute(length = 60_000, grade = 0): Route {
     name: 'test', attribution: '', step,
     x: fill((i) => i * step), y: fill(() => 0), z: fill((i) => i * step * grade),
     grade: fill(() => grade), curvature: fill(() => 0),
-    speedLimits: [{ s: 0, mph: 125 }], stations: [], mileposts: [],
+    speedLimits: [{ s: 0, mph: 125 }], stations: [], mileposts: [], signals: [],
   };
   return new Route(data);
 }

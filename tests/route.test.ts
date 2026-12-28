@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { playerRoute, type RouteFile } from '../src/route-file';
 import { Driver } from '../src/sim/driver';
+import { Simulation } from '../src/sim/simulation';
+import scenario from '../data/nec-trenton-pj/scenario.json';
 import { DT, Train } from '../src/sim/train';
 import { MPH } from '../src/sim/units';
 import { CONSIST } from './helpers';
@@ -32,6 +34,34 @@ describe('route data', () => {
     const length = new Train(route, CONSIST, trenton.mark).length;
     for (const st of route.data.stations) expect(st.mark - length).toBeGreaterThan(st.platform[0]);
   });
+});
+
+describe('full scenario', () => {
+  it('follows the train ahead under signals and stops on the mark without a penalty', () => {
+    const sim = new Simulation(route, scenario);
+    sim.autopilot = new Driver(sim.train, princeton);
+    const seen = new Set<string>();
+    let moved = false;
+    let overFor = 0;
+    let longest = 0;
+    while (!(moved && princeton.mark - sim.train.front < 1 && sim.train.speed < 1e-4)) {
+      sim.step();
+      moved ||= sim.train.speed > 1;
+      seen.add(sim.safety.cab.name);
+      const { cab } = sim.safety;
+      overFor = sim.train.speed / MPH > cab.mph + 2 ? overFor + DT : 0;
+      longest = Math.max(longest, overFor);
+      if (sim.train.penalty) throw new Error(`penalty: ${sim.safety.penalty} at ${sim.train.front}`);
+      if (sim.traffic && sim.train.front > sim.traffic.rear) throw new Error('collision');
+      if (sim.time > 1500) throw new Error(`stuck at ${sim.train.front}`);
+    }
+    expect(Math.abs(sim.train.front - princeton.mark)).toBeLessThan(1);
+    expect(sim.time).toBeLessThan(900);
+    // It gets below each new cab speed promptly.
+    expect(longest).toBeLessThan(40);
+    // The scenario exists to make the signals matter.
+    expect(seen.size).toBeGreaterThanOrEqual(4);
+  }, 20_000);
 });
 
 describe('scripted run', () => {

@@ -1,5 +1,5 @@
 /** Shape of the files written by tools/route/build.py. */
-import { Route, type RouteData, type Station } from './sim/route';
+import { Route, type RouteData, type SignalSite, type Station } from './sim/route';
 
 export interface TrackFile {
   x: number[]; y: number[]; z: number[];
@@ -14,6 +14,7 @@ export interface RouteFile {
   tracks: Record<string, TrackFile>;
   stations: Station[];
   mileposts: { mile: number; s: number }[];
+  signals: SignalSite[];
   terrain: {
     chunk: number; cell: number; keys: [number, number][];
     far: { x0: number; y0: number; cell: number; nx: number; ny: number };
@@ -28,7 +29,7 @@ export function playerRoute(f: RouteFile): Route {
   const t = f.tracks[f.playerTrack];
   const data: RouteData = {
     name: f.name, attribution: f.attribution, step: f.step,
-    ...t, stations: f.stations, mileposts: f.mileposts,
+    ...t, stations: f.stations, mileposts: f.mileposts, signals: f.signals,
   };
   return new Route(data);
 }

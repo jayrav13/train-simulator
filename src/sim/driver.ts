@@ -15,18 +15,24 @@ export class Driver {
   private braking = false;
   private wait = 0;
 
-  constructor(private readonly train: Train, public stop: Station) {}
+  /** Cab signal limit in mph, and where to stop for a signal, if any */
+  cabLimit = Infinity;
+  stopSignal = Infinity;
+
+  constructor(private readonly train: Train, public stop: Pick<Station, 'mark'>) {}
+
+  private get target() { return Math.min(this.stop.mark, this.stopSignal); }
 
   /** Steady deceleration needed to meet the hardest restriction ahead. */
   private needed(): number {
-    const { train, stop, lag } = this;
+    const { train, lag } = this;
     const v = train.speed;
     const need = (distance: number, target: number) => {
       if (v <= target) return 0;
       const room = Math.max(distance - (this.braking ? 0 : v * lag), 0.5);
       return (v * v - target * target) / (2 * room);
     };
-    let a = need(stop.mark - train.front, 0);
+    let a = need(this.target - train.front, 0);
     for (const l of train.route.data.speedLimits) {
       if (l.s > train.front) a = Math.max(a, need(l.s - train.front, (l.mph - 2) * MPH));
     }
@@ -37,16 +43,16 @@ export class Driver {
     this.wait -= dt;
     if (this.wait > 0) return;
     this.wait = 0.1;
-    const { train, stop } = this;
+    const { train } = this;
     const c = train.controls;
-    const left = stop.mark - train.front;
+    const left = this.target - train.front;
     c.sand = train.vehicles[0].slipping;
     if (left < 0.3 || (train.speed < 0.3 && left < 3)) {
       Object.assign(c, { throttle: 0, brake: Math.max(c.brake, train.speed < 0.05 ? 1 : 0.4) });
       return;
     }
     const need = this.needed();
-    const limit = (train.route.limitOver(train.rear, train.front) - 2) * MPH;
+    const limit = (Math.min(train.route.limitOver(train.rear, train.front), this.cabLimit) - 2) * MPH;
     if (need > this.plan) this.braking = true;
     else if (need < this.plan * 0.35) this.braking = false;
 
@@ -55,7 +61,7 @@ export class Driver {
       c.brake = clamp((need - 0.1) / (this.full - 0.1), 0.01, 1);
     } else if (train.speed > limit + 1) {
       c.throttle = 0;
-      c.brake = 0.1;
+      c.brake = clamp((train.speed - limit) * 0.12, 0.1, 0.8);
     } else {
       c.brake = 0;
       // Creep up to the mark gently if it stopped short.

@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+import { Route, type SignalSite } from '../src/sim/route';
+import { Safety } from '../src/sim/safety';
+import { CAB, Signals } from '../src/sim/signals';
+import { DT, Train } from '../src/sim/train';
+import { MPH } from '../src/sim/units';
+import { CONSIST, setSpeed, straightRoute } from './helpers';
+
+/** Signals every 1500 m from 3000 m; the one at `home` is dispatcher-controlled. */
+function line(home = 0, limits = [{ s: 0, mph: 125 }]) {
+  const sites: SignalSite[] = Array.from({ length: 20 }, (_, i) => {
+    const s = 3000 + i * 1500;
+    return { s, name: s === home ? 'Home' : '', kind: s === home ? 'home' : 'block' };
+  });
+  return new Route({ ...straightRoute().data, signals: sites, speedLimits: limits });
+}
+function setup(front: number, mph: number, route = line()) {
+  const train = new Train(route, CONSIST, front);
+  setSpeed(train, mph);
+  train.controls.brake = 0;
+  const signals = new Signals(route);
+  signals.update([]);
+  return { train, signals, safety: new Safety(train, signals) };
+}
+type Setup = ReturnType<typeof setup>;
+function run({ train, safety }: Setup, seconds: number, each: () => void = () => {}) {
+  for (let i = 0; i < seconds / DT; i++) {
+    if (i % 24 === 0) { safety.step(24 * DT); each(); }
+    train.step();
+  }
+}
+
+describe('cab signals', () => {
+  it.each([
+    [2900, CAB.restricting], // just ahead, same block as the player at 2000
+    [3500, CAB.approach],
+    [5000, CAB.approachLimited],
+    [6500, CAB.cab80],
+    [8000, CAB.clear],
+  ])('with a train at %i m', (at, expected) => {
+    const { signals } = setup(2000, 0);
+    signals.update([{ front: at + 50, rear: at }]);
+    expect(signals.cab(2000)).toBe(expected);
+  });
+
+  it('protects both blocks when a train straddles a signal', () => {
+    const { signals } = setup(2000, 0);
+    signals.update([{ front: 4600, rear: 4400 }]);
+    expect([0, 1, 2].map((i) => signals.lamp(i))).toEqual(['red', 'red', 'green']);
+  });
+
+  it('shows a held home signal as stop until it clears', () => {
+    const { signals } = setup(2000, 0, line(3000));
+    signals.held.add('Home');
+    expect(signals.cab(2000)).toBe(CAB.approach);
+    signals.held.clear();
+    expect(signals.cab(2000)).toBe(CAB.clear);
+  });
+});
+
+describe('enforcement', () => {
+  const downgrade = (s: Setup) => s.signals.update([{ front: 6600, rear: 6500 }]);
+
+  it('applies the penalty brake if a downgrade is ignored, and needs a full stop to reset', () => {
+    const s = setup(2000, 60);
+    downgrade(s);
+    run(s, 4);
+    expect(s.safety.alarm).toBe('signal');
+    expect(s.train.penalty).toBe(false);
+    run(s, 2);
+    expect(s.safety.penalty).toBe('signal');
+    s.safety.acknowledge();
+    expect(s.train.penalty).toBe(true);
+    run(s, 60);
+    expect(s.train.speed).toBe(0);
+    s.safety.acknowledge();
+    expect(s.train.penalty).toBe(false);
+    expect(s.train.controls.brake).toBe(1);
+  });
+
+  it('accepts an acknowledged downgrade when the driver brakes', () => {
+    const s = setup(2000, 110);
+    downgrade(s);
+    s.train.controls.brake = 0.6;
+    run(s, 10, () => s.safety.acknowledge());
+    expect(s.safety.penalty).toBeNull();
+  });
+
+  it('brakes a train that acknowledges but keeps speeding', () => {
+    const s = setup(2000, 110);
+    downgrade(s);
+    s.train.controls.throttle = 1;
+    run(s, 8, () => s.safety.acknowledge());
+    expect(s.safety.penalty).toBe('overspeed');
+  });
+
+  it.each([5, 15, 30, 60, 90, 124])('stops short of a home signal at stop from %i mph under full power', (mph) => {
+    for (const rail of ['dry', 'wet'] as const) {
+      const s = setup(4400 - mph * 25, mph, line(4500));
+      s.signals.held.add('Home');
+      s.train.rail = rail;
+      s.train.controls.throttle = 1;
+      // Keep acknowledging, so only speed and stop enforcement can act.
+      run(s, 200, () => { if (!s.train.penalty) s.safety.acknowledge(); });
+      expect(s.train.speed).toBe(0);
+      expect(s.train.front).toBeLessThan(4500);
+      expect(s.train.front).toBeGreaterThan(1200);
+    }
+  });
+
+  it('slows a train for a lower civil limit', () => {
+    const s = setup(2000, 100, line(0, [{ s: 0, mph: 125 }, { s: 5000, mph: 50 }]));
+    s.train.controls.throttle = 1;
+    while (s.train.front < 5000 && s.train.time < 200 && !(s.train.penalty && s.train.speed === 0)) {
+      run(s, 0.05, () => { if (!s.train.penalty) s.safety.acknowledge(); });
+    }
+    expect(s.safety.penalty).toBe('curve');
+    expect(s.train.front < 5000 || s.train.speed / MPH < 53).toBe(true);
+  });
+
+  it('trips the alerter when nothing is touched', () => {
+    const s = setup(2000, 60);
+    run(s, 45);
+    expect(s.safety.alarm).toBe('alerter');
+    run(s, 7);
+    expect(s.safety.penalty).toBe('alerter');
+  });
+});

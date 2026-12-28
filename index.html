@@ -10,8 +10,10 @@
 <body>
   <div id="view"></div>
   <div id="status" role="status">Loading route…</div>
+  <div id="alarm" data-hud="alarm" role="alert"></div>
   <section class="panel" aria-label="Train">
-    <div class="speed"><b data-hud="speed">0</b><span>mph</span><i title="Speed limit" data-hud="limit">0</i></div>
+    <div class="speed"><b data-hud="speed">0</b><span>mph</span><i title="Track speed limit" data-hud="limit">0</i></div>
+    <div class="cab" title="Cab signal" data-hud="cab"></div>
     <div class="lever"><span>Power</span><div><s class="power" data-hud="throttleBar"></s></div><em data-hud="throttleValue"></em></div>
     <div class="lever"><span>Brake</span><div><s class="brake" data-hud="brakeBar"></s></div><em data-hud="brakeValue"></em></div>
     <div class="lever"><span>Loco</span><div><s class="brake" data-hud="independentBar"></s></div><em data-hud="independentValue"></em></div>
@@ -30,7 +32,7 @@
     </dl>
   </section>
   <footer>
-    <span><kbd>A</kbd> release brakes, <kbd>D</kbd> apply &nbsp; <kbd>W</kbd>/<kbd>S</kbd> power &nbsp; <kbd>E</kbd>/<kbd>Q</kbd> loco brake &nbsp; <kbd>X</kbd> sand &nbsp; <kbd>Space</kbd> emergency &nbsp; <kbd>O</kbd> rail &nbsp; <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> camera &nbsp; <kbd>P</kbd> pause</span>
+    <span><kbd>A</kbd> release brakes, <kbd>D</kbd> apply &nbsp; <kbd>W</kbd>/<kbd>S</kbd> power &nbsp; <kbd>E</kbd>/<kbd>Q</kbd> loco brake &nbsp; <kbd>X</kbd> sand &nbsp; <kbd>Space</kbd> emergency &nbsp; <kbd>Z</kbd> acknowledge &nbsp; <kbd>O</kbd> rail &nbsp; <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> camera &nbsp; <kbd>P</kbd> pause</span>
     <span><span data-hud="fps"></span> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, USGS 3DEP</span>
   </footer>
   <script type="module" src="/src/main.ts"></script>

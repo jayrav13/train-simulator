@@ -23,11 +23,16 @@ npm run dev
 | D / A | Apply / release brakes |
 | E / Q | Apply / release the locomotive-only brake |
 | X (hold) | Sand, for grip on slippery rail |
+| Z | Acknowledge cab signals and the alerter; reset a penalty brake once stopped |
 | O | Rail condition: dry, wet, leaves |
 | Space | Emergency brake (press again to reset once stopped, then wait for the pipe to recharge) |
 | R | Reverser (stopped only) |
 | 1 / 2 / 3 | Chase, front, trackside camera |
 | Mouse drag, wheel | Orbit and zoom the chase camera |
 | P | Pause |
+
+## Signals
+
+The cab signal in the panel shows the speed allowed by the train ahead. Acknowledge every drop with Z within 5 seconds and brake below the new speed, or the train stops itself. It also enforces speed limits ahead and signals at stop. The scenario starts with the Trenton signal at stop for 20 seconds.
 
 Credits are in [assets/CREDITS.md](assets/CREDITS.md).

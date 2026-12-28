@@ -26,3 +26,12 @@ dd { margin: 0; text-align: right; }
 footer { position: fixed; inset: auto 0 0; display: flex; justify-content: space-between; gap: 16px; padding: 8px 16px; background: #11171c99; font-size: 12px; }
 footer a { color: inherit; }
 kbd { font: 600 11px ui-monospace, monospace; border: 1px solid #ffffff66; border-radius: 3px; padding: 0 4px; margin-right: 2px; }
+
+.cab { margin-bottom: 10px; padding: 5px 10px; border-radius: 5px; font-weight: 600; color: #111; background: #5cc489; }
+.cab[data-level=caution] { background: linear-gradient(90deg, #ffc93c 50%, #5cc489 50%); }
+.cab[data-level=approach] { background: #ffc93c; }
+.cab[data-level=restricting] { background: #ff7d70; }
+#alarm { position: fixed; top: 24px; left: 50%; transform: translateX(-50%); padding: 10px 18px; border-radius: 8px; font-size: 18px; font-weight: 600; color: #111; background: #ffb02e; }
+#alarm:empty { display: none; }
+#alarm[data-kind=penalty] { background: #d6281e; color: #fff; }
+#alarm[data-kind=info] { background: #11171ccc; color: #fff; }

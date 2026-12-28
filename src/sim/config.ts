@@ -122,6 +122,27 @@ export const ADHESION = {
 /** Friction brakes lose this share of their force at 125 mph. */
 export const BRAKE_FADE = 0.12; // [estimated]
 
+export const SAFETY = {
+  /** Seconds to acknowledge a more restrictive cab signal */
+  acknowledge: 5, // [sourced] FRA 1998 order, for restricting
+  /** Speeding tolerances over a cab signal or civil limit, mph */
+  alarmOver: 2, // [estimated]
+  penaltyOver: 5, // [estimated]
+  /** Time allowed to start braking for a cab signal */
+  brakeWithin: 6, // [estimated]
+  /** Brake handle position that counts as responding */
+  suppression: 0.5, // [estimated]
+  /** Braking curves: deceleration in m/s^2, and delays in s */
+  curve: 0.75, // [estimated] below full service, which averages about 0.83
+  penaltyDelay: 3, // [estimated]
+  alarmDelay: 8, // [estimated]
+  /** Positive stop point before a signal, m */
+  stopMargin: 15, // [estimated]
+  /** Alerter: seconds without a control movement, then seconds of warning */
+  alerter: 40, // [estimated]
+  alerterWarning: 10, // [estimated]
+};
+
 export const COUPLER = {
   stiffness: 2e7, // N/m [estimated]
   damping: 3e5, // N s/m [estimated]

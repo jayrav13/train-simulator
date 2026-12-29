@@ -15,7 +15,10 @@ export class Cameras {
   private spot: { s: number; position: THREE.Vector3 } | null = null;
   private readonly focus = new THREE.Vector3();
 
-  constructor(readonly camera: THREE.PerspectiveCamera, el: HTMLElement, private readonly masts: number[]) {
+  /** Chainages of the wire supports, in order */
+  private masts: number[] = [];
+
+  constructor(readonly camera: THREE.PerspectiveCamera, el: HTMLElement) {
     el.addEventListener('pointerdown', (e) => el.setPointerCapture(e.pointerId));
     el.addEventListener('pointermove', (e) => {
       if (!e.buttons) return;
@@ -26,6 +29,13 @@ export class Cameras {
       e.preventDefault();
       this.distance = THREE.MathUtils.clamp(this.distance * Math.exp(e.deltaY * 0.001), 12, 600);
     }, { passive: false });
+  }
+
+  /** Start again beside another train. */
+  begin(masts: number[]) {
+    this.mode = 'chase';
+    this.masts = masts;
+    this.spot = null;
   }
 
   update(train: Train, view: TrainView, ahead: number) {

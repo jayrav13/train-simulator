@@ -3,6 +3,7 @@
  * behaviour to be reflected here. Take figures from the config rather than typing them.
  */
 import type { Simulation } from '../sim/simulation';
+import { ON_MARK } from '../sim/simulation';
 import { ACS64, ADHESION, AIR, AMFLEET, SAFETY, TRACTION } from '../sim/config';
 import { CAB } from '../sim/signals';
 import { SUN } from '../render/haze';
@@ -16,10 +17,11 @@ const rows = (list: string[][]) => list.map((r) => `<tr>${r.map((c) => `<td>${c}
 
 export const SECTIONS = ['run', 'driving', 'panel', 'signals', 'protection', 'brakes', 'power', 'grip', 'route', 'accuracy', 'credits'] as const;
 
-export function infoHtml({ route, train, traffic }: Pick<Simulation, 'route' | 'train' | 'traffic'>): string {
+export function infoHtml({ route, train, trip, origin, destination }: Pick<Simulation, 'route' | 'train' | 'trip' | 'origin' | 'destination'>): string {
   const { stations, speedLimits, signals } = route.data;
-  const [first, last] = [stations[0], stations[stations.length - 1]];
-  const km = (last.mark - first.mark) / 1000;
+  const km = (destination.mark - origin.mark) / 1000;
+  const way = stations[0].name === 'Trenton' ? 'north' : 'south';
+  const { traffic } = trip;
   const tonnes = train.vehicles.reduce((t, u) => t + u.spec.mass, 0) / 1000;
   const coaches = train.vehicles.length - 1;
   const limits = speedLimits.map((l, i) =>
@@ -27,8 +29,9 @@ export function infoHtml({ route, train, traffic }: Pick<Simulation, 'route' | '
 
   return `
 <section id="run"><h2>The run</h2>
-<p>You drive an Amtrak ACS-64 electric locomotive with ${coaches} Amfleet I coaches north from ${first.name} to ${last.name} on the Northeast Corridor, ${n(km, 1)} km (${n(km / 1.609344, 1)} miles). The train is ${n(train.length)} m long and weighs about ${n(tonnes)} tonnes.</p>
-<p>The signal at the end of the ${first.name} platform is red at first. Wait for it to clear. ${traffic ? 'Another train leaves Hamilton ahead of you and calls at Princeton Junction, so expect to slow down behind it.' : ''} Stop with the front of the train at the station mark; the panel shows how far off you are.</p></section>
+<p>You drive an Amtrak ACS-64 electric locomotive with ${coaches} Amfleet I coaches ${way} from ${origin.name} to ${destination.name} on the Northeast Corridor, ${n(km, 1)} km (${n(km / 1.609344, 1)} miles). The train is ${n(train.length)} m long and weighs about ${n(tonnes)} tonnes.</p>
+<p>${trip.held.length ? `The signal at the end of the ${origin.name} platform is red at first. Wait for it to clear. ` : ''}${traffic ? `Another train ${traffic.departAt < 0 ? 'has just left' : 'leaves'} ${traffic.station} ahead of you and calls at ${traffic.callsAt}, so expect to slow down behind it. ` : ''}Stop with the front of the train within ${ON_MARK} m of the station mark to arrive; the panel shows how far off you are.</p>
+<p>You can run between any two of Trenton, Hamilton and Princeton Junction, either way. Choose at launch, on arriving, or at any time with <kbd>N</kbd>. Each trip starts with a new train at the platform. To skip the choice, add for example <code>?from=Hamilton&amp;to=Trenton</code> to the address.</p></section>
 
 <section id="driving"><h2>How to drive</h2>
 <ol>
@@ -68,7 +71,7 @@ export function infoHtml({ route, train, traffic }: Pick<Simulation, 'route' | '
     const c = a as (typeof CAB)['clear'];
     return [c.name, `${c.mph} mph`, meaning as string, c.code.map((x) => x || 'none').join(' / ')];
   }))}</table>
-<p>Lineside signals show red for stop, yellow when the next signal is red, yellow and green when one more is clear, and green beyond that. There are ${signals.length} on your track. Real trains receive the cab signal as pulses of current in the rails, which is what the codes are.</p></section>
+<p>Lineside signals show red for stop, yellow when the next signal is red, yellow and green when one more is clear, and green beyond that. There are ${signals.length} facing you on your track. Those for trains the other way are not shown. Real trains receive the cab signal as pulses of current in the rails, which is what the codes are.</p></section>
 
 <section id="protection"><h2>Alarms and automatic braking</h2>
 <p><kbd>Z</kbd> means “I'm alert and I saw that.” It does not slow the train. When it is needed, a countdown at the top of the screen shows the time left before the train stops itself. The cab signal countdown waits while you are stationary.</p>
@@ -107,10 +110,11 @@ export function infoHtml({ route, train, traffic }: Pick<Simulation, 'route' | '
 <p>Sand (<kbd>X</kbd>) recovers about ${n(ADHESION.sandRecovery * 100)}% of the lost grip under the locomotive only. The locomotive's full starting pull is ${n((TRACTION.maxEffort / (ACS64.mass * G)) * 100)}% of its weight, so it is near the limit even on dry rail.</p></section>
 
 <section id="route"><h2>The route</h2>
-<p>Track positions, stations, platforms, speed limits and buildings come from OpenStreetMap, and ground heights from USGS laser surveys. The ground is covered with real aerial photos from the US Department of Agriculture, so the streets, fields and car parks are the actual ones. Sharp photos load around the train as you go; the distance uses a coarser one. The track bed is painted over with gravel, because trains and road bridges in the photos would otherwise lie flat across the rails. Trees stand where infrared aerial photos show them, tinted to match, and roofs wear the photo of the real roof. The road bridges are the mapped ones. All four main tracks are shown; you use track 1, the one beside the platforms.</p>
+<p>Track positions, stations, platforms, speed limits and buildings come from OpenStreetMap, and ground heights from USGS laser surveys. The ground is covered with real aerial photos from the US Department of Agriculture, so the streets, fields and car parks are the actual ones. Sharp photos load around the train as you go; the distance uses a coarser one. The track bed is painted over with gravel, because trains and road bridges in the photos would otherwise lie flat across the rails. Trees stand where infrared aerial photos show them, tinted to match, and roofs wear the photo of the real roof. The road bridges are the mapped ones. All four main tracks are shown; trains going north use track 1 and trains going south use track 4, the ones beside the platforms. You are on track ${route.data.track}.</p>
+<p>Distances below are measured the way you are going.</p>
 <table><tr><th>Along the modelled line</th><th>Limit</th></tr>${rows(limits)}</table>
 <table><tr><th>Station</th><th>Stop mark</th></tr>${rows(stations.map((s) => [s.name, `${n(s.mark / 1000, 2)} km`]))}</table>
-<p>The inner tracks are faster, but the map shows no crossover back to the platform track before Princeton Junction, so a stopping train stays at 110 mph.</p></section>
+<p>The inner tracks are faster, but switches are not modelled yet, so a stopping train stays at 110 mph.</p></section>
 
 <section id="accuracy"><h2>What is real and what is estimated</h2>
 <p><b>From published sources:</b> track layout, speed limits, ground heights, aerial photos, positions of trees and road bridges, the locomotive's weight, pull and power, cab signal codes and speeds, and the ${SAFETY.acknowledge}-second acknowledgement.</p>

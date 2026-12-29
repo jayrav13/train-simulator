@@ -11,19 +11,21 @@ const LIT: Record<Lamp, (keyof typeof COLORS)[]> = {
 };
 const ORDER = ['green', 'yellow', 'red'] as const;
 
+// Shared by every trip's signals.
+const lit: Record<string, THREE.Material> = Object.fromEntries(
+  ORDER.map((k) => [k, new THREE.MeshBasicMaterial({ color: new THREE.Color(COLORS[k]).multiplyScalar(BRIGHT), fog: false })]));
+const dark = new THREE.MeshStandardMaterial({ color: 0x151515 });
+const steel = new THREE.MeshStandardMaterial({ color: 0x3a3f42, roughness: 0.8 });
+const post = new THREE.BoxGeometry(0.16, 5.2, 0.16).translate(0, 1.9, 0);
+const head = new THREE.BoxGeometry(0.6, 1.7, 0.2);
+const lens = new THREE.CircleGeometry(0.15, 20);
+
 /** Colour light signals to the right of the player track. */
 export class SignalsView {
   readonly group = new THREE.Group();
   private readonly lamps: Record<string, THREE.Mesh>[] = [];
-  private readonly lit: Record<string, THREE.Material>;
-  private readonly dark = new THREE.MeshStandardMaterial({ color: 0x151515 });
 
   constructor(route: Route, private readonly signals: Signals) {
-    this.lit = Object.fromEntries(ORDER.map((k) => [k, new THREE.MeshBasicMaterial({ color: new THREE.Color(COLORS[k]).multiplyScalar(BRIGHT), fog: false })]));
-    const steel = new THREE.MeshStandardMaterial({ color: 0x3a3f42, roughness: 0.8 });
-    const post = new THREE.BoxGeometry(0.16, 5.2, 0.16).translate(0, 1.9, 0);
-    const head = new THREE.BoxGeometry(0.6, 1.7, 0.2);
-    const lens = new THREE.CircleGeometry(0.15, 20);
     for (const site of signals.sites) {
       const g = new THREE.Group();
       const p = at(route, site.s);
@@ -35,7 +37,7 @@ export class SignalsView {
       h.position.y = 4.6;
       const set: Record<string, THREE.Mesh> = {};
       ORDER.forEach((k, i) => {
-        const m = new THREE.Mesh(lens, this.dark);
+        const m = new THREE.Mesh(lens, dark);
         m.position.set(0, 5.1 - i * 0.5, 0.11);
         set[k] = m;
         g.add(m);
@@ -49,7 +51,7 @@ export class SignalsView {
   update() {
     this.lamps.forEach((set, i) => {
       const on = LIT[this.signals.lamp(i)] as string[];
-      for (const k of ORDER) set[k].material = on.includes(k) ? this.lit[k] : this.dark;
+      for (const k of ORDER) set[k].material = on.includes(k) ? lit[k] : dark;
     });
   }
 }

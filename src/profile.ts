@@ -1,6 +1,6 @@
 /** Developer page: map and profiles of the player track, sharing one crosshair. */
 import { loadRouteFile } from './render/load';
-import { playerRoute } from './route-file';
+import { routeFor } from './route-file';
 
 const W = 1040;
 const LEFT = 44;
@@ -25,7 +25,7 @@ function figure(title: string, height: number) {
   return svg;
 }
 
-const route = playerRoute(await loadRouteFile());
+const route = routeFor(await loadRouteFile(), 'north');
 const { data } = route;
 $('title').textContent = data.name;
 $('credit').textContent = data.attribution;

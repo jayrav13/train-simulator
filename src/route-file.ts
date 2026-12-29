@@ -4,17 +4,25 @@ import { Route, type RouteData, type SignalSite, type Station } from './sim/rout
 export interface TrackFile {
   x: number[]; y: number[]; z: number[];
   grade: number[]; curvature: number[];
-  speedLimits: { s: number; mph: number }[];
 }
+/** One way of running along the line. All its chainages are measured in the direction of travel. */
+export interface DirectionFile {
+  track: string;
+  /** Whether trains run against the order of the track's points */
+  reversed: boolean;
+  speedLimits: { s: number; mph: number }[];
+  stations: Station[];
+  mileposts: { mile: number; s: number }[];
+  signals: SignalSite[];
+}
+export type Direction = 'north' | 'south';
 export interface RouteFile {
   name: string;
   attribution: string;
   step: number;
-  playerTrack: string;
+  directions: Record<Direction, DirectionFile>;
+  /** Points of every track, from south to north */
   tracks: Record<string, TrackFile>;
-  stations: Station[];
-  mileposts: { mile: number; s: number }[];
-  signals: SignalSite[];
   terrain: {
     chunk: number;
     keys: [number, number][];
@@ -32,9 +40,9 @@ export interface SceneryFile {
   /** Abutments and piers: x, y, angle of the thin side, thickness, width, bottom, top */
   blocks: [number, number, number, number, number, number, number][];
   /** Overhead line supports: chainage, x, y, direction x and y, rail height, then offsets to the left of
-   *  the player track: right pole, left pole, and each track */
+   *  the northbound track: right pole, left pole, and each track */
   supports: number[][];
-  /** Stretches of the player track with something overhead */
+  /** Stretches of the northbound track with something overhead */
   under: [number, number][];
   /** Ground points along each fence */
   fences: [number, number, number][][];
@@ -70,11 +78,23 @@ export interface Deck {
   walls?: [number, number];
 }
 
-export function playerRoute(f: RouteFile): Route {
-  const t = f.tracks[f.playerTrack];
+/** The line as seen by a train running one way. */
+export function routeFor(f: RouteFile, direction: Direction): Route {
+  const { track, reversed, ...rest } = f.directions[direction];
+  const { x, y, z, grade, curvature } = f.tracks[track];
+  const run = (a: number[], sign = 1) => (reversed ? a.map((_, i) => sign * a[a.length - 1 - i]) : a);
   const data: RouteData = {
-    name: f.name, attribution: f.attribution, step: f.step,
-    ...t, stations: f.stations, mileposts: f.mileposts, signals: f.signals,
+    name: f.name, attribution: f.attribution, step: f.step, track, ...rest,
+    // Uphill one way is downhill the other, and a left-hand curve becomes a right-hand one.
+    x: run(x), y: run(y), z: run(z), grade: run(grade, -1), curvature: run(curvature, -1),
   };
   return new Route(data);
+}
+
+/** Which way a train between two stations runs. */
+export function directionOf(f: RouteFile, { from, to }: { from: string; to: string }): Direction {
+  const names = f.directions.north.stations.map((s) => s.name);
+  const [a, b] = [names.indexOf(from), names.indexOf(to)];
+  if (a < 0 || b < 0 || a === b) throw new Error(`No trip from ${from} to ${to}`);
+  return b > a ? 'north' : 'south';
 }

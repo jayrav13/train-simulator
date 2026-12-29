@@ -1,3 +1,4 @@
+import { SAFETY } from './config';
 import type { Station } from './route';
 import { DT, type Train } from './train';
 import { clamp, MPH } from './units';
@@ -56,12 +57,14 @@ export class Driver {
     if (need > this.plan) this.braking = true;
     else if (need < this.plan * 0.35) this.braking = false;
 
-    if (this.braking) {
+    // Brake for what is ahead or for being over the limit now, whichever needs more.
+    const ahead = this.braking ? clamp((need - 0.1) / (this.full - 0.1), 0.01, 1) : 0;
+    // Over the signal limit, braking lighter than the suppression level would run out the countdown.
+    const least = train.speed > (this.cabLimit + 1) * MPH ? SAFETY.suppression + 0.05 : 0.1;
+    const over = train.speed > limit + 1 ? clamp((train.speed - limit) * 0.12, least, 0.8) : 0;
+    if (ahead || over) {
       c.throttle = 0;
-      c.brake = clamp((need - 0.1) / (this.full - 0.1), 0.01, 1);
-    } else if (train.speed > limit + 1) {
-      c.throttle = 0;
-      c.brake = clamp((train.speed - limit) * 0.12, 0.1, 0.8);
+      c.brake = Math.max(ahead, over);
     } else {
       c.brake = 0;
       // Creep up to the mark gently if it stopped short.

@@ -77,13 +77,15 @@ export class Hud {
     this.set('next', next ? `${next.mph} mph in ${distance(next.s - front)}` : 'no change ahead');
 
     const stopped = Math.abs(speed) < 0.01;
-    const st = route.nextStation(front, stopped ? 30 : 0);
-    const left = st ? st.mark - front : 0;
-    if (!st) this.set('station', 'End of run');
-    else if (stopped && Math.abs(left) < 30) {
+    this.set('trip', `${sim.origin.name} to ${sim.destination.name}`);
+    const { destination } = sim;
+    const st = front > destination.mark ? destination : route.nextStation(front, stopped ? 30 : 0) ?? destination;
+    const left = st.mark - front;
+    if (stopped && Math.abs(left) < 30) {
       const off = Math.abs(left).toFixed(1);
-      this.set('station', `At ${st.name}, ${off} m ${left >= 0 ? 'short of' : 'past'} the mark`);
-    } else this.set('station', `${st.name} in ${distance(left)}`);
+      this.set('station', `At ${st.name}, ${off} m ${left >= 0 ? 'short' : 'past'}`);
+    } else if (left < 0) this.set('station', `${distance(-left)} past ${st.name}`);
+    else this.set('station', `${st.name} in ${distance(left)}${st === destination ? '' : ', no stop'}`);
 
     this.set('grade', `${(route.grade((front + rear) / 2) * 100).toFixed(2)}%`);
     const { brakes } = train;

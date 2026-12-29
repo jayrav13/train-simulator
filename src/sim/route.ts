@@ -18,6 +18,8 @@ export interface SignalSite {
 export interface RouteData {
   name: string;
   attribution: string;
+  /** Number of the track the train runs on */
+  track: string;
   /** Sample spacing, m */
   step: number;
   /** Local metres: x east, y north, z up. */
@@ -53,6 +55,19 @@ export class Route {
   curvature(s: number) { return this.sample(this.data.curvature, s); }
   position(s: number) {
     return { x: this.sample(this.data.x, s), y: this.sample(this.data.y, s), z: this.sample(this.data.z, s) };
+  }
+
+  /** Chainages of the track points nearest to some places, in order. */
+  locate(places: [number, number][]): number[] {
+    const { x, y, step } = this.data;
+    return places.map(([px, py]) => {
+      let [best, at] = [Infinity, 0];
+      for (let i = 0; i < x.length; i++) {
+        const d = (x[i] - px) ** 2 + (y[i] - py) ** 2;
+        if (d < best) [best, at] = [d, i];
+      }
+      return at * step;
+    }).sort((a, b) => a - b);
   }
 
   /** Limit at a point, mph. */

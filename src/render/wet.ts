@@ -3,13 +3,15 @@ import * as THREE from 'three';
 /** How wet everything is, 0 to 1; shared by every material. */
 export const wetness = { value: 0 };
 
+/** Materials already prepared, since trains share theirs from trip to trip */
+const seen = new WeakSet<THREE.Material>();
+
 /**
  * Let rain darken and polish the upward faces of everything in a scene. A material can set
  * `userData.polish` (0 to 1) for how smooth a film of water makes it, and `userData.gloss`
  * for how much it mirrors the sky at a glancing angle: little, for grass.
  */
 export function soak(root: THREE.Object3D) {
-  const seen = new Set<THREE.Material>();
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     for (const m of [o.material].flat() as THREE.Material[]) {

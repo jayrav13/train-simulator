@@ -149,8 +149,8 @@ def profile(q, bridge, dem):
     return spline(s), spline.derivative()(s), z
 
 
-def signals(osm, rails, ref, q, conf):
-    """Northbound signals on the player track: real ones from OSM, gaps filled by rule."""
+def signals(osm, rails, ref, north, q, conf):
+    """Signals facing a train that follows q along a track: real ones from OSM, gaps filled by rule."""
     found = {}
     track = [w for w in rails if w["tags"].get("railway:track_ref") == ref]
     for e in osm:
@@ -162,17 +162,47 @@ def signals(osm, rails, ref, q, conf):
         with_way = e["tags"].get("railway:signal:direction") == "forward"
         way_north = way["geometry"][-1]["lat"] > way["geometry"][0]["lat"]
         s, d = nearest_s(q, project([e["lat"]], [e["lon"]]))[0]
-        if with_way == way_north and d < 5 and 10 < s < len(q) * STEP - 100:
+        if (with_way == way_north) == north and d < 5 and 10 < s < len(q) * STEP - 100:
             name = e["tags"].get("ref")
             found[round(float(s), 1)] = {"name": name or "", "kind": "home" if name else "block", "source": "osm"}
     end = (len(q) - 1) * STEP - conf["endSignalMargin"]
-    real = sorted(found) + [end]
+    real = [0, *sorted(found), end]
     for a, b in zip(real, real[1:]):
         n = max(round((b - a) / conf["blockLength"]), 1)
         for k in range(1, n):
             found[round(a + (b - a) * k / n, 1)] = {"name": "", "kind": "block", "source": "rule"}
     found[end] = {"name": "End of route", "kind": "end", "source": "rule"}
     return [{"s": s, **found[s]} for s in sorted(found)]
+
+
+def direction(name, track, north, stops, stop_xy, mileposts, platforms, osm, rails, ref, conf):
+    """What a train running one way along a track needs, with s measured the way it runs."""
+    flip = 1 if north else -1
+    q = track["q"][::flip]
+    length = (len(q) - 1) * STEP
+    limits = track["limits"]
+    if not north:
+        ends = [v["s"] for v in limits[1:]] + [length]
+        limits = [{"s": round(length - e, 1), "mph": v["mph"]} for v, e in zip(limits, ends)][::-1]
+    sites = signals(osm, rails, ref, north, q, conf)
+    stations = []
+    for stop, (s, _) in list(zip(stops, nearest_s(q, stop_xy)))[::flip]:
+        spans = []
+        for pl in platforms:
+            near = nearest_s(q, np.array(pl["p"]))
+            if near[:, 1].min() < 4 and abs(near[:, 0].mean() - s) < 300:
+                spans.append((near[:, 0].min(), near[:, 0].max()))
+        if len(spans) != 1:
+            raise SystemExit(f"{stop}, {name}: expected one platform beside track {ref}, found {len(spans)}")
+        # Trains stop with the nose 20 m short of the far platform end, and of any signal near it.
+        a, b = spans[0]
+        mark = min([b, *(v["s"] for v in sites if (a + b) / 2 < v["s"] < b + 20)]) - 20
+        stations.append({"name": stop, "s": round(float(s), 1), "platform": r([a, b], 1), "mark": round(float(mark), 1)})
+    print(f"{name}: track {ref}, limits {limits}")
+    print("  stations", stations)
+    print("  signals", [(v["s"], v["name"] or v["kind"], v["source"]) for v in sites])
+    miles = [{"mile": m["mile"], "s": round(float(nearest_s(q, m["at"])[0, 0]), 1)} for m in mileposts][::flip]
+    return {"track": ref, "reversed": not north, "speedLimits": limits, "stations": stations, "mileposts": miles, "signals": sites}
 
 
 def mph(tag):
@@ -325,8 +355,8 @@ def main():
     fetch.fetch_fine(tiles)
     dem = Dem(tiles)
 
-    # The four tracks share one formation, so they share the player track's profile.
-    ref = tracks[conf["playerTrack"]]
+    # The four tracks share one formation, so they share the profile of the northbound one.
+    ref = tracks[conf["directions"]["north"]]
     zref, gref, zraw = profile(ref["q"], ref["bridge"], dem)
     ref_tree = cKDTree(ref["q"])
     for t in tracks.values():
@@ -358,9 +388,6 @@ def main():
     tmp = OUT.with_name("route.tmp")
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
-
-    signal_list = signals(osm, rails, conf["playerTrack"], q, conf)
-    print("signals", [(v["s"], v["name"] or v["kind"], v["source"]) for v in signal_list])
 
     all_z = np.concatenate([t["z"] for t in tracks.values()])
     all_bridge = np.concatenate([t["bridge"] for t in tracks.values()])
@@ -454,7 +481,7 @@ def main():
 
     platforms, shapes = [], []
     for g, z in slabs:
-        shape, more = scenery.platform(Polygon(g).buffer(0), lines, stations, lines[int(conf["playerTrack"]) - 1])
+        shape, more = scenery.platform(Polygon(g).buffer(0), lines, stations, lines[int(conf["directions"]["north"]) - 1])
         shapes.append(shape)
         platforms.append({"p": r(np.array(shape.exterior.coords)[:-1], 2), "z": z, **more})
 
@@ -499,18 +526,9 @@ def main():
     print(f"{len(plants)} trees, {len(masts)} overhead line supports, {len(fences)} fences, "
           f"longest wire span {np.diff([m[0] for m in masts]).max():.0f} m")
 
-    # A northbound train stops with its nose 20 m short of the far platform end.
-    for st in stations:
-        spans = []
-        for pl in platforms:
-            near = nearest_s(q, np.array(pl["p"]))
-            if near[:, 1].min() < 4 and abs(near[:, 0].mean() - st["s"]) < 300:
-                spans.append((near[:, 0].min(), near[:, 0].max()))
-        if len(spans) != 1:
-            raise SystemExit(f"{st['name']}: expected one platform beside the player track, found {len(spans)}")
-        st["platform"] = r(spans[0], 1)
-        st["mark"] = round(float(spans[0][1]) - 20, 1)
-    print("platforms", stations)
+    points = [{"mile": m["mile"], "at": [np.interp(m["s"], np.arange(len(q)) * STEP, q[:, i]) for i in (0, 1)]} for m in mileposts]
+    directions = {k: direction(k, tracks[v], k == "north", stops, stop_xy, points, platforms, osm, rails, v, conf)
+                  for k, v in conf["directions"].items()}
     (tmp / "scenery.json").write_text(json.dumps({
         "buildings": buildings, "platforms": platforms,
         "decks": rail_decks + road_decks, "blocks": rail_blocks + road_blocks,
@@ -522,12 +540,9 @@ def main():
         "name": conf["name"],
         "attribution": "Track, stations and buildings © OpenStreetMap contributors (ODbL). Elevation: USGS 3DEP. Aerial photos: USDA NAIP.",
         "step": STEP,
-        "playerTrack": conf["playerTrack"],
+        "directions": directions,
         "tracks": {k: {"x": r(t["q"][:, 0]), "y": r(t["q"][:, 1]), "z": r(t["z"]), "grade": r(t["grade"], 6),
-                       "curvature": r(t["curv"], 7), "speedLimits": t["limits"]} for k, t in tracks.items()},
-        "stations": stations,
-        "mileposts": mileposts,
-        "signals": signal_list,
+                       "curvature": r(t["curv"], 7)} for k, t in tracks.items()},
         "terrain": {"chunk": CHUNK, "keys": keys,
                     "cells": [FINE_CELL if k in fine else CELL for k in keys],
                     "photo": {"x0": COARSE_BOUNDS[0] - OX, "y0": COARSE_BOUNDS[1] - OY,

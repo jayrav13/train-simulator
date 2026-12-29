@@ -1,6 +1,9 @@
 {
   "name": "Northeast Corridor: Trenton to Princeton Junction",
-  "playerTrack": "1",
+  "directions": {
+    "north": "1",
+    "south": "4"
+  },
   "marginBefore": 1500,
   "marginAfter": 2500,
   "blockLength": 1550,

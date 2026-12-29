@@ -6,6 +6,8 @@
 - `src/sim` must not import Three.js or use browser globals, clocks or randomness (lint enforces this). It steps at a fixed `DT`.
 - Units are SI everywhere except values named `mph`. Position along the track is chainage `s` in metres; `train.front` is the coupler face.
 - Route coordinates are x east, y north, z up. Three.js uses `(x, z, -y)`; convert only in `src/render`.
+- `route.json` stores tracks from south to north, and `directions.north` and `.south` for what depends on the way you run. Use `routeFor(file, direction)`: chainage `s` always increases in the direction of travel. Scenery chainages are northbound; convert with `route.locate`.
+- A run is a `Trip` from `data/nec-trenton-pj/trips.json`. `begin` in `src/main.ts` replaces everything that belongs to one trip; the world is built once.
 - Vehicle constants live in `src/sim/config.ts`, each tagged `[sourced]` or `[estimated]`.
 - Every third-party asset goes in `assets/CREDITS.md`.
 
@@ -25,7 +27,7 @@
 ## Verifying
 
 - After visual changes, look at them in Chrome: `npx vite --port 5199 --strictPort`. Check the console too.
-- In dev builds, `window.sim.skip(seconds)` runs the scripted driver ahead quickly, and `sim.cameras.mode`, `sim.train` and `sim.world` (the `Simulation`) are available. `/?auto` drives itself.
+- In dev builds, `window.sim.skip(seconds)` runs the scripted driver ahead quickly, and `sim.cameras.mode`, `sim.train` and `sim.world` (the `Simulation`) are available. `/?auto` drives itself, and `?from=Hamilton&to=Trenton` skips the launch screen.
 - Vite reloads the page while `npm run route` is rebuilding, which can log errors about missing or NaN data. Reload before believing them.
 - To look around freely, replace `sim.cameras.update` with a function that places `sim.camera`.
 - Weather settings are in `sim.sky.weather`; change them in the console, then set `sim.sky.rail = null` to apply. Colours reach the screen only through `src/render/picture.ts`, so materials work in linear light and lamps use values above 1 to glow.

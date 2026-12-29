@@ -14,12 +14,11 @@ interface Car {
 
 /** Lamps on the models, in metres from the middle of the vehicle at rail height; brighter than daylight, so they glow. */
 const LAMPS = {
-  head: { at: [[-0.128, 3.37, 8.64], [0.128, 3.37, 8.64], [-0.947, 1.672, 9.4], [0.947, 1.672, 9.4]], radius: 0.06, turn: 0, material: new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.93, 0.8).multiplyScalar(60) }) },
-  tail: { at: [[-1.043, 2.857, -12.55], [1.043, 2.857, -12.55]], radius: 0.055, turn: Math.PI, material: new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.03, 0.015).multiplyScalar(9) }) },
+  head: { at: [[-0.128, 3.37, 8.64], [0.128, 3.37, 8.64], [-0.947, 1.672, 9.4], [0.947, 1.672, 9.4]], disc: new THREE.CircleGeometry(0.06, 16), material: new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.93, 0.8).multiplyScalar(60) }) },
+  tail: { at: [[-1.043, 2.857, -12.55], [1.043, 2.857, -12.55]], disc: new THREE.CircleGeometry(0.055, 16).rotateY(Math.PI), material: new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.03, 0.015).multiplyScalar(9) }) },
 };
 
-function addLamps(body: THREE.Object3D, { at, radius, turn, material }: (typeof LAMPS)['head']) {
-  const disc = new THREE.CircleGeometry(radius, 16).rotateY(turn);
+function addLamps(body: THREE.Object3D, { at, disc, material }: (typeof LAMPS)['head']) {
   for (const [x, y, z] of at) {
     const m = new THREE.Mesh(disc, material);
     m.position.set(x, y, z);

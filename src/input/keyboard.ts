@@ -5,16 +5,20 @@ import { clamp } from '../sim/units';
 export class Keyboard {
   private readonly held = new Set<string>();
 
-  constructor(private readonly train: Train, actions: Record<string, () => void>) {
+  /** The train being driven; changes with each trip. */
+  train: Train | null = null;
+
+  constructor(actions: Record<string, () => void>) {
     window.addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      // While a dialog is open, only its own key works; the rest scroll or type as normal.
+      // While a dialog is open, only the Info page's own key works; the rest scroll or type as normal.
       if (document.querySelector('dialog[open]')) {
-        if (e.code === 'KeyI' && !e.repeat) actions.KeyI?.();
+        if (document.querySelector('#info[open]') && e.code === 'KeyI' && !e.repeat) actions.KeyI?.();
         return;
       }
       this.held.add(e.code);
-      if (e.repeat) return;
+      const { train } = this;
+      if (e.repeat || !train) return;
       const c = train.controls;
       if (e.code === 'Space') {
         e.preventDefault();
@@ -29,6 +33,7 @@ export class Keyboard {
   }
 
   update(dt: number) {
+    if (!this.train) return;
     const c = this.train.controls;
     const axis = (more: string, less: string) => Number(this.held.has(more)) - Number(this.held.has(less));
     c.throttle = clamp(c.throttle + axis('KeyW', 'KeyS') * 0.5 * dt, 0, 1);

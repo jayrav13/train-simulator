@@ -10,14 +10,15 @@ import { Sky } from './render/sky';
 import { TrainView } from './render/train-view';
 import { soak } from './render/wet';
 import { World } from './render/world';
-import { playerRoute } from './route-file';
+import { directionOf, routeFor } from './route-file';
 import { Driver } from './sim/driver';
 import { Simulation } from './sim/simulation';
 import { DT } from './sim/train';
-import scenario from '../data/nec-trenton-pj/scenario.json';
+import trips from '../data/nec-trenton-pj/trips.json';
 import { Hud } from './ui/hud';
 import { Menus } from './ui/menus';
 import { SignalPanel } from './ui/signal-panel';
+import { TripChooser, type Choice } from './ui/trip-chooser';
 
 const MOST_PIXELS = 6e6;
 
@@ -25,9 +26,6 @@ const status = document.querySelector<HTMLElement>('#status')!;
 
 async function start() {
   const [data, models] = await Promise.all([loadWorld(), loadModels()]);
-  const route = playerRoute(data.file);
-  const sim = new Simulation(route, scenario);
-  const { train } = sim;
 
   const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
@@ -37,37 +35,85 @@ async function start() {
   installHaze();
   const scene = new THREE.Scene();
   const world = await World.create(data, renderer);
-  const view = new TrainView(train, models);
-  const leader = sim.traffic ? new TrainView(sim.traffic, models) : null;
-  const signals = new SignalsView(route, sim.signals);
-  scene.add(world.group, view.group, signals.group);
-  if (leader) scene.add(leader.group);
+  scene.add(world.group);
   soak(scene);
   const sky = new Sky(scene, renderer);
   const picture = new Picture(renderer);
 
   const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 12_000);
-  const cameras = new Cameras(camera, renderer.domElement, data.scenery.supports.map(([s]) => s));
+  const cameras = new Cameras(camera, renderer.domElement);
   const hud = new Hud(document.body);
   const signalPanel = new SignalPanel();
-  const menus = new Menus(sim);
+  const menus = new Menus();
+
+  /** Everything that belongs to one trip. */
+  const begin = (choice: Choice) => {
+    const trip = trips.find((t) => t.from === choice.from && t.to === choice.to);
+    if (!trip) throw new Error(`No trip from ${choice.from} to ${choice.to}`);
+    const route = routeFor(data.file, directionOf(data.file, choice));
+    const sim = new Simulation(route, trip);
+    const view = new TrainView(sim.train, models);
+    const leader = sim.traffic ? new TrainView(sim.traffic, models) : null;
+    const signals = new SignalsView(route, sim.signals);
+    const group = new THREE.Group().add(view.group, signals.group);
+    if (leader) group.add(leader.group);
+    soak(group);
+    if (run) {
+      scene.remove(run.group);
+      sim.train.rail = run.sim.train.rail;
+    }
+    scene.add(group);
+    cameras.begin(route.locate(data.scenery.supports.map(([, x, y]) => [x, y])));
+    keyboard.train = sim.train;
+    menus.describe(sim);
+    if (auto) sim.autopilot = new Driver(sim.train, sim.destination);
+    owed = 0;
+    run = { sim, view, leader, signals, group, choice, reported: false };
+    pause(false);
+  };
+  type Run = {
+    sim: Simulation; view: TrainView; leader: TrainView | null; signals: SignalsView; group: THREE.Group;
+    choice: Choice;
+    /** Whether arriving has been announced */
+    reported: boolean;
+  };
+  let run = null as Run | null;
+  let owed = 0;
+
+  const names = data.file.directions.north.stations.map((s) => s.name);
+  const chooser = new TripChooser(names, ({ from, to }) => {
+    const direction = directionOf(data.file, { from, to });
+    const { track, stations } = data.file.directions[direction];
+    const mark = (name: string) => stations.find((s) => s.name === name)!.mark;
+    return { direction, track, metres: mark(to) - mark(from) };
+  }, begin);
+  const tripsButton = document.querySelector<HTMLButtonElement>('#trips-button')!;
+  tripsButton.addEventListener('click', () => { tripsButton.blur(); chooser.change(); });
+
   let paused = false;
+  const pause = (on: boolean) => { paused = on; status.textContent = on ? 'Paused' : ''; };
   const look = (m: CameraMode) => () => { cameras.mode = m; };
-  const keyboard = new Keyboard(train, {
+  const keyboard = new Keyboard({
     Digit1: look('chase'), Digit2: look('front'), Digit3: look('trackside'),
     KeyO: () => {
       const order = ['dry', 'wet', 'leaves'] as const;
+      const { train } = run!.sim;
       train.rail = order[(order.indexOf(train.rail) + 1) % order.length];
     },
-    KeyZ: () => sim.safety.acknowledge(),
+    KeyZ: () => run!.sim.safety.acknowledge(),
     KeyT: () => signalPanel.toggleStrip(),
     KeyH: () => menus.toggleHelp(),
     KeyI: () => menus.toggleInfo(),
-    KeyP: () => { paused = !paused; status.textContent = paused ? 'Paused' : ''; },
+    KeyN: () => chooser.change(),
+    KeyP: () => pause(!paused),
   });
 
-  const driver = () => new Driver(train, route.data.stations.at(-1)!);
-  if (new URLSearchParams(location.search).has('auto')) sim.autopilot = driver();
+  // ?from=Hamilton&to=Trenton skips the launch screen, and ?auto drives.
+  const query = new URLSearchParams(location.search);
+  const auto = query.has('auto');
+  const asked = { from: query.get('from') ?? names[0], to: query.get('to') ?? names[names.length - 1] };
+  begin(asked);
+  if (!auto && !query.has('from') && !query.has('to')) chooser.launch();
 
   const resize = () => {
     // Very large screens are drawn a little less finely, to keep up.
@@ -82,12 +128,11 @@ async function start() {
   resize();
 
   let last = performance.now();
-  let owed = 0;
   let fps = 60;
   const advance = (seconds: number) => {
     owed += seconds;
     while (owed >= DT) {
-      sim.step();
+      run!.sim.step();
       owed -= DT;
     }
   };
@@ -98,9 +143,15 @@ async function start() {
     // After a stall, slow the simulation down rather than jump.
     const dt = Math.min(real, 0.1);
     if (real > 0) fps += (1 / real - fps) * 0.05;
-    if (!paused && !menus.reading) {
+    const { sim, view, leader, signals } = run!;
+    const { train } = sim;
+    if (!paused && !menus.reading && !chooser.open) {
       if (!sim.autopilot) keyboard.update(dt);
       advance(dt);
+    }
+    if (sim.arrived && !run!.reported && !auto) {
+      run!.reported = true;
+      chooser.arrived(run!.choice, sim.time, sim.destination.mark - train.front);
     }
     view.update(owed);
     if (leader) {
@@ -119,19 +170,23 @@ async function start() {
 
   // For automated checks in development builds.
   if (import.meta.env.DEV) {
-    let skipper: Driver | null = null;
-    Object.assign(window, {
+    const skippers = new WeakMap<Simulation, Driver>();
+    const tools = {
       sim: {
-        world: sim, train, cameras, renderer, camera, scene, picture, sky,
+        get world() { return run!.sim; },
+        get train() { return run!.sim.train; },
+        cameras, renderer, camera, scene, picture, sky,
         /** Run the scripted driver for a while without drawing. */
         skip(seconds: number) {
+          const { sim } = run!;
           const before = sim.autopilot;
-          sim.autopilot ??= (skipper ??= driver());
+          sim.autopilot ??= (skippers.get(sim) ?? skippers.set(sim, new Driver(sim.train, sim.destination)).get(sim)!);
           advance(seconds);
           sim.autopilot = before;
         },
       },
-    });
+    };
+    Object.assign(window, tools);
   }
 }
 

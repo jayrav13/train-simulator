@@ -1,4 +1,0 @@
-{
-  "held": [{ "name": "Fair", "clearAt": 20 }],
-  "traffic": { "station": "Hamilton", "departAt": 60, "callsAt": "Princeton Junction", "dwell": 60 }
-}

@@ -24,8 +24,9 @@
     </div>
   </div>
   <section class="panel" id="trip" aria-labelledby="trip-title">
-    <h2 id="trip-title">Navigation</h2>
+    <header><h2 id="trip-title">Navigation</h2><button id="trips-button" type="button" aria-haspopup="dialog">Change trip <kbd>N</kbd></button></header>
     <dl class="details">
+      <dt>Trip</dt><dd data-hud="trip"></dd>
       <dt>Next limit</dt><dd data-hud="next"></dd>
       <dt>Station</dt><dd data-hud="station"></dd>
       <dt>Grade</dt><dd data-hud="grade"></dd>
@@ -75,6 +76,17 @@
     <button id="info-button" type="button" aria-haspopup="dialog">Info <kbd>I</kbd></button>
     <button id="help-button" type="button" aria-expanded="false" aria-controls="help">Help <kbd>H</kbd></button>
   </nav>
+  <dialog id="trips" aria-labelledby="trips-title">
+    <form>
+      <h1 id="trips-title">Choose your trip</h1>
+      <p class="note" data-trips="note"></p>
+      <div class="ends">
+        <fieldset data-trips="from"><legend>From</legend></fieldset>
+        <fieldset data-trips="to"><legend>To</legend></fieldset>
+      </div>
+      <footer><p data-trips="about" aria-live="polite"></p><button type="button" data-trips="back">Stay here</button><button type="submit">Start</button></footer>
+    </form>
+  </dialog>
   <dialog id="info" aria-labelledby="info-title">
     <header><h1 id="info-title">About this simulator</h1><span>Paused while open</span><button id="info-close" type="button">Close <kbd>I</kbd></button></header>
     <div class="columns">
@@ -105,6 +117,7 @@
     <p><span><kbd>Z</kbd></span> Acknowledge an alarm</p>
     <p><span><kbd>X</kbd></span> Sand for grip (hold)</p>
     <h2>View</h2>
+    <p><span><kbd>N</kbd></span> Change trip</p>
     <p><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span> Cameras</p>
     <p><span><kbd>T</kbd></span> Track strip and train ahead</p>
     <p><span><kbd>O</kbd></span> Rail and weather</p>

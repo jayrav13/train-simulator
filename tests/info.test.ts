@@ -1,15 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import scenario from '../data/nec-trenton-pj/scenario.json';
-import { playerRoute } from '../src/route-file';
+import trips from '../data/nec-trenton-pj/trips.json';
+import { directionOf, routeFor } from '../src/route-file';
 import { Simulation } from '../src/sim/simulation';
 import { infoHtml, SECTIONS } from '../src/ui/info';
 
-const route = playerRoute(JSON.parse(readFileSync('public/route/route.json', 'utf8')));
-const html = infoHtml(new Simulation(route, scenario));
+const file = JSON.parse(readFileSync('public/route/route.json', 'utf8'));
 const page = readFileSync('index.html', 'utf8');
 
-it('fills in every figure and section', () => {
+it.each(trips)('fills in every figure and section from $from to $to', (trip) => {
+  const html = infoHtml(new Simulation(routeFor(file, directionOf(file, trip)), trip));
   expect(html).not.toMatch(/undefined|NaN|Infinity|\[object/);
   for (const id of SECTIONS) {
     expect(html).toContain(`<section id="${id}">`);

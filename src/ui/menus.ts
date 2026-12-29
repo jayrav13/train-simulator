@@ -7,8 +7,7 @@ export class Menus {
   private readonly info = document.querySelector<HTMLDialogElement>('#info')!;
   private readonly helpButton = document.querySelector<HTMLButtonElement>('#help-button')!;
 
-  constructor(sim: Simulation) {
-    this.info.querySelector('.content')!.innerHTML = infoHtml(sim);
+  constructor() {
     this.bind('#help-button', () => this.toggleHelp());
     this.bind('#info-button', () => this.toggleInfo());
     this.bind('#info-close', () => this.info.close());
@@ -21,6 +20,9 @@ export class Menus {
     const b = document.querySelector<HTMLButtonElement>(selector)!;
     b.addEventListener('click', () => { action(); b.blur(); });
   }
+
+  /** Describe the trip now being driven. */
+  describe(sim: Simulation) { this.info.querySelector('.content')!.innerHTML = infoHtml(sim); }
 
   get reading() { return this.info.open; }
 

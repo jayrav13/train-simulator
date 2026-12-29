@@ -1,6 +1,6 @@
 # Train Simulator
 
-Drive an Amtrak ACS-64 and seven Amfleet coaches from Trenton to Princeton Junction, in the browser.
+Drive an Amtrak ACS-64 and seven Amfleet coaches between Trenton, Hamilton and Princeton Junction, in the browser.
 
 ## Run
 
@@ -12,7 +12,7 @@ npm run route   # downloads and builds route data; several minutes and about 370
 npm run dev
 ```
 
-- `/` is the simulator. `/?auto` lets the scripted driver take the train.
+- `/` is the simulator. Choose where to start and where to go. `/?from=Hamilton&to=Trenton` skips the choice, and adding `auto` lets the scripted driver take the train.
 - `/profile.html` shows the route map, grade, curvature and speed limits.
 
 ## Controls
@@ -30,13 +30,18 @@ npm run dev
 | R | Reverser (stopped only) |
 | 1 / 2 / 3 | Chase, front, trackside camera |
 | Mouse drag, wheel | Orbit and zoom the chase camera |
+| N | Change trip |
 | P | Pause |
 | H | Help: show or hide the controls |
 | I | Info: how everything works (pauses the run) |
 
 ## Signals
 
-Speed and limits are at the top right and navigation at the top left. The dials at the bottom left show power, brake and locomotive brake, with the air pressures below. The next-signal panel at the bottom right says why the signal shows what it does. You have two limits, Signal and Track; the lower one applies and is shown larger. Acknowledge every drop with Z within 5 seconds (a countdown shows the time left) and brake below the new speed, or the train stops itself. It also enforces speed limits ahead and signals at stop. The scenario starts with the Trenton signal at stop for 20 seconds.
+Speed and limits are at the top right and navigation at the top left. The dials at the bottom left show power, brake and locomotive brake, with the air pressures below. The next-signal panel at the bottom right says why the signal shows what it does. You have two limits, Signal and Track; the lower one applies and is shown larger. Acknowledge every drop with Z within 5 seconds (a countdown shows the time left) and brake below the new speed, or the train stops itself. It also enforces speed limits ahead and signals at stop. Trips from Trenton start with the signal at stop for 20 seconds.
+
+## Trips
+
+`data/nec-trenton-pj/trips.json` lists the trips: start, destination, signals held at stop and the train ahead. Northbound trains use track 1 and southbound trains track 4. The route build works out signals, stop marks and limits for each direction.
 
 ## Scenery
 

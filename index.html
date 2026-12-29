@@ -31,7 +31,30 @@
       <dt>Direction</dt><dd data-hud="direction"></dd>
     </dl>
   </section>
-  <aside class="keys" aria-label="Controls">
+  <nav class="menu">
+    <button id="info-button" type="button" aria-haspopup="dialog">Info <kbd>I</kbd></button>
+    <button id="help-button" type="button" aria-expanded="false" aria-controls="help">Help <kbd>H</kbd></button>
+  </nav>
+  <dialog id="info" aria-labelledby="info-title">
+    <header><h1 id="info-title">About this simulator</h1><span>Paused while open</span><button id="info-close" type="button">Close <kbd>I</kbd></button></header>
+    <div class="columns">
+      <nav>
+        <a href="#run">The run</a>
+        <a href="#driving">How to drive</a>
+        <a href="#panel">Reading the panel</a>
+        <a href="#signals">Signals</a>
+        <a href="#protection">Alarms</a>
+        <a href="#brakes">Air brakes</a>
+        <a href="#power">Power</a>
+        <a href="#grip">Grip</a>
+        <a href="#route">The route</a>
+        <a href="#accuracy">Real or estimated</a>
+        <a href="#credits">Credits</a>
+      </nav>
+      <div class="content" tabindex="0"></div>
+    </div>
+  </dialog>
+  <aside class="keys" id="help" aria-label="Controls" hidden>
     <h2>Drive</h2>
     <p><span><kbd>W</kbd><kbd>S</kbd></span> Power up / down</p>
     <p><span><kbd>D</kbd><kbd>A</kbd></span> Brakes on / off</p>
@@ -45,7 +68,8 @@
     <p><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span> Cameras</p>
     <p><span><kbd>O</kbd></span> Rail condition</p>
     <p><span><kbd>P</kbd></span> Pause</p>
-    <p><span><kbd>H</kbd></span> Hide this list</p>
+    <p><span><kbd>H</kbd></span> Show or hide this list</p>
+    <p><span><kbd>I</kbd></span> How everything works</p>
   </aside>
   <footer>
     <span><span data-hud="fps"></span> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, USGS 3DEP</span>

@@ -1,0 +1,119 @@
+/**
+ * The Info page. Keep it in step with the simulator: CLAUDE.md requires every change in
+ * behaviour to be reflected here. Take figures from the config rather than typing them.
+ */
+import type { Simulation } from '../sim/simulation';
+import { ACS64, ADHESION, AIR, AMFLEET, SAFETY, TRACTION } from '../sim/config';
+import { CAB } from '../sim/signals';
+import { G, MPH } from '../sim/units';
+
+const n = (x: number, digits = 0) => x.toLocaleString('en-US', { maximumFractionDigits: digits });
+const kN = (x: number) => `${n(x / 1000)} kN`;
+const MW = (x: number) => `${n(x / 1e6, 1)} MW`;
+const rows = (list: string[][]) => list.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('');
+
+export const SECTIONS = ['run', 'driving', 'panel', 'signals', 'protection', 'brakes', 'power', 'grip', 'route', 'accuracy', 'credits'] as const;
+
+export function infoHtml({ route, train, traffic }: Pick<Simulation, 'route' | 'train' | 'traffic'>): string {
+  const { stations, speedLimits, signals } = route.data;
+  const [first, last] = [stations[0], stations[stations.length - 1]];
+  const km = (last.mark - first.mark) / 1000;
+  const tonnes = train.vehicles.reduce((t, u) => t + u.spec.mass, 0) / 1000;
+  const coaches = train.vehicles.length - 1;
+  const limits = speedLimits.map((l, i) =>
+    [`${i ? `From ${n(l.s / 1000, 1)} km` : 'Start of route'}`, `${l.mph} mph`]);
+
+  return `
+<section id="run"><h2>The run</h2>
+<p>You drive an Amtrak ACS-64 electric locomotive with ${coaches} Amfleet I coaches north from ${first.name} to ${last.name} on the Northeast Corridor, ${n(km, 1)} km (${n(km / 1.609344, 1)} miles). The train is ${n(train.length)} m long and weighs about ${n(tonnes)} tonnes.</p>
+<p>The signal at the end of the ${first.name} platform is red at first. Wait for it to clear. ${traffic ? 'Another train leaves Hamilton ahead of you and calls at Princeton Junction, so expect to slow down behind it.' : ''} Stop with the front of the train at the station mark; the panel shows how far off you are.</p></section>
+
+<section id="driving"><h2>How to drive</h2>
+<ol>
+<li>When the signal clears, hold <kbd>A</kbd> until the brake reads 0%. Wait a few seconds for the coaches to release: watch “Car cyl.” fall to 0.</li>
+<li>Hold <kbd>W</kbd> for power. Power is cut whenever the train brake is applied.</li>
+<li>Stay under both limits: the white sign is the track limit, and the colored bar is the cab signal.</li>
+<li>Brake early with <kbd>D</kbd>. A full service stop from 100 mph takes roughly 1.2 km on dry rail. 30 to 60% is a comfortable stop.</li>
+<li>Ease the brake off as you slow, so the train stops gently at the mark.</li>
+</ol>
+<p><b>Emergency</b> (<kbd>Space</kbd>) empties the brake pipe and cannot be undone until you stop. Press <kbd>Space</kbd> again, release the brakes, then wait for the pipe to refill. Reversing (<kbd>R</kbd>) works only when stopped with power off. Press <kbd>H</kbd> for every key.</p>
+<p>Add <code>?auto</code> to the address to watch a scripted driver, or open <a href="/profile.html" target="_blank">the route profile</a> for a map, grades and curves.</p></section>
+
+<section id="panel"><h2>Reading the panel</h2>
+<table>${rows([
+    ['Speed', 'Turns red when you are over the lower of the two limits.'],
+    ['White sign', 'Track speed limit. It rises only once the whole train has passed into the faster section.'],
+    ['Colored bar', 'Cab signal: the speed allowed by signals ahead.'],
+    ['Equal.', 'Equalizing reservoir: the pressure your brake handle is asking for.'],
+    ['Pipe / Last car', 'Brake pipe pressure at the front and back. The back lags behind.'],
+    ['Car cyl. / Loco cyl.', 'Brake cylinder pressure, which presses the brakes on. The locomotive shows less while its motors do the braking.'],
+    ['Main', 'Air supply for all of it, refilled by the compressor.'],
+    ['Motors', 'Pulling force at the wheels, or electric braking force.'],
+    ['Grade', 'Slope under the train; positive is uphill.'],
+  ])}</table><p>Pressures are in psi.</p></section>
+
+<section id="signals"><h2>Signals</h2>
+<p>The line is divided into blocks. The cab signal depends on how many signals ahead of you are clear before the next one at stop:</p>
+<table><tr><th>Cab signal</th><th>Top speed</th><th>Meaning</th><th>Code, pulses a minute (100 Hz / 250 Hz)</th></tr>${rows([
+    [CAB.clear, 'Three or more signals ahead are clear'],
+    [CAB.cab80, 'Two clear, then stop'],
+    [CAB.approachLimited, 'One clear, then stop'],
+    [CAB.approach, 'The next signal is at stop'],
+    [CAB.restricting, 'Another train is in your block'],
+  ].map(([a, meaning]) => {
+    const c = a as (typeof CAB)['clear'];
+    return [c.name, `${c.mph} mph`, meaning as string, c.code.map((x) => x || 'none').join(' / ')];
+  }))}</table>
+<p>Lineside signals show red for stop, yellow when the next signal is red, yellow and green when one more is clear, and green beyond that. There are ${signals.length} on your track. Real trains receive the cab signal as pulses of current in the rails, which is what the codes are.</p></section>
+
+<section id="protection"><h2>Alarms and automatic braking</h2>
+<p><kbd>Z</kbd> means “I'm alert and I saw that.” It does not slow the train.</p>
+<table><tr><th>Alarm</th><th>What to do</th><th>If you don't</th></tr>${rows([
+    ['Cab signal dropped', 'Press <kbd>Z</kbd>', `The train stops itself after ${SAFETY.acknowledge} seconds`],
+    ['Over the cab signal speed', `Brake to at least ${n(SAFETY.suppression * 100)}%`, `Stops itself after ${SAFETY.brakeWithin} seconds`],
+    ['Over the track limit', 'Brake', `Stops itself at ${SAFETY.penaltyOver} mph over`],
+    ['Lower limit ahead', 'Brake', 'Stops itself when only firm braking would be enough'],
+    ['Controlled signal at stop ahead', 'Brake', `Stops itself about ${SAFETY.stopMargin} m or more before the signal`],
+    ['Alerter', 'Press <kbd>Z</kbd> or move a control', `Sounds after ${SAFETY.alerter} seconds without input, and stops the train ${SAFETY.alerterWarning} seconds later`],
+  ])}</table>
+<p>This automatic stop is called a penalty brake. It lasts until the train is stationary; then press <kbd>Z</kbd> to reset and release the brakes as usual. Automatic block signals enforce speed through the cab signal, but only controlled signals enforce a complete stop.</p></section>
+
+<section id="brakes"><h2>Air brakes</h2>
+<p>A pipe charged to ${AIR.pipe} psi runs the length of the train. Lowering its pressure applies the brakes, so a broken pipe stops the train. Full service lowers it by ${AIR.fullReduction} psi and puts ${AIR.fullCylinder} psi in the cylinders; emergency empties it and gives ${AIR.emergencyCylinder} psi. Each change travels from car to car, and the brakes can be released in steps.</p>
+<p>The locomotive's motors take over its share of normal braking above walking pace and return energy to the wire. They do not help in emergency. Each application uses air: the compressor starts below ${AIR.mainMin} psi and stops at ${AIR.mainMax} psi. The separate locomotive brake (<kbd>E</kbd> / <kbd>Q</kbd>) holds only the locomotive.</p></section>
+
+<section id="power"><h2>Power</h2>
+<table>${rows([
+    ['Locomotive weight', `${n(ACS64.mass / 1000)} tonnes`],
+    ['Starting pull', kN(TRACTION.maxEffort)],
+    ['Peak power', MW(TRACTION.peakPower)],
+    ['Continuous power', MW(TRACTION.continuousPower)],
+    ['Top speed', `${TRACTION.maxSpeed} mph`],
+    ['Coach weight, with passengers', `${n(AMFLEET.mass / 1000)} tonnes`],
+  ])}</table>
+<p>Pull falls with speed: above about ${n(TRACTION.corner.speed / MPH)} mph the locomotive is limited by power. At full power the motors heat up over about ${n(TRACTION.thermalTime / 60)} minutes and then drop to continuous power. Air resistance, rolling resistance, curves and hills are applied to every vehicle separately, and vehicles are joined by couplers with a little slack.</p></section>
+
+<section id="grip"><h2>Grip</h2>
+<p>Steel wheels on steel rail grip only by turning slightly faster or slower than the train moves. Ask for too much and they slip or slide, and grip falls. Every axle is simulated, and automatic slip control eases off when it happens. <kbd>O</kbd> changes the rail:</p>
+<table>${rows([
+    ['Dry', 'Enough grip for full power and full braking'],
+    ['Wet', `About ${n((ADHESION.condition.wet / ADHESION.condition.dry) * 100)}% of dry grip: slips when starting, longer emergency stops`],
+    ['Leaves', `About ${n((ADHESION.condition.leaves / ADHESION.condition.dry) * 100)}% of dry grip: stopping distances grow by more than half`],
+  ])}</table>
+<p>Sand (<kbd>X</kbd>) recovers about ${n(ADHESION.sandRecovery * 100)}% of the lost grip under the locomotive only. The locomotive's full starting pull is ${n((TRACTION.maxEffort / (ACS64.mass * G)) * 100)}% of its weight, so it is near the limit even on dry rail.</p></section>
+
+<section id="route"><h2>The route</h2>
+<p>Track positions, stations, platforms, speed limits and buildings come from OpenStreetMap, and ground heights from USGS laser surveys. All four main tracks are shown; you use track 1, the one beside the platforms.</p>
+<table><tr><th>Along the modelled line</th><th>Limit</th></tr>${rows(limits)}</table>
+<table><tr><th>Station</th><th>Stop mark</th></tr>${rows(stations.map((s) => [s.name, `${n(s.mark / 1000, 2)} km`]))}</table>
+<p>The inner tracks are faster, but the map shows no crossover back to the platform track before Princeton Junction, so a stopping train stays at 110 mph.</p></section>
+
+<section id="accuracy"><h2>What is real and what is estimated</h2>
+<p><b>From published sources:</b> track layout, speed limits, ground heights, the locomotive's weight, pull and power, cab signal codes and speeds, and the ${SAFETY.acknowledge}-second acknowledgement.</p>
+<p><b>Estimated:</b> brake pressures, timings and forces, grip levels, running resistance, coach weight, warning margins and the alerter. Most automatic signals are placed by rule about 1.5 km apart, masts every 80 m, and most building heights are guesses.</p>
+<p><b>Not there yet:</b> realistic train models and scenery, overhead wires, a driver's cab, sound, and a timetable. The boxes standing in for trains are placeholders.</p></section>
+
+<section id="credits"><h2>Credits</h2>
+<p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors, ODbL. Elevation: USGS 3DEP. Cab signal codes: Wikipedia. Locomotive figures: Siemens and Wikipedia.</p>
+<p>A personal project, not connected with Amtrak, NJ Transit or Siemens. Not for training or operational use.</p></section>`;
+}

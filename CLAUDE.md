@@ -7,3 +7,23 @@
 - Route coordinates are x east, y north, z up. Three.js uses `(x, z, -y)`; convert only in `src/render`.
 - Vehicle constants live in `src/sim/config.ts`, each tagged `[sourced]` or `[estimated]`.
 - Every third-party asset goes in `assets/CREDITS.md`.
+
+## Workflow
+
+- All work is tracked as GitHub issues (`gh issue list`), grouped into milestones 6 to 8 plus unscheduled ideas. Start by reading the issue. If the work has no issue, create one first.
+- Commit straight to `main` and push. No branches or pull requests.
+- End the commit message with `Closes #N` so the push closes the issue. Use `Refs #N` for partial work.
+- Write back to the issue: comment with findings, decisions, measurements and anything left over. Open a new issue for every bug or follow-up found on the way, so nothing lives only in a chat.
+- Tick an issue's checkboxes as they are done.
+
+## Info and Help must stay current
+
+- `src/ui/info.ts` (the `I` page) explains the whole simulator to the player. Any change to behaviour, controls, route, data, assets or known gaps must update it in the same commit, including its "What is real and what is estimated" and "Not there yet" parts. Take numbers from the config, never type them.
+- New keys go in the Help list in `index.html` and in README.md. `tests/info.test.ts` checks that every key is listed.
+
+## Verifying
+
+- After visual changes, look at them in Chrome: `npx vite --port 5199 --strictPort`. Check the console too.
+- In dev builds, `window.sim.skip(seconds)` runs the scripted driver ahead quickly, and `sim.cameras.mode`, `sim.train` and `sim.world` (the `Simulation`) are available. `/?auto` drives itself.
+- Vite reloads the page while `npm run route` is rebuilding, which can log errors about missing or NaN data. Reload before believing them.
+- OSM often tags station overpasses as `building`. The route build raises them over the tracks and fails if anything blocks the line.

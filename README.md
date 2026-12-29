@@ -30,7 +30,8 @@ npm run dev
 | 1 / 2 / 3 | Chase, front, trackside camera |
 | Mouse drag, wheel | Orbit and zoom the chase camera |
 | P | Pause |
-| H | Hide or show the list of controls |
+| H | Help: show or hide the controls |
+| I | Info: how everything works (pauses the run) |
 
 ## Signals
 

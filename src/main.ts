@@ -11,6 +11,7 @@ import { Simulation } from './sim/simulation';
 import { DT } from './sim/train';
 import scenario from '../data/nec-trenton-pj/scenario.json';
 import { Hud } from './ui/hud';
+import { Menus } from './ui/menus';
 
 const status = document.querySelector<HTMLElement>('#status')!;
 
@@ -48,6 +49,7 @@ async function start() {
   const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 12_000);
   const cameras = new Cameras(camera, renderer.domElement);
   const hud = new Hud(document.body);
+  const menus = new Menus(sim);
   let paused = false;
   const look = (m: CameraMode) => () => { cameras.mode = m; };
   const keyboard = new Keyboard(train, {
@@ -57,10 +59,8 @@ async function start() {
       train.rail = order[(order.indexOf(train.rail) + 1) % order.length];
     },
     KeyZ: () => sim.safety.acknowledge(),
-    KeyH: () => {
-      const keys = document.querySelector<HTMLElement>('.keys')!;
-      keys.hidden = !keys.hidden;
-    },
+    KeyH: () => menus.toggleHelp(),
+    KeyI: () => menus.toggleInfo(),
     KeyP: () => { paused = !paused; status.textContent = paused ? 'Paused' : ''; },
   });
 
@@ -93,7 +93,7 @@ async function start() {
     // After a stall, slow the simulation down rather than jump.
     const dt = Math.min(real, 0.1);
     if (real > 0) fps += (1 / real - fps) * 0.05;
-    if (!paused) {
+    if (!paused && !menus.reading) {
       if (!sim.autopilot) keyboard.update(dt);
       advance(dt);
     }

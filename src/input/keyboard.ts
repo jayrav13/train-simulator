@@ -8,6 +8,11 @@ export class Keyboard {
   constructor(private readonly train: Train, actions: Record<string, () => void>) {
     window.addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // While a dialog is open, only its own key works; the rest scroll or type as normal.
+      if (document.querySelector('dialog[open]')) {
+        if (e.code === 'KeyI' && !e.repeat) actions.KeyI?.();
+        return;
+      }
       this.held.add(e.code);
       if (e.repeat) return;
       const c = train.controls;

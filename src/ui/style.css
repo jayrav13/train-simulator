@@ -3,7 +3,7 @@ body { margin: 0; overflow: hidden; background: #b9cfe0; color: #f2f4f5; font: 1
 #view canvas { display: block; touch-action: none; }
 #status { position: fixed; inset: 40% 0 auto; text-align: center; font-size: 22px; text-shadow: 0 1px 6px #000a; pointer-events: none; }
 .panel { position: fixed; padding: 14px 16px; border-radius: 10px; background: #11171ce0; }
-#train { left: 20px; bottom: 20px; width: 360px; }
+#train { top: 72px; right: 20px; width: 360px; }
 .speed { display: flex; align-items: baseline; gap: 6px; margin-bottom: 8px; }
 .speed b { font-size: 84px; line-height: .95; letter-spacing: -.03em; }
 .speed span { font-size: 18px; color: #cfd6da; }
@@ -15,7 +15,7 @@ body { margin: 0; overflow: hidden; background: #b9cfe0; color: #f2f4f5; font: 1
 .by-signal i { color: #fff; background: #11171c; outline: 1px solid #ffffffb0; }
 .limits[data-by=signal] .by-signal, .limits[data-by=track] .by-track { color: #fff; font-weight: 600; }
 .limits[data-by=signal] .by-signal i, .limits[data-by=track] .by-track i { font-size: 32px; padding: 7px 8px; opacity: 1; outline-width: 2px; }
-#dials { left: 50%; bottom: 20px; transform: translateX(-50%); padding: 12px 18px; }
+#dials { left: 20px; bottom: 20px; padding: 12px 18px; }
 #dials .row { display: flex; gap: 14px; }
 #trip { top: 20px; left: 20px; width: 360px; }
 #dials .row > div { width: 124px; text-align: center; --ink: #f0a04b; }
@@ -68,7 +68,7 @@ button kbd { margin: 0 0 0 6px; }
 .content td:first-child { font-weight: 600; }
 .content a { color: #8cc4ff; }
 @media (max-width: 720px) { .columns { grid-template-columns: 1fr; } .columns nav { display: none; } .content { padding-inline: 20px; } }
-.keys { position: fixed; top: 72px; right: 20px; width: 290px; padding: 18px 20px 14px; border-radius: 10px; background: #11171ce0; }
+.keys { position: fixed; top: 20px; right: 396px; width: 290px; padding: 18px 20px 14px; border-radius: 10px; background: #11171ce0; }
 .keys[hidden] { display: none; }
 .keys h2 { margin: 16px 0 8px; font-size: 12px; font-weight: 600; color: #aeb8bf; }
 .keys h2:first-child { margin-top: 0; }
@@ -118,10 +118,7 @@ kbd { display: inline-block; min-width: 24px; padding: 3px 6px; margin-right: 4p
 .strip .green { fill: #2fe07c; }
 .strip text { font: 600 10px system-ui; fill: #cfd6da; text-anchor: middle; }
 .keys { z-index: 1; }
-/* Not enough width for three panels along the bottom: speed moves to the top right. */
-@media (max-width: 1260px) {
-  #train { left: auto; bottom: auto; top: 72px; right: 20px; }
-  .keys { top: 20px; right: 396px; }
-  #dials { left: 20px; transform: none; }
-  .alerts { top: 236px; z-index: 1; max-width: calc(100vw - 40px); }
+/* Not enough width for alarms between the top panels, so they go below. */
+@media (max-width: 1220px) {
+  .alerts { top: 236px; z-index: 2; max-width: calc(100vw - 40px); }
 }

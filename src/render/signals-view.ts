@@ -4,6 +4,8 @@ import type { Route } from '../sim/route';
 import { at } from './train-view';
 
 const COLORS = { red: 0xff2a1a, yellow: 0xffb400, green: 0x19e06a };
+/** Lamps outshine a sunlit wall, so they glow. */
+const BRIGHT = 7;
 const LIT: Record<Lamp, (keyof typeof COLORS)[]> = {
   red: ['red'], yellow: ['yellow'], 'yellow-green': ['yellow', 'green'], green: ['green'],
 };
@@ -17,7 +19,7 @@ export class SignalsView {
   private readonly dark = new THREE.MeshStandardMaterial({ color: 0x151515 });
 
   constructor(route: Route, private readonly signals: Signals) {
-    this.lit = Object.fromEntries(ORDER.map((k) => [k, new THREE.MeshBasicMaterial({ color: COLORS[k], toneMapped: false, fog: false })]));
+    this.lit = Object.fromEntries(ORDER.map((k) => [k, new THREE.MeshBasicMaterial({ color: new THREE.Color(COLORS[k]).multiplyScalar(BRIGHT), fog: false })]));
     const steel = new THREE.MeshStandardMaterial({ color: 0x3a3f42, roughness: 0.8 });
     const post = new THREE.BoxGeometry(0.16, 5.2, 0.16).translate(0, 1.9, 0);
     const head = new THREE.BoxGeometry(0.6, 1.7, 0.2);

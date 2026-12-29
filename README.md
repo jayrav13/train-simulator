@@ -25,7 +25,7 @@ npm run dev
 | X (hold) | Sand, for grip on slippery rail |
 | Z | Acknowledge cab signals and the alerter; reset a penalty brake once stopped |
 | T | Show or hide the track strip and train ahead |
-| O | Rail condition: dry, wet, leaves |
+| O | Rail condition and weather: dry, wet, leaves |
 | Space | Emergency brake (press again to reset once stopped, then wait for the pipe to recharge) |
 | R | Reverser (stopped only) |
 | 1 / 2 / 3 | Chase, front, trackside camera |
@@ -41,5 +41,9 @@ Speed and limits are at the top right and navigation at the top left. The dials 
 ## Scenery
 
 The route build places trees from infrared aerial photos, road bridges from OpenStreetMap, and wire supports, fences and platform fittings by rule (`tools/route/scenery.py`). It stops with an error if anything would block a track. `src/render` draws them; all surface textures are made at start-up in `src/render/textures.ts`.
+
+## Sky and light
+
+`src/render/sky.ts` holds the weather for each rail condition: clouds, sun, haze and wetness. The same sky lights the scene and appears in reflections. `src/render/picture.ts` draws the final image with contact shadows and glow. Screens above 6 million pixels are drawn slightly less finely to hold 60 fps.
 
 Credits are in [assets/CREDITS.md](assets/CREDITS.md).

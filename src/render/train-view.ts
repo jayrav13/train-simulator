@@ -12,6 +12,21 @@ interface Car {
   offset: number;
 }
 
+/** Lamps on the models, in metres from the middle of the vehicle at rail height; brighter than daylight, so they glow. */
+const LAMPS = {
+  head: { at: [[-0.128, 3.37, 8.64], [0.128, 3.37, 8.64], [-0.947, 1.672, 9.4], [0.947, 1.672, 9.4]], radius: 0.06, turn: 0, material: new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.93, 0.8).multiplyScalar(60) }) },
+  tail: { at: [[-1.043, 2.857, -12.55], [1.043, 2.857, -12.55]], radius: 0.055, turn: Math.PI, material: new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.03, 0.015).multiplyScalar(9) }) },
+};
+
+function addLamps(body: THREE.Object3D, { at, radius, turn, material }: (typeof LAMPS)['head']) {
+  const disc = new THREE.CircleGeometry(radius, 16).rotateY(turn);
+  for (const [x, y, z] of at) {
+    const m = new THREE.Mesh(disc, material);
+    m.position.set(x, y, z);
+    body.add(m);
+  }
+}
+
 export class TrainView {
   readonly group = new THREE.Group();
   private readonly cars: Car[];
@@ -28,6 +43,8 @@ export class TrainView {
         const node = t.getObjectByName(`axle${2 * k + a}`)!;
         return { node, radius: node.userData.radius as number };
       }));
+      if (!i) addLamps(body, LAMPS.head);
+      if (i === train.vehicles.length - 1) addLamps(body, LAMPS.tail);
       this.group.add(body, ...trucks);
       return { body, trucks, axles, offset: model.trucks[0].position.z };
     });

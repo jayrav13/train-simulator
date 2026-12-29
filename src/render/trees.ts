@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { WorldData } from './load';
+import { SUN } from './haze';
 import { leaves, random } from './textures';
 
 /** Full trees stand within this distance of the camera, m; beyond it each is a single picture. */
@@ -53,6 +54,8 @@ function crown(shape: number) {
 
 /** How far away the camera's subject is, m. Trees in front of it dissolve; 0 leaves them all. */
 const subject = { value: 0 };
+/** Where the camera is; the shadow pass has no other way to know. */
+const viewer = { value: new THREE.Vector3() };
 /** Shared by both versions: hides leaves right in front of the lens or between it and its subject. */
 const SEE_THROUGH = `
   if (subject > 0.0) {
@@ -116,8 +119,9 @@ export class Trees {
   }
 
   private near(shapes: THREE.BufferGeometry[], trunk: THREE.BufferGeometry, map: THREE.Texture) {
-    const leaf = new THREE.MeshStandardMaterial({ map, vertexColors: true, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.9 });
-    const bark = new THREE.MeshStandardMaterial({ color: 0x48443d, roughness: 1 });
+    // Matte: leaves point every way, so they never mirror the sky, and there are many to draw.
+    const leaf = new THREE.MeshLambertMaterial({ map, vertexColors: true, alphaTest: 0.45, side: THREE.DoubleSide });
+    const bark = new THREE.MeshLambertMaterial({ color: 0x48443d });
     for (const m of [leaf, bark]) {
       m.onBeforeCompile = (s) => {
         s.uniforms.subject = subject;
@@ -149,7 +153,7 @@ export class Trees {
   private far(chunks: [number, number, number][], map: THREE.Texture) {
     // Lit like a round crown: normals lean out towards the edges.
     const quad = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
-    const material = new THREE.MeshStandardMaterial({ map, alphaTest: 0.4, roughness: 0.9 });
+    const material = new THREE.MeshLambertMaterial({ map, alphaTest: 0.4 });
     material.onBeforeCompile = (s) => {
       s.uniforms.subject = subject;
       s.vertexShader = s.vertexShader
@@ -171,6 +175,18 @@ export class Trees {
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
           if (smoothstep(${(NEAR - BLEND).toFixed(1)}, ${NEAR.toFixed(1)}, vAway) <= ${DITHER}) discard;
           ${SEE_THROUGH.replace('DITHER', DITHER)}`);
+    };
+    // Shadows come from the same picture, turned to the sun. Full trees cast their own.
+    const shadow = new THREE.MeshDepthMaterial({ map, alphaTest: 0.4, side: THREE.DoubleSide });
+    shadow.onBeforeCompile = (s) => {
+      s.uniforms.viewer = viewer;
+      s.vertexShader = s.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec4 spot;\nattribute float shape;\nuniform vec3 viewer;')
+        .replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv = vec2((uv.x + shape) / ${SHAPES.toFixed(1)}, uv.y);`)
+        .replace('#include <begin_vertex>', `
+          vec3 side = normalize(vec3(${SUN.z.toFixed(4)}, 0.0, ${(-SUN.x).toFixed(4)}));
+          vec3 transformed = spot.xyz + (side * position.x + vec3(0.0, position.y, 0.0)) * spot.w;
+          if (distance((modelMatrix * vec4(spot.xyz, 1.0)).xz, viewer.xz) < ${NEAR.toFixed(1)}) transformed = spot.xyz;`);
     };
     let start = 0;
     const c = new THREE.Color();
@@ -198,6 +214,8 @@ export class Trees {
       g.instanceCount = count;
       g.boundingSphere = box.expandByScalar(22).getBoundingSphere(new THREE.Sphere());
       const m = new THREE.Mesh(g, material);
+      m.castShadow = true;
+      m.customDepthMaterial = shadow;
       m.position.copy(origin);
       m.updateMatrixWorld();
       this.group.add(m);
@@ -216,6 +234,7 @@ export class Trees {
   /** Move the full trees along with the camera, and clear those between it and its subject. */
   update(eye: THREE.Vector3, distance: number) {
     subject.value = distance;
+    viewer.value.copy(eye);
     if (Math.hypot(eye.x - this.drawn.x, eye.z - this.drawn.z) < 6) return;
     this.drawn.copy(eye);
     const counts = this.crowns.map(() => 0);

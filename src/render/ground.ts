@@ -97,6 +97,7 @@ function grain(): THREE.DataTexture {
 
 function material(map: THREE.Texture, detail: THREE.Texture) {
   const m = new THREE.MeshStandardMaterial({ map, roughness: 1 });
+  Object.assign(m.userData, { polish: 0.35, gloss: 0.4 });
   m.onBeforeCompile = (s) => {
     s.uniforms.detail = { value: detail };
     s.vertexShader = s.vertexShader

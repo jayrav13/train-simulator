@@ -1,10 +1,14 @@
 import * as THREE from 'three';
 import { Keyboard } from './input/keyboard';
 import { Cameras, type CameraMode } from './render/cameras';
+import { installHaze } from './render/haze';
 import { loadWorld } from './render/load';
-import { addReflections, loadModels } from './render/models';
+import { loadModels } from './render/models';
+import { Picture } from './render/picture';
 import { SignalsView } from './render/signals-view';
+import { Sky } from './render/sky';
 import { TrainView } from './render/train-view';
+import { soak } from './render/wet';
 import { World } from './render/world';
 import { playerRoute } from './route-file';
 import { Driver } from './sim/driver';
@@ -15,6 +19,8 @@ import { Hud } from './ui/hud';
 import { Menus } from './ui/menus';
 import { SignalPanel } from './ui/signal-panel';
 
+const MOST_PIXELS = 6e6;
+
 const status = document.querySelector<HTMLElement>('#status')!;
 
 async function start() {
@@ -23,31 +29,22 @@ async function start() {
   const sim = new Simulation(route, scenario);
   const { train } = sim;
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   document.querySelector('#view')!.append(renderer.domElement);
 
+  installHaze();
   const scene = new THREE.Scene();
-  const sky = new THREE.Color(0xb9cfe0);
-  scene.background = sky;
-  scene.fog = new THREE.Fog(sky, 800, 7000);
-  scene.add(new THREE.HemisphereLight(0xdbe9f5, 0x6b6a55, 1.6));
-  const sun = new THREE.DirectionalLight(0xfff0d8, 3);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(4096, 4096);
-  Object.assign(sun.shadow.camera, { left: -130, right: 130, top: 130, bottom: -130, near: 10, far: 700 });
-  sun.shadow.normalBias = 0.15;
-  scene.add(sun, sun.target);
-
   const world = await World.create(data, renderer);
-  addReflections(models, renderer);
   const view = new TrainView(train, models);
   const leader = sim.traffic ? new TrainView(sim.traffic, models) : null;
   const signals = new SignalsView(route, sim.signals);
   scene.add(world.group, view.group, signals.group);
   if (leader) scene.add(leader.group);
+  soak(scene);
+  const sky = new Sky(scene, renderer);
+  const picture = new Picture(renderer);
 
   const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 12_000);
   const cameras = new Cameras(camera, renderer.domElement, data.scenery.supports.map(([s]) => s));
@@ -73,10 +70,13 @@ async function start() {
   if (new URLSearchParams(location.search).has('auto')) sim.autopilot = driver();
 
   const resize = () => {
+    // Very large screens are drawn a little less finely, to keep up.
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2, Math.sqrt(MOST_PIXELS / (innerWidth * innerHeight))));
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     world.resize(renderer.domElement.height);
+    picture.resize();
   };
   addEventListener('resize', resize);
   resize();
@@ -84,7 +84,6 @@ async function start() {
   let last = performance.now();
   let owed = 0;
   let fps = 60;
-  const sunFocus = new THREE.Vector3();
   const advance = (seconds: number) => {
     owed += seconds;
     while (owed >= DT) {
@@ -110,13 +109,11 @@ async function start() {
     }
     signals.update();
     cameras.update(train, view, owed);
-    view.centre(sunFocus);
-    sun.target.position.copy(sunFocus);
-    sun.position.copy(sunFocus).add(new THREE.Vector3(180, 230, 140));
+    sky.update(train.rail, camera.position, train.time);
     world.update(camera.position, cameras.subject);
     hud.update(sim, fps);
     signalPanel.update(sim);
-    renderer.render(scene, camera);
+    picture.render(scene, camera);
   });
   status.textContent = '';
 
@@ -125,7 +122,7 @@ async function start() {
     let skipper: Driver | null = null;
     Object.assign(window, {
       sim: {
-        world: sim, train, cameras, renderer, camera, scene,
+        world: sim, train, cameras, renderer, camera, scene, picture, sky,
         /** Run the scripted driver for a while without drawing. */
         skip(seconds: number) {
           const before = sim.autopilot;

@@ -28,4 +28,6 @@
 - In dev builds, `window.sim.skip(seconds)` runs the scripted driver ahead quickly, and `sim.cameras.mode`, `sim.train` and `sim.world` (the `Simulation`) are available. `/?auto` drives itself.
 - Vite reloads the page while `npm run route` is rebuilding, which can log errors about missing or NaN data. Reload before believing them.
 - To look around freely, replace `sim.cameras.update` with a function that places `sim.camera`.
+- Weather settings are in `sim.sky.weather`; change them in the console, then set `sim.sky.rail = null` to apply. Colours reach the screen only through `src/render/picture.ts`, so materials work in linear light and lamps use values above 1 to glow.
+- Vsync hides slow frames. Time `sim.picture.render` followed by a `readPixels` instead.
 - OSM often tags station overpasses as `building`. The route build raises them over the tracks and fails if anything blocks the line.

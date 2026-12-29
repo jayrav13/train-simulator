@@ -5,8 +5,10 @@
 import type { Simulation } from '../sim/simulation';
 import { ACS64, ADHESION, AIR, AMFLEET, SAFETY, TRACTION } from '../sim/config';
 import { CAB } from '../sim/signals';
+import { SUN } from '../render/haze';
 import { G, MPH } from '../sim/units';
 
+const SUN_HEIGHT = (Math.asin(SUN.y) * 180) / Math.PI;
 const n = (x: number, digits = 0) => x.toLocaleString('en-US', { maximumFractionDigits: digits });
 const kN = (x: number) => `${n(x / 1000)} kN`;
 const MW = (x: number) => `${n(x / 1e6, 1)} MW`;
@@ -96,7 +98,7 @@ export function infoHtml({ route, train, traffic }: Pick<Simulation, 'route' | '
 <p>Pull falls with speed: above about ${n(TRACTION.corner.speed / MPH)} mph the locomotive is limited by power. At full power the motors heat up over about ${n(TRACTION.thermalTime / 60)} minutes and then drop to continuous power. Air resistance, rolling resistance, curves and hills are applied to every vehicle separately, and vehicles are joined by couplers with a little slack.</p></section>
 
 <section id="grip"><h2>Grip</h2>
-<p>Steel wheels on steel rail grip only by turning slightly faster or slower than the train moves. Ask for too much and they slip or slide, and grip falls. Every axle is simulated, and automatic slip control eases off when it happens. <kbd>O</kbd> changes the rail:</p>
+<p>Steel wheels on steel rail grip only by turning slightly faster or slower than the train moves. Ask for too much and they slip or slide, and grip falls. Every axle is simulated, and automatic slip control eases off when it happens. <kbd>O</kbd> changes the rail, and the weather with it: sunny, overcast with everything wet, or damp and mostly cloudy.</p>
 <table>${rows([
     ['Dry', 'Enough grip for full power and full braking'],
     ['Wet', `About ${n((ADHESION.condition.wet / ADHESION.condition.dry) * 100)}% of dry grip: slips when starting, longer emergency stops`],
@@ -113,9 +115,10 @@ export function infoHtml({ route, train, traffic }: Pick<Simulation, 'route' | '
 <section id="accuracy"><h2>What is real and what is estimated</h2>
 <p><b>From published sources:</b> track layout, speed limits, ground heights, aerial photos, positions of trees and road bridges, the locomotive's weight, pull and power, cab signal codes and speeds, and the ${SAFETY.acknowledge}-second acknowledgement.</p>
 <p><b>Estimated:</b> brake pressures, timings and forces, grip levels, running resistance, coach weight, warning margins and the alerter. Most automatic signals are placed by rule about 1.5 km apart, and most building heights are guesses. Bridge shapes and supports, tree heights, fences, wall colors and windows, and the canopies, signs and benches on the platforms are placed by rule. Roads are lifted where needed to clear the trains and wires.</p>
+<p><b>Sky and light:</b> the sky is calculated from how air scatters sunlight, with clouds made by rule. The sun always stands where it would on a summer morning, about ${n(SUN_HEIGHT)}° up in the south-east, and does not move. The aerial photos were taken in sunlight, so some shadows in them do not match the ones drawn here.</p>
 <p><b>Overhead wires:</b> supports stand every 80 m or so, closer to or further from a bridge as needed, in the style the Pennsylvania Railroad built here. The contact wire runs at the height of the raised pantograph. The lines at the very top carry power along the railway.</p>
 <p><b>Trains:</b> the models are the work of hobbyists, adjusted here to the real length, width and height. The wheels turn at the simulated wheel speed, so you can see them slip or slide. The spacing of the trucks follows the models and differs slightly from the physics.</p>
-<p><b>Not there yet:</b> switches and side tracks (only the four main tracks are drawn), accurate station buildings, water, realistic sky and light, a driver's cab, sound, and a timetable.</p></section>
+<p><b>Not there yet:</b> switches and side tracks (only the four main tracks are drawn), accurate station buildings, water, falling rain, night, a driver's cab, sound, and a timetable.</p></section>
 
 <section id="credits"><h2>Credits</h2>
 <p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors, ODbL. Elevation: USGS 3DEP. Aerial photos: USDA National Agriculture Imagery Program, through USGS The National Map. Cab signal codes: Wikipedia. Locomotive figures: Siemens and Wikipedia.</p>

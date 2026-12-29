@@ -23,7 +23,7 @@
       <div class="time"><s data-hud="slowBar"></s></div>
     </div>
   </div>
-  <section class="panel" aria-label="Train">
+  <section class="panel" id="train" aria-label="Train">
     <div class="speed"><b data-hud="speed">0</b><span>mph</span>
       <div class="limits" data-hud="limits">
         <p class="by-signal">Signal<i data-hud="cabLimit">0</i></p>
@@ -31,15 +31,16 @@
       </div>
     </div>
     <div class="cab" title="Cab signal" data-hud="cab"></div>
-    <div class="lever"><span>Power</span><div><s class="power" data-hud="throttleBar"></s></div><em data-hud="throttleValue"></em></div>
-    <div class="lever"><span>Brake</span><div><s class="brake" data-hud="brakeBar"></s></div><em data-hud="brakeValue"></em></div>
-    <div class="lever"><span>Loco</span><div><s class="brake" data-hud="independentBar"></s></div><em data-hud="independentValue"></em></div>
-    <table class="gauges" aria-label="Air pressures in psi">
-      <tr><th>Equal.</th><th>Pipe</th><th>Last car</th><th>Car cyl.</th><th>Loco cyl.</th><th>Main</th></tr>
-      <tr><td data-hud="equalizing"></td><td data-hud="pipe"></td><td data-hud="last"></td><td data-hud="cylinder"></td><td data-hud="loco"></td><td data-hud="main"></td></tr>
-    </table>
+    <dl class="gauges" aria-label="Air pressures in psi">
+      <div><dt>Equal.</dt><dd data-hud="equalizing"></dd></div>
+      <div><dt>Pipe</dt><dd data-hud="pipe"></dd></div>
+      <div><dt>Last car</dt><dd data-hud="last"></dd></div>
+      <div><dt>Car cyl.</dt><dd data-hud="cylinder"></dd></div>
+      <div><dt>Loco cyl.</dt><dd data-hud="loco"></dd></div>
+      <div><dt>Main</dt><dd data-hud="main"></dd></div>
+    </dl>
     <div class="lamps"><span class="warn" data-hud="slip">Wheel slip</span><span data-hud="sand">Sand</span><span data-hud="compressor">Compressor</span></div>
-    <dl>
+    <dl class="details">
       <dt>Next limit</dt><dd data-hud="next"></dd>
       <dt>Station</dt><dd data-hud="station"></dd>
       <dt>Grade</dt><dd data-hud="grade"></dd>
@@ -47,6 +48,11 @@
       <dt>Rail</dt><dd data-hud="rail"></dd>
       <dt>Direction</dt><dd data-hud="direction"></dd>
     </dl>
+  </section>
+  <section class="panel" id="dials" aria-label="Controls in use">
+    <div class="power"><h2>Power</h2><svg data-dial="throttle"></svg><output data-hud="throttleValue"></output></div>
+    <div class="brake"><h2>Brake</h2><svg data-dial="brake"></svg><output data-hud="brakeValue"></output></div>
+    <div class="brake"><h2>Loco brake</h2><svg data-dial="independent"></svg><output data-hud="independentValue"></output></div>
   </section>
   <section class="panel" id="signal" aria-label="Next signal">
     <div class="head" role="img"><s class="green"></s><s class="yellow"></s><s class="red"></s></div>

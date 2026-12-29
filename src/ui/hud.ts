@@ -2,6 +2,7 @@ import { SAFETY } from '../sim/config';
 import type { Alarm, Countdown, Safety } from '../sim/safety';
 import type { Simulation } from '../sim/simulation';
 import { MPH } from '../sim/units';
+import { Dial } from './dial';
 import { distance } from './units';
 
 /** `cab` and `track` are the limits in force, mph. */
@@ -24,10 +25,12 @@ const PENALTY: Record<Alarm, string> = {
 
 export class Hud {
   private readonly out: Record<string, HTMLElement> = {};
+  private readonly dials: Record<string, Dial> = {};
   private slipUntil = 0;
 
   constructor(root: HTMLElement) {
     root.querySelectorAll<HTMLElement>('[data-hud]').forEach((e) => { this.out[e.dataset.hud!] = e; });
+    root.querySelectorAll<SVGElement>('[data-dial]').forEach((e) => { this.dials[e.dataset.dial!] = new Dial(e); });
   }
 
   private set(key: string, text: string) {
@@ -103,9 +106,10 @@ export class Hud {
     this.set('throttleValue', `${Math.round(c.throttle * 100)}%`);
     this.set('brakeValue', c.emergency ? 'EMERGENCY' : train.penalty ? 'PENALTY' : `${Math.round(c.brake * 100)}%`);
     this.set('independentValue', `${Math.round(c.independent * 100)}%`);
-    this.out.independentBar.style.width = `${c.independent * 100}%`;
-    this.out.throttleBar.style.width = `${c.throttle * 100}%`;
-    this.out.brakeBar.style.width = `${c.emergency ? 100 : c.brake * 100}%`;
+    this.out.brakeValue.classList.toggle('forced', c.emergency || train.penalty);
+    this.dials.throttle.set(c.throttle);
+    this.dials.brake.set(c.emergency ? 1 : c.brake);
+    this.dials.independent.set(c.independent);
     this.set('fps', `${fps.toFixed(0)} fps`);
   }
 }

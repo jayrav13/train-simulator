@@ -40,6 +40,7 @@ export function infoHtml({ route, train, traffic }: Pick<Simulation, 'route' | '
 <p>Add <code>?auto</code> to the address to watch a scripted driver, or open <a href="/profile.html" target="_blank">the route profile</a> for a map, grades and curves.</p></section>
 
 <section id="panel"><h2>Reading the panel</h2>
+<p>Your speed and limits are at the top right, with the pressures and trip details below them. The three dials along the bottom show how much power, train brake and locomotive brake you are asking for.</p>
 <table>${rows([
     ['Speed', 'Turns red when you are over the limit that applies.'],
     ['Signal / Track', 'Your two speed limits. The lower one applies, and is shown larger. The track limit rises only once the whole train has passed into the faster section.'],
@@ -51,7 +52,7 @@ export function infoHtml({ route, train, traffic }: Pick<Simulation, 'route' | '
     ['Motors', 'Pulling force at the wheels, or electric braking force.'],
     ['Grade', 'Slope under the train; positive is uphill.'],
   ])}</table><p>Pressures are in psi.</p>
-<p>At the bottom right is the next signal, how far away it is and why it shows what it does. The strip below it covers the next 3 miles: you are the white arrow, the orange block is the train ahead, and the lights are the next three signals (R red, Y yellow, YG yellow and green, G green). Real drivers cannot see the train ahead, so press <kbd>T</kbd> to hide the strip.</p></section>
+<p>Another panel shows the next signal, at the bottom right or, in a short window, the top left: how far away it is and why it shows what it does. The strip in it covers the next 3 miles: you are the white arrow, the orange block is the train ahead, and the lights are the next three signals (R red, Y yellow, YG yellow and green, G green). Real drivers cannot see the train ahead, so press <kbd>T</kbd> to hide the strip.</p></section>
 
 <section id="signals"><h2>Signals</h2>
 <p>Signals keep trains apart. When yours are not clear, you are usually waiting for the train ahead to move away, and your limit rises as soon as it does, even between signals. The line is divided into blocks. The cab signal depends on how many signals ahead of you are clear before the next one at stop:</p>

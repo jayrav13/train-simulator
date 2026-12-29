@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { Train } from '../src/sim/train';
+import { SCORE } from '../src/sim/config';
 import { heading, reverserLock } from '../src/ui/navigation';
 import { CONSIST, setSpeed, straightRoute } from './helpers';
 
@@ -37,4 +38,12 @@ it('says why the direction cannot be changed', () => {
   const train = at(1000);
   train.controls.throttle = 0.2;
   expect(reverserLock(train)).toContain('power');
+});
+
+it('suggests reversing only when too far past the mark for points', () => {
+  const past = (m: number, mph: number, canFinish = false) => heading({ destination, train: at(5000 + m, mph), canFinish }).hint;
+  expect(past(SCORE.stopNone - 0.5, 5)).toBe('Brake to a stop');
+  expect(past(SCORE.stopNone + 0.5, 5)).toBe('Stop, then reverse to the mark');
+  expect(past(SCORE.stopNone - 0.5, 0, true)).toBe('Full brake to finish here');
+  expect(past(SCORE.stopNone + 0.5, 0, true)).toContain('R to reverse');
 });

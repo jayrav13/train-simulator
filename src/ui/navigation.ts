@@ -1,3 +1,4 @@
+import { SCORE } from '../sim/config';
 import type { Simulation } from '../sim/simulation';
 import type { Train } from '../sim/train';
 import { distance } from './units';
@@ -20,9 +21,13 @@ export function heading({ destination, train, canFinish }: Pick<Simulation, 'des
   const finish = 'Full brake to finish here';
   if (left >= 0) return { away, place: `to ${destination.name}`, hint: canFinish ? finish : '' };
   const back = train.controls.reverser === -1;
-  return {
-    away,
-    place: `past ${destination.name}`,
-    hint: canFinish ? (back ? 'Back up to the mark, or full brake to finish' : `${finish}, or R to reverse`) : back ? 'In reverse: back up to the mark' : stopped ? 'Press R, then back up to the mark' : 'Stop, then reverse to the mark',
+  // Reversing is worth it only where the stop would earn no points.
+  const close = far <= SCORE.stopNone;
+  const hint = () => {
+    if (canFinish) return back ? 'Back up to the mark, or full brake to finish' : close ? finish : `${finish}, or R to reverse`;
+    if (back) return 'In reverse: back up to the mark';
+    if (close) return 'Brake to a stop';
+    return stopped ? 'Press R, then back up to the mark' : 'Stop, then reverse to the mark';
   };
+  return { away, place: `past ${destination.name}`, hint: hint() };
 }

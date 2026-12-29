@@ -15,9 +15,10 @@ from pyproj import Transformer
 from scipy.interpolate import make_smoothing_spline, splev, splprep
 from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates
 from scipy.spatial import cKDTree
-from shapely import LineString, Polygon, make_valid, unary_union
+from shapely import LineString, Point, Polygon, make_valid, unary_union
 
 import fetch
+import scenery
 from config import (CACHE, COARSE_BOUNDS, COARSE_RES, CRS, HAMILTON, OUT, PRINCETON_JN, ROOT,
                     TRENTON)
 
@@ -178,6 +179,29 @@ def mph(tag):
     return int(tag.split()[0]) if tag and tag.endswith("mph") else None
 
 
+def join_spans(spans):
+    """Merge stretches that touch."""
+    out = []
+    for a, b in sorted(spans):
+        if out and a <= out[-1][1] + 1:
+            out[-1] = (out[-1][0], max(b, out[-1][1]))
+        else:
+            out.append((a, b))
+    return out
+
+
+def use(tags, area):
+    """Broad kind of building, which decides how its walls look."""
+    t = tags["building"]
+    if t in ("garage", "garages", "shed", "carport", "roof", "greenhouse", "storage_tank"):
+        return "shed"
+    if t in ("industrial", "warehouse") or area > 2500:
+        return "industrial"
+    if t in ("house", "residential", "detached", "semidetached_house", "terrace", "static_caravan") or (t == "yes" and area < 260):
+        return "house"
+    return "commercial"
+
+
 def height(tags, area):
     """Few buildings are tagged with a height, so guess from use and footprint."""
     try:
@@ -273,17 +297,18 @@ def main():
         shift = nearest_s(clip, q[::4])[:, 1].max()
 
         bridge = np.zeros(len(q), bool)
-        limits, last = [], None
+        limits, last, spans = [], None, []
         for a, b, t in tags:
             sa, sb = (max(v - lo, 0) for v in (rs[a], rs[b]))
             if t.get("bridge", "no") != "no":
                 bridge |= (s > sa - 15) & (s < sb + 15)
+                spans.append((sa, sb))
             limit = mph(t.get("maxspeed")) or last
             if sb > 0 and sa < s[-1] and limit and limit != last:
                 limits.append({"s": round(float(sa), 1), "mph": limit})
             last = limit
         limits[0]["s"] = 0
-        tracks[ref] = {"q": q, "curv": curv, "bridge": bridge, "limits": limits, "clip": clip}
+        tracks[ref] = {"q": q, "curv": curv, "bridge": bridge, "limits": limits, "spans": join_spans(spans)}
         radius = 1 / np.abs(curv).max()
         print(f"track {ref}: {s[-1]:.0f} m, min radius {radius:.0f} m, max shift {shift:.2f} m, limits {limits}")
         if radius < MIN_RADIUS:
@@ -385,7 +410,7 @@ def main():
     far = dem(gx.ravel(), gy.ravel()).astype("<f4")
     (tmp / "far.bin").write_bytes(far.tobytes())
 
-    buildings, platforms = [], []
+    buildings, slabs, overpasses = [], [], []
     lines = [LineString(t["q"]) for t in tracks.values()]
     clearance = unary_union([line.buffer(2.2) for line in lines])
     # Tracks plus platforms: structures crossing the line are open underneath here.
@@ -400,15 +425,19 @@ def main():
         d, i = tree.query(g)
         if t.get("railway") == "platform":
             if d.min() < 10:
-                platforms.append({"p": r(g, 2), "z": round(float(all_z[i[d.argmin()]]), 2)})
+                slabs.append((g, round(float(all_z[i[d.argmin()]]), 2)))
             continue
         if d.min() > 1000 or len(g) < 4:
             continue
         area = abs(np.dot(g[:-1, 0], g[1:, 1]) - np.dot(g[1:, 0], g[:-1, 1])) / 2
         ground_z = round(float(np.nanmin(dem(g[:, 0], g[:, 1]))), 1)
         shape = make_valid(Polygon(g)) if d.min() < 100 else None
+        kind = use(t, area)
         if shape is None or not shape.intersects(clearance):
-            buildings.append({"p": r(g[:-1], 1), "z": ground_z - 1, "top": round(ground_z + height(t, area), 1)})
+            b = {"p": r(g[:-1], 1), "z": ground_z - 1, "top": round(ground_z + height(t, area), 1), "kind": kind}
+            if kind == "house" and (ridge := scenery.house_roof(Polygon(g))):
+                b["ridge"] = ridge
+            buildings.append(b)
             continue
         if t.get("layer", "0") < "1":
             print(f"skipped building {e['id']}: on the track, not marked as an overpass")
@@ -416,16 +445,59 @@ def main():
         # A station concourse over the line: open below across the tracks, solid beside them.
         deck = float(all_z[i[d.argmin()]]) + OVERPASS
         top = round(max(deck + 4, ground_z + height(t, area)), 1)
+        overpasses.append(shape)
         for p in polygons(shape.intersection(corridor)):
-            buildings.append({"p": r(p[:-1], 1), "z": round(deck, 1), "top": top})
+            buildings.append({"p": r(p[:-1], 1), "z": round(deck, 1), "top": top, "kind": "commercial"})
         for p in polygons(shape.difference(corridor)):
-            buildings.append({"p": r(p[:-1], 1), "z": ground_z - 1, "top": top})
+            buildings.append({"p": r(p[:-1], 1), "z": ground_z - 1, "top": top, "kind": "commercial"})
         print(f"overpass: {t.get('name', e['id'])}")
-    for b in buildings:
-        near = tree.query(np.array(b["p"]))
-        rail = all_z[near[1][near[0].argmin()]]
-        if near[0].min() < 100 and b["z"] < rail + 6 and Polygon(b["p"]).intersects(clearance):
-            raise SystemExit(f"ROUTE INVALID\na building blocks the track near {b['p'][0]}")
+
+    platforms, shapes = [], []
+    for g, z in slabs:
+        shape, more = scenery.platform(Polygon(g).buffer(0), lines, stations, lines[int(conf["playerTrack"]) - 1])
+        shapes.append(shape)
+        platforms.append({"p": r(np.array(shape.exterior.coords)[:-1], 2), "z": z, **more})
+
+    over = unary_union(overpasses)
+    rail_decks, rail_blocks = scenery.rail_bridges(tracks, dem, STEP)
+    road_decks, road_blocks = scenery.road_bridges(osm, geometry, lines, tree, all_z, dem, OVERPASS, over)
+    decks = [scenery.outline(d) for d in road_decks]
+    footprints = [Polygon(b["p"]).buffer(0) for b in buildings]
+    near_line = [p for p in footprints if p.intersects(corridor.buffer(30))]
+    piers = [scenery.footprint(b) for b in road_blocks]
+    structures = unary_union([over, *decks])
+    masts = scenery.supports(ref, tracks, structures, [*near_line, *shapes, *piers], lines, STEP)
+    fences = scenery.fences(lines, [*near_line, *shapes, *decks], [scenery.outline(d) for d in rail_decks], ground)
+    plants = scenery.trees(sorted({(k[0] // 2, k[1] // 2) for k in keys}), tone, tree, ground, [*footprints, *decks, *shapes])
+
+    # Nothing may stand on or hang into the space the trains need.
+    solid = [("building", Polygon(b["p"]).buffer(0), b["z"]) for b in buildings]
+    solid += [("bridge support", p, b[5]) for p, b in zip(piers, road_blocks)]
+    solid += [("road deck", p, min(s[4] for s in d["sections"]) - d["depth"]) for p, d in zip(decks, road_decks)]
+    for m in masts:
+        x, y, dx, dy = m[1:5]
+        solid += [("mast", Point(x - dy * o, y + dx * o).buffer(0.4), m[5]) for o in m[6:8]]
+    solid += [("fence", LineString([p[:2] for p in f]), f[0][2]) for f in fences]
+    for name, shape, z in solid:
+        if not shape.intersects(clearance):
+            continue
+        near = tree.query(np.array(shape.intersection(clearance).representative_point().coords[0]))
+        if z < all_z[near[1]] + OVERPASS - 0.1:
+            raise SystemExit(f"ROUTE INVALID\na {name} blocks the track near {shape.centroid.coords[0]}")
+    for shape in shapes:
+        if shape.intersects(unary_union([line.buffer(scenery.PLATFORM_GAP - 0.02) for line in lines])):
+            raise SystemExit(f"ROUTE INVALID\na platform blocks the track near {shape.centroid.coords[0]}")
+    if len(plants) and tree.query(plants[:, :2])[0].min() < scenery.TREE_CLEAR - 0.01:
+        raise SystemExit("ROUTE INVALID\na tree stands too close to the track")
+
+    # Trees are stored chunk by chunk, so that they can be drawn chunk by chunk.
+    home = np.floor(plants[:, :2] / CHUNK).astype(int)
+    order = np.lexsort((home[:, 1], home[:, 0]))
+    plants, home = plants[order], home[order]
+    (tmp / "trees.bin").write_bytes(plants.astype("<f4").tobytes())
+    spots, counts = np.unique(home, axis=0, return_counts=True)
+    print(f"{len(plants)} trees, {len(masts)} overhead line supports, {len(fences)} fences, "
+          f"longest wire span {np.diff([m[0] for m in masts]).max():.0f} m")
 
     # A northbound train stops with its nose 20 m short of the far platform end.
     for st in stations:
@@ -439,7 +511,12 @@ def main():
         st["platform"] = r(spans[0], 1)
         st["mark"] = round(float(spans[0][1]) - 20, 1)
     print("platforms", stations)
-    (tmp / "scenery.json").write_text(json.dumps({"buildings": buildings, "platforms": platforms}, separators=(",", ":")))
+    (tmp / "scenery.json").write_text(json.dumps({
+        "buildings": buildings, "platforms": platforms,
+        "decks": rail_decks + road_decks, "blocks": rail_blocks + road_blocks,
+        "supports": masts, "under": scenery.under(ref, structures, STEP), "fences": fences,
+        "trees": [[*k, n] for k, n in zip(spots.tolist(), counts.tolist())],
+    }, separators=(",", ":")))
 
     (tmp / "route.json").write_text(json.dumps({
         "name": conf["name"],

@@ -26,9 +26,48 @@ export interface RouteFile {
   };
 }
 export interface SceneryFile {
-  /** Prisms from height z to top */
-  buildings: { p: [number, number][]; z: number; top: number }[];
-  platforms: { p: [number, number][]; z: number }[];
+  buildings: Building[];
+  platforms: Platform[];
+  decks: Deck[];
+  /** Abutments and piers: x, y, angle of the thin side, thickness, width, bottom, top */
+  blocks: [number, number, number, number, number, number, number][];
+  /** Overhead line supports: chainage, x, y, direction x and y, rail height, then offsets to the left of
+   *  the player track: right pole, left pole, and each track */
+  supports: number[][];
+  /** Stretches of the player track with something overhead */
+  under: [number, number][];
+  /** Ground points along each fence */
+  fences: [number, number, number][][];
+  /** Chunk x, chunk y and number of trees, in the order of trees.bin */
+  trees: [number, number, number][];
+}
+/** Prism from height z to top */
+export interface Building {
+  p: [number, number][];
+  z: number;
+  top: number;
+  kind: 'house' | 'commercial' | 'industrial' | 'shed';
+  /** Pitched roof: centre x and y, ridge direction x and y, length, width */
+  ridge?: [number, number, number, number, number, number];
+}
+export interface Platform {
+  p: [number, number][];
+  z: number;
+  name: string;
+  /** Centre line every 4 m: x, y, width, and 1 if the nearest track is on the left */
+  axis: [number, number, number, number][];
+  /** Outlines of the warning strips */
+  strip: [number, number][][];
+}
+export interface Deck {
+  kind: 'road' | 'foot' | 'ramp' | 'rail';
+  depth: number;
+  /** Left x, y, right x, y, top height */
+  sections: [number, number, number, number, number][];
+  lanes?: number;
+  oneway?: boolean;
+  /** Whether a rail bridge has a girder on its left and right */
+  walls?: [number, number];
 }
 
 export function playerRoute(f: RouteFile): Route {

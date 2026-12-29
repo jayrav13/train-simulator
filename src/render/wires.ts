@@ -1,0 +1,90 @@
+import * as THREE from 'three';
+
+/**
+ * Thin wires that never get narrower than about a pixel: they fade instead, so that they
+ * neither flicker nor vanish in the distance. Each segment is a ribbon that faces the camera.
+ */
+export function wireMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: true,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { color: { value: new THREE.Color(0x20241f) }, height: { value: 900 } }]),
+    vertexShader: `
+      #include <fog_pars_vertex>
+      attribute vec3 along;
+      attribute vec2 edge; // side, radius
+      uniform float height;
+      varying float vAlpha;
+      void main() {
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        vec3 across = normalize(cross(mat3(modelViewMatrix) * along, mvPosition.xyz));
+        float pixel = max(-mvPosition.z, 0.1) * 2.0 / (projectionMatrix[1][1] * height);
+        float w = max(edge.y, pixel * 0.7);
+        vAlpha = clamp(pow(edge.y / w, 0.75), 0.0, 1.0);
+        mvPosition.xyz += across * edge.x * w;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `
+      #include <common>
+      #include <fog_pars_fragment>
+      uniform vec3 color;
+      varying float vAlpha;
+      void main() {
+        gl_FragColor = vec4(color, vAlpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  });
+}
+
+export class Wires {
+  private readonly pos: number[] = [];
+  private readonly dir: number[] = [];
+  private readonly edge: number[] = [];
+  private readonly index: number[] = [];
+  constructor(private readonly origin: THREE.Vector3) {}
+
+  segment(a: THREE.Vector3, b: THREE.Vector3, radius: number) {
+    const n = this.pos.length / 3;
+    const o = this.origin;
+    for (const p of [a, b]) {
+      for (const side of [-1, 1]) {
+        this.pos.push(p.x - o.x, p.y - o.y, p.z - o.z);
+        this.dir.push(b.x - a.x, b.y - a.y, b.z - a.z);
+        this.edge.push(side, radius);
+      }
+    }
+    this.index.push(n, n + 1, n + 2, n + 1, n + 3, n + 2);
+  }
+
+  path(points: THREE.Vector3[], radius: number) {
+    for (let i = 1; i < points.length; i++) this.segment(points[i - 1], points[i], radius);
+  }
+
+  /** A wire hanging between two points, `sag` below the straight line at mid-span. */
+  hanging(a: THREE.Vector3, b: THREE.Vector3, sag: number, radius: number, pieces = 8) {
+    this.path(Array.from({ length: pieces + 1 }, (_, i) => {
+      const u = i / pieces;
+      const p = a.clone().lerp(b, u);
+      p.y -= 4 * sag * u * (1 - u);
+      return p;
+    }), radius);
+  }
+
+  mesh(material: THREE.Material) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('along', new THREE.Float32BufferAttribute(this.dir, 3));
+    g.setAttribute('edge', new THREE.Float32BufferAttribute(this.edge, 2));
+    g.setIndex(this.index);
+    const m = new THREE.Mesh(g, material);
+    m.position.copy(this.origin);
+    // After everything solid, so that wires blend over it.
+    m.renderOrder = 2;
+    return m;
+  }
+}

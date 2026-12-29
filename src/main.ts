@@ -2,11 +2,10 @@ import * as THREE from 'three';
 import { Keyboard } from './input/keyboard';
 import { Cameras, type CameraMode } from './render/cameras';
 import { loadWorld } from './render/load';
-import { Ground } from './render/ground';
 import { addReflections, loadModels } from './render/models';
 import { SignalsView } from './render/signals-view';
 import { TrainView } from './render/train-view';
-import { buildWorld, updateDetail } from './render/world';
+import { World } from './render/world';
 import { playerRoute } from './route-file';
 import { Driver } from './sim/driver';
 import { Simulation } from './sim/simulation';
@@ -42,17 +41,16 @@ async function start() {
   sun.shadow.normalBias = 0.15;
   scene.add(sun, sun.target);
 
-  const world = buildWorld(data);
-  const ground = await Ground.create(data, renderer);
+  const world = await World.create(data, renderer);
   addReflections(models, renderer);
   const view = new TrainView(train, models);
   const leader = sim.traffic ? new TrainView(sim.traffic, models) : null;
   const signals = new SignalsView(route, sim.signals);
-  scene.add(ground.group, world, view.group, signals.group);
+  scene.add(world.group, view.group, signals.group);
   if (leader) scene.add(leader.group);
 
   const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 12_000);
-  const cameras = new Cameras(camera, renderer.domElement);
+  const cameras = new Cameras(camera, renderer.domElement, data.scenery.supports.map(([s]) => s));
   const hud = new Hud(document.body);
   const signalPanel = new SignalPanel();
   const menus = new Menus(sim);
@@ -78,6 +76,7 @@ async function start() {
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
+    world.resize(renderer.domElement.height);
   };
   addEventListener('resize', resize);
   resize();
@@ -114,8 +113,7 @@ async function start() {
     view.centre(sunFocus);
     sun.target.position.copy(sunFocus);
     sun.position.copy(sunFocus).add(new THREE.Vector3(180, 230, 140));
-    updateDetail(world, camera.position);
-    ground.update(camera.position);
+    world.update(camera.position, cameras.subject);
     hud.update(sim, fps);
     signalPanel.update(sim);
     renderer.render(scene, camera);
@@ -127,7 +125,7 @@ async function start() {
     let skipper: Driver | null = null;
     Object.assign(window, {
       sim: {
-        world: sim, train, cameras, renderer,
+        world: sim, train, cameras, renderer, camera, scene,
         /** Run the scripted driver for a while without drawing. */
         skip(seconds: number) {
           const before = sim.autopilot;

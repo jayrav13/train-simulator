@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Route } from '../sim/route';
 import type { Train } from '../sim/train';
 import type { TrainModels } from './models';
-import { toScene } from './world';
+import { toScene } from './geometry';
 
 interface Car {
   body: THREE.Object3D;

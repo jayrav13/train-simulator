@@ -27,4 +27,5 @@
 - After visual changes, look at them in Chrome: `npx vite --port 5199 --strictPort`. Check the console too.
 - In dev builds, `window.sim.skip(seconds)` runs the scripted driver ahead quickly, and `sim.cameras.mode`, `sim.train` and `sim.world` (the `Simulation`) are available. `/?auto` drives itself.
 - Vite reloads the page while `npm run route` is rebuilding, which can log errors about missing or NaN data. Reload before believing them.
+- To look around freely, replace `sim.cameras.update` with a function that places `sim.camera`.
 - OSM often tags station overpasses as `building`. The route build raises them over the tracks and fails if anything blocks the line.

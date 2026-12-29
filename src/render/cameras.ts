@@ -7,13 +7,15 @@ export type CameraMode = 'chase' | 'front' | 'trackside';
 
 export class Cameras {
   mode: CameraMode = 'chase';
+  /** Distance to the train that must stay in view, m; 0 when looking along the line */
+  subject = 0;
   private yaw = 0.35;
   private pitch = 0.22;
   private distance = 38;
   private spot: { s: number; position: THREE.Vector3 } | null = null;
   private readonly focus = new THREE.Vector3();
 
-  constructor(readonly camera: THREE.PerspectiveCamera, el: HTMLElement) {
+  constructor(readonly camera: THREE.PerspectiveCamera, el: HTMLElement, private readonly masts: number[]) {
     el.addEventListener('pointerdown', (e) => el.setPointerCapture(e.pointerId));
     el.addEventListener('pointermove', (e) => {
       if (!e.buttons) return;
@@ -31,6 +33,7 @@ export class Cameras {
     const nose = view.nose(ahead);
     const heading = nose.ahead.clone().sub(nose.position).normalize();
     let fov = 50;
+    this.subject = 0;
     if (this.mode === 'front') {
       camera.position.copy(nose.position).addScaledVector(heading, 0.4).y += 2.9;
       camera.lookAt(nose.ahead.setY(nose.ahead.y + 2.6));
@@ -44,9 +47,10 @@ export class Cameras {
         this.focus.y + Math.sin(this.pitch) * this.distance,
         this.focus.z + Math.cos(angle) * flat);
       camera.lookAt(this.focus);
+      this.subject = this.distance;
     } else {
       const s = train.front;
-      if (!this.spot || s > this.spot.s + train.length + 60 || s < this.spot.s - 400) this.spot = place(train.route, s + 180);
+      if (!this.spot || s > this.spot.s + train.length + 60 || s < this.spot.s - 400) this.spot = place(train.route, s + 180, this.masts);
       camera.position.copy(this.spot.position);
       view.centre(this.focus).y += 2;
       camera.lookAt(this.focus);
@@ -59,9 +63,10 @@ export class Cameras {
   }
 }
 
-function place(route: Route, near: number) {
-  // Masts stand every 80 m from 20 m, so 60 m is mid-span.
-  const s = Math.round((near - 60) / 80) * 80 + 60;
+function place(route: Route, near: number, masts: number[]) {
+  // Midway between two masts.
+  const i = Math.max(masts.findIndex((m) => m > near), 1);
+  const s = (masts[i - 1] + masts[i]) / 2;
   const p = at(route, s);
   const d = at(route, s + 5).sub(p).normalize();
   // To the right of the player track, clear of the masts.

@@ -8,7 +8,7 @@ Needs Node 22+ and [uv](https://docs.astral.sh/uv/).
 
 ```sh
 npm install
-npm run route   # downloads and builds route data; several minutes and about 350 MB the first time, seconds after
+npm run route   # downloads and builds route data; several minutes and about 370 MB the first time, seconds after
 npm run dev
 ```
 
@@ -37,5 +37,9 @@ npm run dev
 ## Signals
 
 The panel at the bottom right shows the next signal and why it shows that. You have two limits, Signal and Track; the lower one applies and is shown larger. Acknowledge every drop with Z within 5 seconds (a countdown shows the time left) and brake below the new speed, or the train stops itself. It also enforces speed limits ahead and signals at stop. The scenario starts with the Trenton signal at stop for 20 seconds.
+
+## Scenery
+
+The route build places trees from infrared aerial photos, road bridges from OpenStreetMap, and wire supports, fences and platform fittings by rule (`tools/route/scenery.py`). It stops with an error if anything would block a track. `src/render` draws them; all surface textures are made at start-up in `src/render/textures.ts`.
 
 Credits are in [assets/CREDITS.md](assets/CREDITS.md).

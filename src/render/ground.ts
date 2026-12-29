@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { WorldData } from './load';
-import { toScene } from './world';
+import { toScene } from './geometry';
 
 /** Sharp photos load within this distance of the camera, and unload beyond the second, m. */
 const LOAD = 1300;
@@ -51,6 +51,17 @@ function grid(nx: number, ny: number, cell: number, heights: Float32Array) {
   g.setIndex(index);
   g.computeVertexNormals();
   return g;
+}
+
+/** Part of a polygon where `inside` is not negative. */
+function clip(poly: THREE.Vector3[], inside: (p: THREE.Vector3) => number) {
+  return poly.flatMap((a, i) => {
+    const b = poly[(i + 1) % poly.length];
+    const [da, db] = [inside(a), inside(b)];
+    const out = da >= 0 ? [a] : [];
+    if (da * db < 0) out.push(a.clone().lerp(b, da / (da - db)));
+    return out;
+  });
 }
 
 /** Tiling grain that stands in for grass and gravel too fine for the photos. */
@@ -109,6 +120,8 @@ export class Ground {
   private readonly loader = new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY' });
   private readonly anisotropy: number;
   private busy = 0;
+  private size = 0;
+  private readonly byKey = new Map<string, Chunk>();
 
   static async create(data: WorldData, renderer: THREE.WebGLRenderer) {
     const ground = new Ground(renderer);
@@ -129,8 +142,49 @@ export class Ground {
     return t;
   }
 
+  /** Drape the photos over roofs: triangles in scene coordinates, cut where they cross between photos. */
+  addRoofs(points: THREE.Vector3[]) {
+    const pieces = new Map<Chunk, { pos: number[]; uv: number[] }>();
+    const { size } = this;
+    for (let t = 0; t < points.length; t += 3) {
+      const tri = points.slice(t, t + 3);
+      const [xs, zs] = [tri.map((p) => p.x / size), tri.map((p) => -p.z / size)];
+      for (let kx = Math.floor(Math.min(...xs)); kx <= Math.floor(Math.max(...xs)); kx++) {
+        for (let ky = Math.floor(Math.min(...zs)); ky <= Math.floor(Math.max(...zs)); ky++) {
+          const c = this.byKey.get(`${kx}_${ky}`);
+          if (!c) continue;
+          let part = clip(tri, (p) => p.x - kx * size);
+          part = clip(part, (p) => (kx + 1) * size - p.x);
+          part = clip(part, (p) => -p.z - ky * size);
+          part = clip(part, (p) => (ky + 1) * size + p.z);
+          if (!pieces.has(c)) pieces.set(c, { pos: [], uv: [] });
+          const { pos, uv } = pieces.get(c)!;
+          for (let i = 2; i < part.length; i++) {
+            for (const p of [part[0], part[i - 1], part[i]]) {
+              const [x, z] = [p.x - kx * size, p.z + ky * size];
+              pos.push(x, p.y, z);
+              uv.push(x / size, -z / size);
+            }
+          }
+        }
+      }
+    }
+    for (const [c, { pos, uv }] of pieces) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.computeVertexNormals();
+      c.mesh.material.shadowSide = THREE.DoubleSide;
+      const m = new THREE.Mesh(g, c.mesh.material);
+      m.position.copy(c.mesh.position);
+      m.castShadow = m.receiveShadow = true;
+      this.group.add(m);
+    }
+  }
+
   private build({ file, near, far }: WorldData, coarse: THREE.Texture) {
     const { chunk, keys, cells, photo, far: f } = file.terrain;
+    this.size = chunk;
     const detail = grain();
     // The part of the coarse photo that covers a rectangle. Copies share one image on the GPU.
     const part = (x: number, y: number, w: number, h: number) => {
@@ -148,7 +202,9 @@ export class Ground {
       mesh.receiveShadow = true;
       this.group.add(mesh);
       const centre = toScene((kx + 0.5) * chunk, (ky + 0.5) * chunk, 0);
-      this.chunks.push({ key: `${kx}_${ky}`, centre, mesh, base, photo: null, loading: false });
+      const entry: Chunk = { key: `${kx}_${ky}`, centre, mesh, base, photo: null, loading: false };
+      this.chunks.push(entry);
+      this.byKey.set(entry.key, entry);
     });
 
     const covered = new Set(keys.map((k) => k.join()));
@@ -165,8 +221,6 @@ export class Ground {
     // Slightly low, so small mismatches along the seam stay hidden.
     mesh.position.copy(toScene(f.x0, f.y0, -0.3));
     this.group.add(mesh);
-    this.group.updateMatrixWorld(true);
-    this.group.traverse((o) => { o.matrixAutoUpdate = false; });
   }
 
   /** Load sharp photos around the camera, nearest first, and drop those left behind. */

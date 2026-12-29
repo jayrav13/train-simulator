@@ -24,15 +24,29 @@ function poleShape() {
   for (const y of ARMS) h.push(new THREE.BoxGeometry(3.2, 0.16, 0.12).translate(0, y, 0));
   return mergeGeometries(h);
 }
+/** Plain steel pole that just clears the wires. */
+const MAST = 9.6;
+const mastShape = () => mergeGeometries([
+  new THREE.BoxGeometry(0.28, MAST + 1, 0.03).translate(0, MAST / 2 - 0.5, 0.13),
+  new THREE.BoxGeometry(0.28, MAST + 1, 0.03).translate(0, MAST / 2 - 0.5, -0.13),
+  new THREE.BoxGeometry(0.03, MAST + 1, 0.26).translate(0, MAST / 2 - 0.5, 0),
+  new THREE.BoxGeometry(0.8, 1.6, 0.8).translate(0, -0.9, 0),
+]);
+/** An arm reaches this far; wider gaps get a beam across. */
+const ARM = 6;
 const ARMS = [POLE - 0.4, POLE - 2.8];
 const discs = () => mergeGeometries([0, 1, 2].map((i) => new THREE.CylinderGeometry(0.1, 0.13, 0.09, 10).translate(0, -i * 0.15, 0)));
 
-/** Poles, cross wires and running wires in the style the Pennsylvania Railroad built here. */
+/**
+ * Poles and running wires. In New Jersey, cross wires between tall poles as the Pennsylvania
+ * Railroad built them; elsewhere, plain poles with an arm for each track.
+ */
 export function catenary({ file, scenery }: WorldData) {
   const group = new THREE.Group();
   const { supports, under } = scenery;
   const tracks = Object.values(file.tracks);
   const { step } = file;
+  const modern = file.look.wires === 'modern';
   const steel = new THREE.MeshStandardMaterial({ color: 0x55594f, roughness: 0.85, metalness: 0.25 });
   const glaze = new THREE.MeshStandardMaterial({ color: 0x5a2f20, roughness: 0.35 });
   const wire = wireMaterial();
@@ -59,6 +73,41 @@ export function catenary({ file, scenery }: WorldData) {
     return { s, right, left, offsets, own, at, stagger: n % 2 ? STAGGER : -STAGGER };
   });
 
+  type Site = (typeof sites)[number];
+  const crossWires = (w: Wires, a: Site) => {
+    const width = a.left - a.right;
+    w.hanging(a.at(a.right, 12.2), a.at(a.left, 12.2), 3.6, 0.014, 14);
+    w.segment(a.at(a.right, BODY), a.at(a.left, BODY), 0.012);
+    w.segment(a.at(a.right, CONTACT + 0.32), a.at(a.left, CONTACT + 0.32), 0.009);
+    for (const o of a.offsets) {
+      const u = (o - a.right) / width;
+      w.segment(a.at(o, 12.2 - 4 * 3.6 * u * (1 - u)), a.at(o, BODY), 0.009);
+      w.segment(a.at(o, BODY), a.at(o, CONTACT + MESSENGER), 0.012);
+      w.segment(a.at(o + a.stagger, CONTACT + 0.32), a.at(o + a.stagger, CONTACT), 0.012);
+      hang(a.at(o, BODY - 0.08));
+    }
+    for (const [o, side] of [[a.right, 1], [a.left, -1]]) for (const h of [BODY, CONTACT + 0.32]) hang(a.at(o + side * 0.7, h + 0.12));
+  };
+  /** Each track's wires hang from an arm on the nearest pole, or from a beam where that is far. */
+  const arms = (w: Wires, a: Site) => {
+    const high = CONTACT + MESSENGER;
+    const far = (o: number) => Math.min(o - a.right, a.left - o) > ARM;
+    if (a.offsets.some(far)) for (const h of [MAST - 0.3, MAST - 0.9]) w.segment(a.at(a.right, h), a.at(a.left, h), 0.09);
+    for (const o of a.offsets) {
+      const right = o - a.right < a.left - o;
+      const pole = right ? a.right : a.left;
+      const back = right ? -1 : 1;
+      // Hung from the beam, the arm has its own short post beside the track.
+      const foot = far(o) ? o + back * 2 : pole;
+      if (far(o)) w.segment(a.at(foot, MAST - 0.3), a.at(foot, CONTACT + 0.2), 0.06);
+      w.segment(a.at(foot, high + 0.05), a.at(o, high), 0.03);
+      w.segment(a.at(foot, CONTACT + 0.25), a.at(o, high), 0.035);
+      w.segment(a.at(foot - back * 0.6, CONTACT + 0.55), a.at(o + a.stagger, CONTACT + 0.02), 0.02);
+      hang(a.at(foot - back * 0.4, high + 0.2));
+      hang(a.at(foot - back * 0.4, CONTACT + 0.65));
+    }
+  };
+
   /** Room above the contact wire is short beneath bridges. */
   const room = (s: number) => under.reduce((h, [a, b]) => {
     const away = Math.max(a - s, s - b, 0);
@@ -71,19 +120,8 @@ export function catenary({ file, scenery }: WorldData) {
     const last = Math.min(first + PER_MESH, sites.length - 1);
     for (let i = first; i < last || (i === last && last === sites.length - 1); i++) {
       const a = sites[i];
-      // Cross wires between the poles.
-      const width = a.left - a.right;
-      w.hanging(a.at(a.right, 12.2), a.at(a.left, 12.2), 3.6, 0.014, 14);
-      w.segment(a.at(a.right, BODY), a.at(a.left, BODY), 0.012);
-      w.segment(a.at(a.right, CONTACT + 0.32), a.at(a.left, CONTACT + 0.32), 0.009);
-      for (const o of a.offsets) {
-        const u = (o - a.right) / width;
-        w.segment(a.at(o, 12.2 - 4 * 3.6 * u * (1 - u)), a.at(o, BODY), 0.009);
-        w.segment(a.at(o, BODY), a.at(o, CONTACT + MESSENGER), 0.012);
-        w.segment(a.at(o + a.stagger, CONTACT + 0.32), a.at(o + a.stagger, CONTACT), 0.012);
-        hang(a.at(o, BODY - 0.08));
-      }
-      for (const [o, side] of [[a.right, 1], [a.left, -1]]) for (const h of [BODY, CONTACT + 0.32]) hang(a.at(o + side * 0.7, h + 0.12));
+      if (modern) arms(w, a);
+      else crossWires(w, a);
       if (i === sites.length - 1) break;
       const b = sites[i + 1];
       tracks.forEach((t, k) => {
@@ -103,14 +141,15 @@ export function catenary({ file, scenery }: WorldData) {
         w.path(messenger, 0.013);
       });
       for (const o of ['right', 'left'] as const) {
-        for (const h of ARMS) for (const e of [-1.45, 1.45]) w.hanging(a.at(a[o] + e, h + 0.35), b.at(b[o] + e, h + 0.35), 1.3, 0.012, 10);
+        if (modern) w.hanging(a.at(a[o], MAST), b.at(b[o], MAST), 0.9, 0.011, 10);
+        else for (const h of ARMS) for (const e of [-1.45, 1.45]) w.hanging(a.at(a[o] + e, h + 0.35), b.at(b[o] + e, h + 0.35), 1.3, 0.012, 10);
       }
     }
     group.add(w.mesh(wire));
   }
-  for (const a of sites) for (const o of [a.right, a.left]) for (const h of ARMS) for (const e of [-1.45, 1.45]) hang(a.at(o + e, h + 0.4));
+  if (!modern) for (const a of sites) for (const o of [a.right, a.left]) for (const h of ARMS) for (const e of [-1.45, 1.45]) hang(a.at(o + e, h + 0.4));
 
-  for (const [shape, material, list] of [[poleShape(), steel, poles], [discs(), glaze, insulators]] as const) {
+  for (const [shape, material, list] of [[modern ? mastShape() : poleShape(), steel, poles], [discs(), glaze, insulators]] as const) {
     // Split along the line so that what is out of sight is skipped.
     const size = Math.ceil(list.length / 8);
     for (let from = 0; from < list.length; from += size) {

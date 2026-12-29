@@ -15,7 +15,8 @@ export type Alarm = 'signal' | 'cab-speed' | 'track-speed' | 'curve' | 'stop' | 
 /** Highest speed (m/s) from which `target` can be reached in `distance` after a delay. */
 export function curveSpeed(target: number, distance: number, delay: number): number {
   const a = SAFETY.curve;
-  return -a * delay + Math.sqrt((a * delay) ** 2 + target * target + 2 * a * Math.max(distance, 0));
+  // Close to the limit the delay alone would ask for less than the target, but a train at the target need not brake.
+  return Math.max(target, -a * delay + Math.sqrt((a * delay) ** 2 + target * target + 2 * a * Math.max(distance, 0)));
 }
 
 export class Safety {

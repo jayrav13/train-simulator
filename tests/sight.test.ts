@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { clearOrbit, orbitPlace, Sight, type Place } from '../src/render/sight';
+import { REGIONS } from '../src/regions';
 import { routeFor, type Building, type Direction, type RouteFile, type SceneryFile } from '../src/route-file';
 
 const box: Building = { p: [[0, 0], [10, 0], [10, 10], [0, 10]], z: 5, top: 10, kind: 'commercial' };
@@ -15,9 +16,9 @@ it('sees over, under and past a building, but not through it', () => {
   expect(sight.clear([5, 5, 2], [5, 5, 20])).toBe(false);
 });
 
-describe('chase view', () => {
-  const file: RouteFile = JSON.parse(readFileSync('public/route/nec-trenton-pj/route.json', 'utf8'));
-  const scenery: SceneryFile = JSON.parse(readFileSync('public/route/nec-trenton-pj/scenery.json', 'utf8'));
+describe.each(REGIONS)('chase view in $name', ({ id }) => {
+  const file: RouteFile = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
+  const scenery: SceneryFile = JSON.parse(readFileSync(`public/route/${id}/scenery.json`, 'utf8'));
   const sight = new Sight(scenery.buildings, scenery.decks);
   const wanted = { yaw: 0.35, pitch: 0.22, distance: 38 };
   it.each(['north', 'south'] as Direction[])('shows the locomotive wherever a trip can end, going %s', (way) => {
@@ -37,6 +38,6 @@ describe('chase view', () => {
       }
     }
     // The station building at Trenton is over the tracks there going south.
-    if (way === 'south') expect(moved).toBeGreaterThan(0);
+    if (id === 'nec-trenton-pj' && way === 'south') expect(moved).toBeGreaterThan(0);
   });
 });

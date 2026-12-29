@@ -2,6 +2,8 @@ import type { Direction } from '../route-file';
 import { distance, duration } from './units';
 
 export interface Choice { from: string; to: string }
+/** A region to choose from, with its stations from south to north */
+export interface Place { name: string; stations: string[] }
 /** What to say about a possible trip */
 export interface Summary { direction: Direction; track: string; metres: number; schedule: number; best: number | null }
 
@@ -22,7 +24,10 @@ export function choose(now: Choice, end: keyof Choice, name: string): Choice {
   return next;
 }
 
-/** The screen for picking where to start and where to go. */
+const placeOf = (places: Place[], { from }: Choice) => places.find((p) => p.stations.includes(from))!;
+const endToEnd = ({ stations }: Place): Choice => ({ from: stations[0], to: stations[stations.length - 1] });
+
+/** The screen for picking a region, where to start and where to go. */
 export class TripChooser {
   private readonly dialog = document.querySelector<HTMLDialogElement>('#trips')!;
   private readonly title = this.dialog.querySelector<HTMLElement>('h1')!;
@@ -30,22 +35,14 @@ export class TripChooser {
   private readonly about = this.dialog.querySelector<HTMLElement>('[data-trips=about]')!;
   private readonly back = this.dialog.querySelector<HTMLButtonElement>('[data-trips=back]')!;
   private choice: Choice;
+  /** The region whose stations are on show */
+  private listed: Place | null = null;
   /** There is no run to go back to at launch */
   private canClose = false;
 
-  constructor(private readonly names: string[], private readonly summary: (c: Choice) => Summary, start: (c: Choice) => void) {
-    this.choice = { from: names[0], to: names[names.length - 1] };
-    for (const end of ['from', 'to'] as const) {
-      const list = this.dialog.querySelector(`[data-trips=${end}]`)!;
-      for (const name of names) {
-        const label = document.createElement('label');
-        const input = document.createElement('input');
-        Object.assign(input, { type: 'radio', name: end, value: name });
-        input.addEventListener('change', () => this.show(choose(this.choice, end, name)));
-        label.append(input, name);
-        list.append(label);
-      }
-    }
+  constructor(private readonly places: Place[], private readonly summary: (c: Choice) => Summary, start: (c: Choice) => void) {
+    this.choice = endToEnd(places[0]);
+    this.list('region', places.map((p) => p.name), (name) => this.show(endToEnd(places.find((p) => p.name === name)!)));
     this.dialog.querySelector('form')!.addEventListener('submit', (e) => {
       e.preventDefault();
       this.canClose = true;
@@ -59,9 +56,29 @@ export class TripChooser {
 
   get open() { return this.dialog.open; }
 
+  /** Fill one group of options. */
+  private list(group: string, names: string[], pick: (name: string) => void) {
+    const labels = names.map((name) => {
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      Object.assign(input, { type: 'radio', name: group, value: name });
+      input.addEventListener('change', () => pick(name));
+      label.append(input, name);
+      return label;
+    });
+    const list = this.dialog.querySelector(`[data-trips=${group}]`)!;
+    list.replaceChildren(list.querySelector('legend')!, ...labels);
+  }
+
   private show(choice: Choice) {
     this.choice = choice;
-    for (const input of this.dialog.querySelectorAll('input')) input.checked = choice[input.name as keyof Choice] === input.value;
+    const place = placeOf(this.places, choice);
+    if (place !== this.listed) {
+      this.listed = place;
+      for (const end of ['from', 'to'] as const) this.list(end, place.stations, (name) => this.show(choose(this.choice, end, name)));
+    }
+    const picked: Record<string, string> = { region: place.name, ...choice };
+    for (const input of this.dialog.querySelectorAll('input')) input.checked = picked[input.name] === input.value;
     const { direction, track, metres, schedule, best } = this.summary(choice);
     this.about.textContent = `${distance(metres)} ${direction}, track ${track}, due in ${duration(schedule)}${best === null ? '' : `\nTop score ${best}`}`;
   }
@@ -70,7 +87,7 @@ export class TripChooser {
   change() { this.ask('Choose another trip', 'Starting a trip ends the one you are on.', true); }
   /** Offer the trip that follows on from a finished one. */
   next(done: Choice) {
-    this.choice = nextTrip(this.names, done);
+    this.choice = nextTrip(placeOf(this.places, done).stations, done);
     this.ask('Choose your next trip', '', true);
   }
 

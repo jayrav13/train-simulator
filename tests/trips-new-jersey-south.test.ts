@@ -1,3 +1,3 @@
 import { driveTrips } from './drive-trips';
 
-driveTrips('south');
+driveTrips('nec-trenton-pj', 'south');

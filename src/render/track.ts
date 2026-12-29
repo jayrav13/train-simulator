@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { TrackFile } from '../route-file';
+import type { Rails } from '../route-file';
 import { along, toScene } from './geometry';
 import type { WorldData } from './load';
 import { concrete, stones } from './textures';
@@ -14,7 +14,7 @@ const PIECE = 500;
 type Point = [number, number, THREE.Color];
 
 /** Sweep a cross-section along part of a track. Texture coordinates are in metres / 2. */
-function sweep(t: TrackFile, from: number, to: number, step: number, section: Point[], origin: THREE.Vector3) {
+function sweep(t: Rails, from: number, to: number, step: number, section: Point[], origin: THREE.Vector3) {
   const [pos, uv, color, index]: number[][] = [[], [], [], []];
   const m = section.length;
   for (let i = from; i <= to; i++) {
@@ -70,7 +70,7 @@ function tieShapes() {
 }
 
 /** Rails, ties and ballast for every track, in pieces that share materials. */
-export function track({ file }: WorldData): THREE.Group {
+export function track({ file, scenery }: WorldData): THREE.Group {
   const group = new THREE.Group();
   const stone = stones();
   const ballast = new THREE.MeshStandardMaterial({ ...stone, vertexColors: true, roughness: 1, normalScale: new THREE.Vector2(1.2, 1.2) });
@@ -85,11 +85,26 @@ export function track({ file }: WorldData): THREE.Group {
   const tracks = Object.values(file.tracks);
   const longest = Math.max(...tracks.map((t) => t.x.length)) - 1;
 
+  /** Stretches of track drawn together */
+  const groups: { t: Rails; from: number; to: number }[][] = [];
+  const cut = (t: Rails, from: number) => ({ t, from, to: Math.min(from + piece, t.x.length - 1) });
   for (let from = 0; from < longest; from += piece) {
-    const parts = tracks.filter((t) => t.x.length - 1 > from).map((t) => ({ t, to: Math.min(from + piece, t.x.length - 1) }));
-    const { t: first } = parts[0];
-    const origin = toScene(first.x[from], first.y[from], first.z[from]);
-    const middle = Math.min(from + piece / 2, first.x.length - 1);
+    groups.push(tracks.filter((t) => t.x.length - 1 > from).map((t) => cut(t, from)));
+  }
+  // Side tracks are short and scattered, so they are gathered by area.
+  const areas = new Map<string, (typeof groups)[number]>();
+  for (const t of scenery.sides) {
+    for (let from = 0; from < t.x.length - 1; from += piece) {
+      const key = `${Math.floor(t.x[from] / PIECE)},${Math.floor(t.y[from] / PIECE)}`;
+      if (!areas.has(key)) areas.set(key, []);
+      areas.get(key)!.push(cut(t, from));
+    }
+  }
+
+  for (const parts of [...groups, ...areas.values()]) {
+    const { t: first, from: start, to: end } = parts[0];
+    const origin = toScene(first.x[start], first.y[start], first.z[start]);
+    const middle = Math.min(start + piece / 2, end);
     const centre = toScene(first.x[middle], first.y[middle], first.z[middle]);
     const add = (o: THREE.Object3D, reach?: number) => {
       o.position.copy(origin);
@@ -98,7 +113,7 @@ export function track({ file }: WorldData): THREE.Group {
       group.add(o);
     };
     const swept = (sections: Point[][], material: THREE.Material) => {
-      const all = parts.flatMap(({ t, to }) => sections.map((s) => sweep(t, from, to, file.step, s, origin)));
+      const all = parts.flatMap(({ t, from, to }) => sections.map((s) => sweep(t, from, to, file.step, s, origin)));
       add(new THREE.Mesh(mergeGeometries(all), material));
     };
     const rails = [1, -1].map((k) => k * (GAUGE / 2 + 0.036));
@@ -106,7 +121,7 @@ export function track({ file }: WorldData): THREE.Group {
     swept(rails.flatMap((r) => [shift(SIDES, r), shift(mirrored(SIDES), r)]), rust);
     swept(rails.map((r) => shift(HEAD, r)), shine);
 
-    const places = parts.flatMap(({ t, to }) => {
+    const places = parts.flatMap(({ t, from, to }) => {
       const count = Math.floor(((to - from) * file.step) / TIE_SPACING);
       return Array.from({ length: count }, (_, k) => {
         const p = along(t, from * file.step + k * TIE_SPACING, file.step);

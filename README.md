@@ -1,6 +1,9 @@
 # Train Simulator
 
-Drive an Amtrak ACS-64 and seven Amfleet coaches between Trenton, Hamilton and Princeton Junction, in the browser.
+Drive an Amtrak ACS-64 and Amfleet coaches on real track, in the browser. There are two regions:
+
+- **Northern New Jersey:** Trenton, Hamilton and Princeton Junction, on the Northeast Corridor
+- **Bay Area:** San Jose Diridon, Santa Clara and Mountain View, on the Caltrain line
 
 ## Run
 
@@ -8,14 +11,14 @@ Needs Node 22+ and [uv](https://docs.astral.sh/uv/).
 
 ```sh
 npm install
-npm run route   # downloads and builds route data; several minutes and about 370 MB the first time, seconds after
+npm run route   # downloads and builds every region; several minutes and about 700 MB the first time, about a minute after
 npm run dev
 ```
 
-- `/` is the simulator. Choose where to start and where to go. `/?from=Hamilton&to=Trenton` skips the choice, and adding `auto` lets the scripted driver take the train.
-- `/profile.html` shows the route map, grade, curvature and speed limits.
+- `/` is the simulator. Choose a region, where to start and where to go. `/?from=Hamilton&to=Trenton` skips the choice, and adding `auto` lets the scripted driver take the train.
+- `/profile.html` shows the route map, grade, curvature and speed limits. Add `?region=caltrain-sj-mv` for the Bay Area.
 
-A region's world (about 23 MB, then aerial photos as you go) loads when you choose a trip in it. `src/regions.ts` lists the regions; each has a folder under `data` and `public/route`.
+A region's world (about 20 MB, then aerial photos as you go) loads when you choose a trip in it. `src/regions.ts` lists the regions; each has a folder under `data` and `public/route`. `region.json` there tells the route build which line, stations and tracks to use. To build one region, name it: `npm run route -- caltrain-sj-mv`.
 
 ## Controls
 
@@ -40,11 +43,11 @@ A region's world (about 23 MB, then aerial photos as you go) loads when you choo
 
 ## Signals
 
-Speed and limits are at the top right and navigation at the top left: distance to the destination, next limit and score. The dials at the bottom left show power, brake and locomotive brake, with the motors, buttons for rail and direction, and the air pressures below. The next-signal panel at the bottom right says why the signal shows what it does. You have two limits, Signal and Track; the lower one applies and is shown larger. Acknowledge every drop with Z within 8 seconds (a countdown shows the time left) and brake below the new speed, or the train stops itself. It also enforces speed limits ahead and signals at stop. Trips from Trenton start with the signal at stop for 20 seconds.
+Speed and limits are at the top right and navigation at the top left: distance to the destination, next limit and score. The dials at the bottom left show power, brake and locomotive brake, with the motors, buttons for rail and direction, and the air pressures below. The next-signal panel at the bottom right says why the signal shows what it does. You have two limits, Signal and Track; the lower one applies and is shown larger. Acknowledge every drop with Z within 8 seconds (a countdown shows the time left) and brake below the new speed, or the train stops itself. It also enforces speed limits ahead and signals at stop. Trips from Trenton and San Jose Diridon start with the signal at stop for 20 seconds.
 
 ## Trips
 
-`data/nec-trenton-pj/trips.json` lists the trips: start, destination, timetabled seconds (`schedule`), signals held at stop and the train ahead. Northbound trains use track 1 and southbound trains track 4. The route build works out signals, stop marks and limits for each direction.
+`trips.json` in each region's data folder lists its trips: start, destination, timetabled seconds (`schedule`), number of coaches, signals held at stop and the train ahead. In New Jersey northbound trains use track 1 and southbound trains track 4; in the Bay Area they use tracks 1 and 2. The route build works out signals, stop marks and limits for each direction.
 
 ## Score
 
@@ -52,7 +55,7 @@ Each trip scores up to 100: time 40, smooth ride 30, stop 30. It ends when the t
 
 ## Scenery
 
-The route build places trees from infrared aerial photos, road bridges from OpenStreetMap, and wire supports, fences and platform fittings by rule (`tools/route/scenery.py`). It stops with an error if anything would block a track. `src/render` draws them; all surface textures are made at start-up in `src/render/textures.ts`.
+The route build places trees from infrared aerial photos, road bridges, side tracks and level crossings from OpenStreetMap, and wire supports, fences and platform fittings by rule (`tools/route/scenery.py`). It stops with an error if anything would block a track. `src/render` draws them; all surface textures are made at start-up in `src/render/textures.ts`.
 
 ## Sky and light
 

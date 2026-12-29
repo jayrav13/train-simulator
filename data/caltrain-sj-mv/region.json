@@ -1,0 +1,34 @@
+{
+  "name": "Peninsula Corridor: San Jose to Mountain View",
+  "line": "Caltrain Peninsula Subdivision",
+  "crs": "EPSG:26910",
+  "bbox": [37.305, -122.115, 37.415, -121.885],
+  "coarse": [576400, 4129000, 600400, 4145000],
+  "photoRes": 6,
+  "levels": [[24, 46, 52], [236, 240, 250]],
+  "stations": {
+    "San Jose Diridon": [37.3299203, -121.902496],
+    "Santa Clara": [37.3531034, -121.936229],
+    "Mountain View": [37.3943403, -122.0758771]
+  },
+  "passing": {
+    "Lawrence": [37.3705793, -121.9970783],
+    "Sunnyvale": [37.3784195, -122.0307759],
+    "San Antonio": [37.4074107, -122.1072412]
+  },
+  "tracks": {
+    "1": [[37.3259, "1"], [37.3595, "2"], [90, "1"]],
+    "2": [[37.3258, "2"], [37.3595, "3"], [90, "2"]]
+  },
+  "directions": { "north": "1", "south": "2" },
+  "sides": true,
+  "milesFromStations": true,
+  "homes": { "Diridon": [37.3318, -121.9033], "Coast": [37.3595, -121.9504] },
+  "marginBefore": 900,
+  "marginAfter": 2500,
+  "blockLength": 1830,
+  "endSignalMargin": 350,
+  "minRadius": 150,
+  "wireReach": 45,
+  "look": { "wires": "modern", "platformHeight": 0.2, "canopyWidth": 4.6 }
+}

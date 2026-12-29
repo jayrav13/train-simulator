@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Deck } from '../route-file';
+import type { Deck, SceneryFile } from '../route-file';
 import { Builder, toScene } from './geometry';
 import type { WorldData } from './load';
 import { asphalt, chainLink, concrete } from './textures';
@@ -7,12 +7,13 @@ import { asphalt, chainLink, concrete } from './textures';
 const PARAPET = 0.9;
 const SCREEN = 1.7;
 
-/** Road and rail bridges with their walls, supports and road markings. */
+/** Road and rail bridges with their walls, supports and road markings, and level crossings. */
 export function bridges({ scenery }: WorldData): THREE.Group {
   const group = new THREE.Group();
-  const [stone, road, paint, plate, mesh] = Array.from({ length: 5 }, () => new Builder());
+  const [stone, road, paint, plate, mesh, gate] = Array.from({ length: 6 }, () => new Builder());
   const yellow = new THREE.Color(0xd9a41c);
   const white = new THREE.Color(0xe8e6de);
+  const red = new THREE.Color(0xb3201a);
 
   for (const d of scenery.decks) {
     const at = d.sections.map(([lx, ly, rx, ry, z]) => ({ l: toScene(lx, ly, z), r: toScene(rx, ry, z) }));
@@ -64,6 +65,47 @@ export function bridges({ scenery }: WorldData): THREE.Group {
     }
   }
 
+  for (const c of scenery.crossings) crossing(c);
+
+  /** A road over the rails, with gates that are always lowered, as there are no cars. */
+  function crossing(c: SceneryFile['crossings'][number]) {
+    const at = c.sections.map(([lx, ly, rx, ry, z]) => ({ l: toScene(lx, ly, z), r: toScene(rx, ry, z) }));
+    let run = 0;
+    for (let i = 1; i < at.length; i++) {
+      const [a, b] = [at[i - 1], at[i]];
+      const [length, width] = [a.l.distanceTo(b.l), a.l.distanceTo(a.r)];
+      (c.kind === 'road' ? road : stone).quad(a.r, b.r, b.l, a.l, [run / 4, 0, (run + length) / 4, width / 4]);
+      run += length;
+    }
+    c.gates.forEach((i, k) => {
+      const [lx, ly, rx, ry, z] = c.sections[i];
+      // Drivers keep right, so each gate closes the right half of the road for those arriving.
+      const [px, py, qx, qy] = k ? [lx, ly, rx, ry] : [rx, ry, lx, ly];
+      const width = Math.hypot(qx - px, qy - py);
+      const [ux, uy] = [(qx - px) / width, (qy - py) / width];
+      const [x, y, angle] = [px - ux * 0.8, py - uy * 0.8, Math.atan2(uy, ux)];
+      plate.post(x, y, angle, 0.12, 0.12, z - 0.5, z + 3.6);
+      plate.post(x, y, angle, 1.1, 0.12, z + 2.3, z + 2.42);
+      const reach = c.oneway || !c.lanes || c.lanes < 2 ? width : width / 2;
+      for (let d = 0; d < reach; d += 0.6) {
+        gate.tint = Math.round(d / 0.6) % 2 ? white : red;
+        gate.post(x + ux * (d + 0.3), y + uy * (d + 0.3), angle, 0.6, 0.06, z + 1.05, z + 1.17);
+      }
+      for (const turn of [0.7, -0.7]) {
+        const [cx, cy] = [Math.cos(turn) * 0.6, Math.sin(turn) * 0.6];
+        const p = (s: number, h: number) => toScene(x + ux * cx * s - uy * 0.09, y + uy * cx * s + ux * 0.09, z + 3.2 + cy * s + h);
+        const back = (s: number, h: number) => toScene(x + ux * cx * s + uy * 0.09, y + uy * cx * s - ux * 0.09, z + 3.2 + cy * s + h);
+        gate.tint = white;
+        gate.quad(p(-1, -0.1), p(1, -0.1), p(1, 0.1), p(-1, 0.1));
+        gate.quad(back(1, -0.1), back(-1, -0.1), back(-1, 0.1), back(1, 0.1));
+      }
+      for (const o of [-0.45, 0.45]) {
+        gate.tint = red;
+        gate.post(x + ux * o, y + uy * o, angle, 0.24, 0.2, z + 2.24, z + 2.48);
+      }
+    });
+  }
+
   for (const [x, y, angle, thick, across, z0, z1] of scenery.blocks) stone.post(x, y, angle, thick, across, z0, z1, 4);
 
   const cast = concrete();
@@ -73,6 +115,7 @@ export function bridges({ scenery }: WorldData): THREE.Group {
   add(paint, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), false);
   add(plate, new THREE.MeshStandardMaterial({ color: 0x5b554c, roughness: 0.8, metalness: 0.2 }));
   add(mesh, screenMaterial(), false);
+  add(gate, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }));
   return group;
 }
 type Four = [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];

@@ -4,12 +4,10 @@ import { Builder, toScene } from './geometry';
 import type { WorldData } from './load';
 import { concrete, sign } from './textures';
 
-/** High-level platforms are 1.22 m above the rail. */
-const HEIGHT = 1.22;
 const CANOPY = 3.7;
 
 /** Points along a platform centre line are 4 m apart. Platforms with warning strips, canopies, lamps, benches and signs. Their contents are placed by rule. */
-export function platforms({ scenery }: WorldData): THREE.Group {
+export function platforms({ file, scenery }: WorldData): THREE.Group {
   const group = new THREE.Group();
   const [slab, strip, frame, roof, bench] = Array.from({ length: 5 }, () => new Builder());
   const signs = new Map<string, Builder>();
@@ -30,7 +28,7 @@ export function platforms({ scenery }: WorldData): THREE.Group {
   };
 
   for (const p of scenery.platforms) {
-    const top = p.z + HEIGHT;
+    const top = p.z + file.look.platformHeight;
     flat(slab, p.p, top, p.z - 1);
     for (const s of p.strip) flat(strip, s, top + 0.012);
     const n = p.axis.length;
@@ -51,7 +49,7 @@ export function platforms({ scenery }: WorldData): THREE.Group {
       if (covered && i < to) {
         // Keep the canopy back from the edge, clear of the trains.
         const e = step(i + 1);
-        const [w0, w1] = [s.width / 2 - 0.6, e.width / 2 - 0.6];
+        const [w0, w1] = [s.width, e.width].map((w) => Math.min(w / 2 - 0.6, file.look.canopyWidth / 2));
         const low = [s.at(-w0, CANOPY), e.at(-w1, CANOPY), e.at(w1, CANOPY), s.at(w0, CANOPY)];
         roof.box(low, low.map((q) => q.clone().setY(q.y + 0.28)), 3);
       }

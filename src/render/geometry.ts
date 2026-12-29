@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { TrackFile } from '../route-file';
+import type { Rails } from '../route-file';
 
 /** Route coordinates (x east, y north, z up) to three.js. */
 export const toScene = (x: number, y: number, z: number) => new THREE.Vector3(x, z, -y);
@@ -65,7 +65,7 @@ export class Builder {
 }
 
 /** Point on a track at chainage s, and its direction, in route coordinates. */
-export function along(t: TrackFile, s: number, step: number) {
+export function along(t: Rails, s: number, step: number) {
   const f = Math.min(Math.max(s / step, 0), t.x.length - 1.001);
   const i = Math.floor(f);
   const w = f - i;

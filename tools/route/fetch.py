@@ -7,13 +7,18 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-from config import BBOX_LL, CACHE, COARSE_BOUNDS, COARSE_RES, DEM_URL, OVERPASS_URL, PHOTO_URL
+from config import BBOX_LL, CACHE, COARSE_BOUNDS, COARSE_RES, CONF, CRS, DEM_URL, OVERPASS_URL, PHOTO_URL
 
 QUERY = """[out:json][timeout:90];
-way["railway"="rail"]["name"="Northeast Corridor"]({b})->.t;
+way["railway"="rail"]["name"="{line}"]({b})->.t;
 (.t; node(w.t)["railway"]; way["railway"="platform"]({b});
- way(around.t:400)["building"]; way(around.t:80)["highway"]["bridge"];);
+ way(around.t:400)["building"]; way(around.t:80)["highway"]["bridge"];{more});
 out body geom;"""
+
+
+# For lines with side tracks and road crossings. The other region has neither, and keeps its cached download.
+MORE = """ way(around.t:60)["railway"="rail"]; node(w.t)["railway"~"crossing"]->.x; way(bn.x)["highway"];"""
+SR = CRS.split(":")[1]
 
 
 def get(url: str, data: bytes | None = None) -> bytes:
@@ -47,7 +52,7 @@ def save(name: str, url: str, data: bytes | None = None, magic: tuple[bytes, ...
 def dem(name: str, bounds: tuple[float, float, float, float], res: float) -> str:
     x0, y0, x1, y1 = bounds
     q = urllib.parse.urlencode({
-        "bbox": f"{x0},{y0},{x1},{y1}", "bboxSR": 26918, "imageSR": 26918,
+        "bbox": f"{x0},{y0},{x1},{y1}", "bboxSR": SR, "imageSR": SR,
         "size": f"{round((x1 - x0) / res)},{round((y1 - y0) / res)}",
         "format": "tiff", "pixelType": "F32", "interpolation": "RSP_BilinearInterpolation",
         "f": "image",
@@ -58,7 +63,7 @@ def dem(name: str, bounds: tuple[float, float, float, float], res: float) -> str
 def photo(name: str, bounds: tuple[float, float, float, float], size: tuple[int, int], bands: str = "0,1,2") -> str:
     """USDA NAIP aerial photo. The server allows up to 4000 pixels a side. Band 3 is infrared."""
     q = urllib.parse.urlencode({
-        "bbox": ",".join(map(str, bounds)), "bboxSR": 26918, "imageSR": 26918, "size": "%d,%d" % size, "bandIds": bands,
+        "bbox": ",".join(map(str, bounds)), "bboxSR": SR, "imageSR": SR, "size": "%d,%d" % size, "bandIds": bands,
         "format": "jpg", "compressionQuality": 90, "interpolation": "RSP_BilinearInterpolation", "f": "image",
     })
     return save(name, f"{PHOTO_URL}?{q}", magic=(b"\xff\xd8\xff",))
@@ -66,8 +71,9 @@ def photo(name: str, bounds: tuple[float, float, float, float], size: tuple[int,
 
 def fetch_photos(blocks: list[tuple[int, int]], origin: tuple[float, float]) -> None:
     """1 km blocks at 0.25 m, named by their south-west corner in km from the local origin,
-    the same in infrared, red and green at 1 m, and one 5 m picture of the whole area."""
+    the same in infrared, red and green at 1 m, and one coarse picture of the whole area."""
     x0, y0, x1, y1 = COARSE_BOUNDS
+    res = CONF["photoRes"]
 
     def one(b: tuple[int, int]) -> str:
         x, y = origin[0] + b[0] * 1000, origin[1] + b[1] * 1000
@@ -75,7 +81,7 @@ def fetch_photos(blocks: list[tuple[int, int]], origin: tuple[float, float]) -> 
         return "\n".join([photo(f"photo_{b[0]}_{b[1]}.jpg", area, (4000, 4000)),
                           photo(f"nir_{b[0]}_{b[1]}.jpg", area, (1000, 1000), "3,0,1")])
     with ThreadPoolExecutor(6) as ex:
-        far = ex.submit(photo, "photo_far.jpg", COARSE_BOUNDS, (round((x1 - x0) / 5), round((y1 - y0) / 5)))
+        far = ex.submit(photo, "photo_far.jpg", COARSE_BOUNDS, (round((x1 - x0) / res), round((y1 - y0) / res)))
         for line in ex.map(one, blocks):
             print(line)
         print(far.result())
@@ -84,7 +90,7 @@ def fetch_photos(blocks: list[tuple[int, int]], origin: tuple[float, float]) -> 
 def fetch_osm() -> str:
     b = ",".join(map(str, BBOX_LL))
     return save("osm.json", OVERPASS_URL,
-                urllib.parse.urlencode({"data": QUERY.format(b=b)}).encode(), (b"{",))
+                urllib.parse.urlencode({"data": QUERY.format(b=b, line=CONF["line"], more=MORE if CONF.get("sides") else "")}).encode(), (b"{",))
 
 
 def fetch_coarse() -> str:

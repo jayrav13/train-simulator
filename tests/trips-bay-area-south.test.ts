@@ -1,3 +1,3 @@
 import { driveTrips } from './drive-trips';
 
-driveTrips('north');
+driveTrips('caltrain-sj-mv', 'south');

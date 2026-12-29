@@ -1,0 +1,32 @@
+[
+  {
+    "from": "San Jose Diridon", "to": "Santa Clara", "schedule": 325, "coaches": 5,
+    "held": [{ "name": "Diridon", "clearAt": 20 }],
+    "traffic": { "station": "Santa Clara", "departAt": 60, "callsAt": "Mountain View", "dwell": 60 }
+  },
+  {
+    "from": "San Jose Diridon", "to": "Mountain View", "schedule": 720, "coaches": 5,
+    "held": [{ "name": "Diridon", "clearAt": 20 }],
+    "traffic": { "station": "Santa Clara", "departAt": 20, "callsAt": "Mountain View", "dwell": 45 }
+  },
+  {
+    "from": "Santa Clara", "to": "Mountain View", "schedule": 500, "coaches": 5,
+    "held": [],
+    "traffic": { "station": "Santa Clara", "departAt": -190, "callsAt": "Mountain View", "dwell": 45 }
+  },
+  {
+    "from": "Mountain View", "to": "Santa Clara", "schedule": 510, "coaches": 5,
+    "held": [],
+    "traffic": { "station": "Mountain View", "departAt": -190, "callsAt": "Santa Clara", "dwell": 45 }
+  },
+  {
+    "from": "Mountain View", "to": "San Jose Diridon", "schedule": 750, "coaches": 5,
+    "held": [],
+    "traffic": { "station": "Santa Clara", "departAt": 250, "callsAt": "San Jose Diridon", "dwell": 45 }
+  },
+  {
+    "from": "Santa Clara", "to": "San Jose Diridon", "schedule": 315, "coaches": 5,
+    "held": [],
+    "traffic": { "station": "Santa Clara", "departAt": -200, "callsAt": "San Jose Diridon", "dwell": 45 }
+  }
+]

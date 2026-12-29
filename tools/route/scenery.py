@@ -63,9 +63,10 @@ def footprint(b):
     return translate(rotate(box(-along / 2, -across / 2, along / 2, across / 2), angle, origin=(0, 0), use_radians=True), x, y)
 
 
-def rail_bridges(tracks, dem, step):
+def rail_bridges(tracks, dem, step, directions):
     decks, blocks = [], []
-    outer = {"1": [0, 1], "4": [1, 0]}
+    # Girders stand outside the outermost tracks.
+    outer = {directions["north"]: [0, 1], directions["south"]: [1, 0]}
     for ref, t in tracks.items():
         s = np.arange(len(t["q"])) * step
         for a, b in t["spans"]:
@@ -150,7 +151,11 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses):
         taken.append(line)
         for k in (0, -1):
             gap, far = tops[k] - ends[k], np.arange(0, 130, 5.0)
-            blocks.append(block(*(xy[k] - out[k] * 0.5), out[k], width, 1.0, ends[k] - 9, tops[k] - ROAD_DEPTH + 0.05))
+            wall = block(*(xy[k] - out[k] * 0.5), out[k], width, 1.0, ends[k] - 9, tops[k] - ROAD_DEPTH + 0.05)
+            if footprint(wall).distance(tracks) < 2.7:
+                print(f"{name}: no end wall beside the track, as the bridge goes on there")
+                continue
+            blocks.append(wall)
             if gap > 0.3 and kind == "road":
                 # Bring the raised road back down to the ground on a filled ramp.
                 p = xy[k] + out[k] * far[:, None]
@@ -181,7 +186,53 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses):
     return decks, blocks
 
 
-def supports(ref, tracks, structures, solid, lines, step):
+def crossings(osm, geometry, mains, lines, tree, rail_z, ground):
+    """Roads and paths that cross the rails on the level: a strip at rail height over all the
+    tracks, then down to the ground on each side."""
+    points_at = {e["id"] for e in osm if e["type"] == "node" and "crossing" in e["tags"].get("railway", "")}
+    tracks, everything = unary_union(mains), unary_union(lines)
+    found = []
+    for w in osm:
+        t = w["tags"]
+        if w["type"] != "way" or "highway" not in t or t.get("bridge", "no") != "no" or t.get("tunnel", "no") != "no":
+            continue
+        line = LineString(geometry(w))
+        if not points_at & set(w["nodes"]) or not line.intersects(tracks):
+            continue
+        middle = np.array(line.intersection(tracks).centroid.coords[0])
+        if any(np.hypot(*(np.array(x.coords[k]) - middle)) < 40 for x in mains for k in (0, -1)):
+            continue  # where the modelled tracks begin or end
+        v = line.project(Point(middle))
+        d = unit(np.array(line.interpolate(v + 2).coords[0]) - np.array(line.interpolate(max(v - 2, 0)).coords[0]))
+        foot = t["highway"] in {"footway", "path", "cycleway", "steps", "pedestrian"}
+        width, lanes = road_width(t)
+        found.append((not foot, width, lanes, middle, d, t))
+    found.sort(key=lambda f: (-f[0], -f[1]))
+    out, taken = [], []
+    for road, width, lanes, middle, d, t in found:
+        # As far as rails go on, sideways along the road.
+        cut = everything.intersection(LineString([middle - d * 45, middle + d * 45]))
+        o = sorted((np.array(p.coords[0]) - middle) @ d for p in getattr(cut, "geoms", [cut]) if p.geom_type == "Point")
+        if not o:
+            continue
+        a, b = o[0] - 3.2, o[-1] + 3.2
+        strip = LineString([middle + d * a, middle + d * b]).buffer(width / 2, cap_style="flat")
+        if any(strip.intersection(x).area > 0.3 * strip.area for x in taken):
+            continue  # the same road, mapped in pieces, or its pavement
+        taken.append(strip)
+        at = np.concatenate([np.arange(a - 14, a, 2.0), np.linspace(a, b, max(int((b - a) / 3), 1) + 1), np.arange(b + 2, b + 15, 2.0)])
+        xy = middle + d * at[:, None]
+        rail = rail_z[tree.query(xy)[1]] - 0.025
+        off = np.clip(np.maximum(a - at, at - b) / 14, 0, 1)
+        z = rail * (1 - off) + (ground(*xy.T) + 0.04) * off
+        z = np.maximum(z, np.where(off > 0, ground(*xy.T) + 0.04, z))
+        out.append(slab(xy, z, width / 2, "road" if road else "foot", 0.6, lanes=lanes, oneway=t.get("oneway") == "yes",
+                        gates=[round(float(np.abs(at - v).argmin())) for v in (a, b)] if road else []))
+        print(f"level crossing: {t.get('name', t['highway'])}, {width:.0f} m wide over {b - a:.0f} m")
+    return out
+
+
+def supports(ref, tracks, structures, solid, lines, step, reach):
     """Places for overhead line supports: [s, x, y, dx, dy, z, right pole, left pole, track offsets...].
     Offsets are metres to the left of the player track."""
     q, z = ref["q"], ref["z"]
@@ -203,7 +254,7 @@ def supports(ref, tracks, structures, solid, lines, step):
                 offsets.append(float(rel[k] @ n))
             poles = []
             for side, edge in ((-1, min(offsets)), (1, max(offsets))):
-                for out in np.arange(3.6, 15, 0.4):
+                for out in np.arange(3.6, reach, 0.4):
                     o = edge + side * out
                     p = Point(q[i] + n * o).buffer(0.5)
                     if p.distance(all_lines) > 2.6 and not len(inside.query(p, "intersects")):
@@ -254,6 +305,9 @@ def fences(lines, solid, bridges, ground):
     return out
 
 
+WIDEST = 10.5  # platform with a canopy, m
+
+
 def platform(shape, lines, stations, ref):
     """Trim a platform to clear the trains, and describe it for the scenery."""
     shape = shape.difference(unary_union([x.buffer(PLATFORM_GAP) for x in lines])).buffer(0)
@@ -270,9 +324,13 @@ def platform(shape, lines, stations, ref):
         cut = max(getattr(cut, "geoms", [cut]), key=lambda g: g.length, default=None)
         if cut is None or cut.length < 1:
             continue
-        c = np.array(cut.interpolate(0.5, normalized=True).coords[0])
+        c, wide = np.array(cut.interpolate(0.5, normalized=True).coords[0]), cut.length
+        if wide > WIDEST:
+            # Furnish only the strip beside the track of a platform as wide as a square.
+            edge = min((np.array(e) for e in (cut.coords[0], cut.coords[-1])), key=lambda e: np.hypot(*(e - p)))
+            c, wide = edge + unit(c - edge) * WIDEST / 2, WIDEST
         # Positive when the nearest track is on the left of the direction of travel along the axis.
-        axis.append([*c.round(2).tolist(), round(cut.length, 2), 1 if (p - c) @ n > 0 else -1])
+        axis.append([*c.round(2).tolist(), round(wide, 2), 1 if (p - c) @ n > 0 else -1])
     where = np.mean([ref.project(Point(c)) for c in shape.exterior.coords])
     name = min(stations, key=lambda st: abs(st["s"] - where))["name"]
     parts = [g for g in getattr(strip, "geoms", [strip]) if g.geom_type == "Polygon" and g.area > 0.5]

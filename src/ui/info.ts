@@ -2,6 +2,7 @@
  * The Info page. Keep it in step with the simulator: CLAUDE.md requires every change in
  * behaviour to be reflected here. Take figures from the config rather than typing them.
  */
+import { findTrip, REGIONS } from '../regions';
 import type { Simulation } from '../sim/simulation';
 import { ACS64, ADHESION, AIR, AMFLEET, SAFETY, SCORE, TRACTION } from '../sim/config';
 import { CAB } from '../sim/signals';
@@ -20,7 +21,12 @@ export const SECTIONS = ['run', 'score', 'driving', 'panel', 'signals', 'protect
 export function infoHtml({ route, train, trip, origin, destination }: Pick<Simulation, 'route' | 'train' | 'trip' | 'origin' | 'destination'>): string {
   const { stations, speedLimits, signals } = route.data;
   const km = (destination.mark - origin.mark) / 1000;
-  const way = stations[0].name === 'Trenton' ? 'north' : 'south';
+  const { region } = findTrip(trip);
+  const { about } = region;
+  const y = route.data.y;
+  const way = y[y.length - 1] > y[0] ? 'north' : 'south';
+  const stops = (names: string[]) => `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  const listed = REGIONS.map((r) => `${r.name} (${stops([...new Set(r.trips.map((t) => t.from))])})`).join(' or ');
   const { traffic } = trip;
   const tonnes = train.vehicles.reduce((t, u) => t + u.spec.mass, 0) / 1000;
   const coaches = train.vehicles.length - 1;
@@ -29,9 +35,10 @@ export function infoHtml({ route, train, trip, origin, destination }: Pick<Simul
 
   return `
 <section id="run"><h2>The run</h2>
-<p>You drive an Amtrak ACS-64 electric locomotive with ${coaches} Amfleet I coaches ${way} from ${origin.name} to ${destination.name} on the Northeast Corridor, ${n(km, 1)} km (${n(km / 1.609344, 1)} miles). The train is ${n(train.length)} m long and weighs about ${n(tonnes)} tonnes.</p>
-<p>${trip.held.length ? `The signal at the end of the ${origin.name} platform is red at first. Wait for it to clear. ` : ''}${traffic ? `Another train ${traffic.departAt < 0 ? 'has just left' : 'leaves'} ${traffic.station} ahead of you and calls at ${traffic.callsAt}, so expect to slow down behind it. ` : ''}Stop with the front of the train at the station mark. Within ${SCORE.finishWithin} m of it, either side, putting the brake fully on ends the trip; with less brake you can still move closer. If you run past, stop, press <kbd>R</kbd> and back up. The panel at the top left shows how far off you are and what to do.</p>
-<p>You can run between any two of Trenton, Hamilton and Princeton Junction, either way. Choose at launch, after arriving, or at any time with <kbd>N</kbd>. Each trip starts with a new train at the platform. To skip the choice, add for example <code>?from=Hamilton&amp;to=Trenton</code> to the address.</p></section>
+<p>You drive an Amtrak ACS-64 electric locomotive with ${coaches} Amfleet I coaches ${way} from ${origin.name} to ${destination.name} on the ${about.railway}, ${n(km, 1)} km (${n(km / 1.609344, 1)} miles). The train is ${n(train.length)} m long and weighs about ${n(tonnes)} tonnes.</p>
+${about.invented ? `<p>${about.invented}</p>
+` : ''}<p>${trip.held.length ? `The signal at the end of the ${origin.name} platform is red at first. Wait for it to clear. ` : ''}${traffic ? `Another train ${traffic.departAt < 0 ? 'has just left' : 'leaves'} ${traffic.station} ahead of you and calls at ${traffic.callsAt}, so expect to slow down behind it. ` : ''}Stop with the front of the train at the station mark. Within ${SCORE.finishWithin} m of it, either side, putting the brake fully on ends the trip; with less brake you can still move closer. If you run past, stop, press <kbd>R</kbd> and back up. The panel at the top left shows how far off you are and what to do.</p>
+<p>You can run between any two stations of a region, either way: ${listed}. Choose the region and the stations at launch, after arriving, or at any time with <kbd>N</kbd>. Each trip starts with a new train at the platform. To skip the choice, add for example <code>?from=Hamilton&amp;to=Trenton</code> to the address.</p></section>
 
 <section id="score"><h2>Your score</h2>
 <p>Each trip is scored out of ${SCORE.time + SCORE.smooth + SCORE.stop}. This one is timetabled at ${duration(trip.schedule)} minutes.</p>
@@ -41,7 +48,7 @@ export function infoHtml({ route, train, trip, origin, destination }: Pick<Simul
     ['Stop', `${SCORE.stop}`, `Full points within ${SCORE.stopFull} m of the mark, falling to none at ${SCORE.stopNone} m. You can finish up to ${SCORE.finishWithin} m away, without these points.`],
   ])}</table>
 <p>The Navigation panel shows the score you are heading for. It expects a clear line ahead and a perfect stop, so time in hand shrinks when signals hold you up. A bar turns orange while it is costing you points. The trip ends when you have stood within ${SCORE.finishWithin} m of the mark with the brake fully on for ${SCORE.settle} seconds. Then Retry runs the same trip again, and Continue lets you choose another.</p>
-<p>Career (<kbd>C</kbd>) lists every finished trip and your top score on each line. A line is one direction between two stations. Trips are saved only in this browser, so clearing its site data removes them. Trips driven by the scripted driver are not saved. The timetable and the points are this simulator's own rules, not Amtrak's.</p></section>
+<p>Career (<kbd>C</kbd>) lists every finished trip and your top score on each line. A line is one direction between two stations. Lines are grouped by region. Trips are saved only in this browser, so clearing its site data removes them. Trips driven by the scripted driver are not saved. The timetable and the points are this simulator's own rules, not Amtrak's.</p></section>
 
 <section id="driving"><h2>How to drive</h2>
 <ol>
@@ -83,7 +90,7 @@ export function infoHtml({ route, train, trip, origin, destination }: Pick<Simul
     const c = a as (typeof CAB)['clear'];
     return [c.name, `${c.mph} mph`, meaning as string, c.code.map((x) => x || 'none').join(' / ')];
   }))}</table>
-<p>Lineside signals show red for stop, yellow when the next signal is red, yellow and green when one more is clear, and green beyond that. There are ${signals.length} facing you on your track. Those for trains the other way are not shown. Real trains receive the cab signal as pulses of current in the rails, which is what the codes are.</p></section>
+<p>Lineside signals show red for stop, yellow when the next signal is red, yellow and green when one more is clear, and green beyond that. There are ${signals.length} facing you on your track. Those for trains the other way are not shown.${about.invented ? ' These are the Northeast Corridor’s signals, not the ones used here.' : ''} Real trains receive the cab signal as pulses of current in the rails, which is what the codes are.</p></section>
 
 <section id="protection"><h2>Alarms and automatic braking</h2>
 <p><kbd>Z</kbd> means “I'm alert and I saw that.” It does not slow the train. When it is needed, a countdown at the top of the screen shows the time left before the train stops itself. The cab signal countdown waits while you are stationary.</p>
@@ -122,23 +129,22 @@ export function infoHtml({ route, train, trip, origin, destination }: Pick<Simul
 <p>Sand (<kbd>X</kbd>) recovers about ${n(ADHESION.sandRecovery * 100)}% of the lost grip under the locomotive only. The locomotive's full starting pull is ${n((TRACTION.maxEffort / (ACS64.mass * G)) * 100)}% of its weight, so it is near the limit even on dry rail.</p></section>
 
 <section id="route"><h2>The route</h2>
-<p>Track positions, stations, platforms, speed limits and buildings come from OpenStreetMap, and ground heights from USGS laser surveys. The ground is covered with real aerial photos from the US Department of Agriculture, so the streets, fields and car parks are the actual ones. Sharp photos load around the train as you go; the distance uses a coarser one. The rest of a region is loaded when you choose a trip in it, and freed if you move to another region. The track bed is painted over with gravel, because trains and road bridges in the photos would otherwise lie flat across the rails. Trees stand where infrared aerial photos show them, tinted to match, and roofs wear the photo of the real roof. The road bridges are the mapped ones. All four main tracks are shown; trains going north use track 1 and trains going south use track 4, the ones beside the platforms. You are on track ${route.data.track}.</p>
+<p>Track positions, stations, platforms, speed limits and buildings come from OpenStreetMap, and ground heights from USGS laser surveys. The ground is covered with real aerial photos from the US Department of Agriculture, so the streets, fields and car parks are the actual ones. Sharp photos load around the train as you go; the distance uses a coarser one. The rest of a region is loaded when you choose a trip in it, and freed if you move to another region. The track bed is painted over with gravel, because trains and road bridges in the photos would otherwise lie flat across the rails. Trees stand where infrared aerial photos show them, tinted to match, and roofs wear the photo of the real roof. The road bridges are the mapped ones. ${about.tracks} You are on track ${route.data.track}.</p>
 <p>Distances below are measured the way you are going.</p>
 <table><tr><th>Along the modelled line</th><th>Limit</th></tr>${rows(limits)}</table>
-<table><tr><th>Station</th><th>Stop mark</th></tr>${rows(stations.map((s) => [s.name, `${n(s.mark / 1000, 2)} km`]))}</table>
-<p>The inner tracks are faster, but switches are not modelled yet, so a stopping train stays at 110 mph.</p></section>
+<table><tr><th>Station</th><th>Stop mark</th></tr>${rows(stations.map((s) => [s.name, `${n(s.mark / 1000, 2)} km`]))}</table></section>
 
 <section id="accuracy"><h2>What is real and what is estimated</h2>
 <p><b>From published sources:</b> track layout, speed limits, ground heights, aerial photos, positions of trees and road bridges, the locomotive's weight, pull and power, and cab signal codes and speeds. From Amtrak's own manuals and standards: brake pipe pressure and reductions, the ${SAFETY.acknowledge} seconds to acknowledge a signal and the ${SAFETY.brakeWithin} to slow for it, and the ${SAFETY.alarmDelay}-second, 25% margin that warns you about limits and stops ahead. Coach size comes from federal reports.</p>
 <p><b>Checked against published figures:</b> full service braking works out at about 2 mph per second and emergency at about 2.6, which meets Amtrak's specification for its coaches and stays under the limit in a federal study of Amfleet cars.</p>
-<p><b>Estimated:</b> brake cylinder pressures and timings, how braking is shared between vehicles, grip levels, running resistance, passengers' weight, the speeds at which the train stops itself, and the alerter, whose timing each railroad chooses. Most automatic signals are placed by rule about 1.8 km apart, near the short end of the real range of 6,000 to 12,000 ft, and most building heights are guesses. Bridge shapes and supports, tree heights, fences, wall colors and windows, and the canopies, signs and benches on the platforms are placed by rule. Roads are lifted where needed to clear the trains and wires.</p>
+<p><b>Estimated:</b> brake cylinder pressures and timings, how braking is shared between vehicles, grip levels, running resistance, passengers' weight, the speeds at which the train stops itself, and the alerter, whose timing each railroad chooses. ${about.signals} Most building heights are guesses. Bridge shapes and supports, tree heights, fences, wall colors and windows, and the canopies, signs and benches on the platforms are placed by rule. Roads are lifted where needed to clear the trains and wires.</p>
 <p><b>Sky and light:</b> the sky is calculated from how air scatters sunlight, with clouds made by rule. The sun always stands where it would on a summer morning, about ${n(SUN_HEIGHT)}° up in the south-east, and does not move. The aerial photos were taken in sunlight, so some shadows in them do not match the ones drawn here.</p>
-<p><b>Overhead wires:</b> supports stand every 80 m or so, closer to or further from a bridge as needed, in the style the Pennsylvania Railroad built here. The contact wire runs at the height of the raised pantograph. The lines at the very top carry power along the railway.</p>
+<p><b>Overhead wires:</b> the contact wire runs at the height of the raised pantograph. ${about.wires}</p>
 <p><b>Trains:</b> the models are the work of hobbyists, adjusted here to the real length, width and height. The wheels turn at the simulated wheel speed, so you can see them slip or slide. The spacing of the trucks follows the models and differs slightly from the physics.</p>
-<p><b>Not there yet:</b> switches and side tracks (only the four main tracks are drawn), accurate station buildings, water, falling rain, night, a driver's cab, sound, and stops on the way: a through trip is not asked to stop at Hamilton.</p></section>
+<p><b>Not there yet:</b> ${about.missing}, accurate station buildings, water, falling rain, night, a driver's cab, sound, and stops on the way: a through trip is not asked to stop in between.</p></section>
 
 <section id="credits"><h2>Credits</h2>
 <p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors, ODbL. Elevation: USGS 3DEP. Aerial photos: USDA National Agriculture Imagery Program, through USGS The National Map. Cab signal codes: Wikipedia. Locomotive figures: Siemens and Wikipedia.</p>
 <p>Locomotive model: <a href="https://sketchfab.com/3d-models/amtrak-cities-sprinter-0464d9762dd647ff81bec2e1a165fed3" target="_blank">Amtrak Cities Sprinter</a> by Mavis_Ow. Coach model: <a href="https://sketchfab.com/3d-models/budd-amfleet-1-d15f8406899b43a4b4e97a8a736b22ee" target="_blank">Budd Amfleet 1</a> by scaxfphi876. Both are used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a> and were modified: rescaled, split into moving parts, and given new coach wheels and materials.</p>
-<p>A personal project, not connected with Amtrak, NJ Transit or Siemens. Not for training or operational use.</p></section>`;
+<p>A personal project, not connected with ${about.owners}. Not for training or operational use.</p></section>`;
 }

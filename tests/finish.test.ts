@@ -11,7 +11,7 @@ const route = new Route({ ...base, stations: [station('A', 1000), station('B', 5
 
 /** Run a little, then stand `off` metres past the mark (negative: short) with a brake setting for a few seconds. */
 function stand(off: number, brake: number, emergency = false) {
-  const sim = new Simulation(route, { from: 'A', to: 'B', schedule: 300, held: [], traffic: null });
+  const sim = new Simulation(route, { from: 'A', to: 'B', schedule: 300, coaches: 7, held: [], traffic: null });
   const { train } = sim;
   const run = (seconds: number) => { for (let i = 0; i < seconds / DT; i++) sim.step(); };
   Object.assign(train.controls, { brake: 0, throttle: 1 });

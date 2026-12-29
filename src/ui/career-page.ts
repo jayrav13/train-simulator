@@ -1,3 +1,4 @@
+import type { Region } from '../regions';
 import type { Career, Run } from './career';
 import type { Choice } from './trip-chooser';
 import { lateness, offMark } from './units';
@@ -17,7 +18,7 @@ export class CareerPage {
   private readonly detail = this.dialog.querySelector<HTMLElement>('[data-career=runs]')!;
   private readonly note = this.dialog.querySelector<HTMLElement>('[data-career=note]')!;
 
-  constructor(private readonly career: Career, private readonly lines: Choice[]) {
+  constructor(private readonly career: Career, private readonly regions: Pick<Region, 'name' | 'trips'>[]) {
     this.dialog.querySelector('#career-close')!.addEventListener('click', () => this.dialog.close());
     this.dialog.addEventListener('click', (e) => { if (e.target === this.dialog) this.dialog.close(); });
   }
@@ -36,7 +37,7 @@ export class CareerPage {
   }
 
   private show(line: Choice) {
-    this.list.replaceChildren(...this.lines.map((l) => {
+    const lineButton = (l: Choice) => {
       const b = document.createElement('button');
       b.type = 'button';
       const best = this.career.best(l);
@@ -50,7 +51,9 @@ export class CareerPage {
         this.list.querySelector<HTMLElement>('[aria-current]')!.focus();
       });
       return b;
-    }));
+    };
+    this.list.replaceChildren(...this.regions.flatMap((r) =>
+      [Object.assign(document.createElement('h2'), { textContent: r.name }), ...r.trips.map(lineButton)]));
 
     const runs = this.career.on(line);
     const title = Object.assign(document.createElement('h2'), { textContent: `${line.from} to ${line.to}` });

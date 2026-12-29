@@ -2,13 +2,14 @@
 
 - `npm run check` runs typecheck, lint and tests in parallel. Run it before committing.
 - A region is a folder under `data` and `public/route`, listed in `src/regions.ts`. Its world loads when a trip in it is chosen (`enter` in `src/main.ts`), and the one before is freed. Anything new that holds graphics memory outside the scene must be freed in `World.dispose`.
-- `npm run route` rebuilds `public/route` (git-ignored) from OSM, USGS and USDA photo data cached in `.cache/route`. Tests need it to have run once.
+- `npm run route` rebuilds `public/route` (git-ignored) for every region, side by side, from OSM, USGS and USDA photo data cached in `.cache/route/<region>`. Add `-- <region>` for one. Tests need it to have run once.
+- `data/<region>/region.json` configures the build: line name, UTM zone, stations, photo levels, look. `tracks` gives each main track an OSM track number, or where numbers change on the way, a list of [up to this latitude, number] to follow. Station names must be unique across regions. What Info says about one region only is in `src/regions.ts`.
 - `npm run models` rebuilds the committed `public/models/*.glb` from `assets/source` with Blender. Edit `tools/models/build.py`, never the GLBs.
 - `src/sim` must not import Three.js or use browser globals, clocks or randomness (lint enforces this). It steps at a fixed `DT`.
 - Units are SI everywhere except values named `mph`. Position along the track is chainage `s` in metres; `train.front` is the coupler face.
 - Route coordinates are x east, y north, z up. Three.js uses `(x, z, -y)`; convert only in `src/render`.
 - `route.json` stores tracks from south to north, and `directions.north` and `.south` for what depends on the way you run. Use `routeFor(file, direction)`: chainage `s` always increases in the direction of travel. Scenery chainages are northbound; convert with `route.locate`.
-- A run is a `Trip` from `data/nec-trenton-pj/trips.json`. `begin` in `src/main.ts` replaces everything that belongs to one trip; the world is built once per region.
+- A run is a `Trip` from `data/<region>/trips.json`. `begin` in `src/main.ts` replaces everything that belongs to one trip; the world is built once per region.
 - `sim.score` scores each trip from the rules in `SCORE`. Saved trips keep the points they were given, so if the rules change enough to make old scores unfair, change the storage key's version in `src/ui/career.ts`.
 - Vehicle constants live in `src/sim/config.ts`, each tagged `[sourced]` with the source, or `[estimated]`.
 - Every third-party asset goes in `assets/CREDITS.md`.
@@ -29,7 +30,7 @@
 ## Verifying
 
 - After visual changes, look at them in Chrome: `npx vite --port 5199 --strictPort`. Check the console too.
-- In dev builds, `window.sim.skip(seconds)` runs the scripted driver ahead quickly, and `sim.cameras.mode`, `sim.train` and `sim.world` (the `Simulation`) are available. Trips it helps with are not saved to Career. `/?auto` drives itself, and `?from=Hamilton&to=Trenton` skips the launch screen.
+- In dev builds, `window.sim.skip(seconds)` runs the scripted driver ahead quickly, and `sim.cameras.mode`, `sim.train` and `sim.world` (the `Simulation`) are available. Trips it helps with are not saved to Career. `/?auto` drives itself, and `?from=Hamilton&to=Trenton` skips the launch screen (the stations decide the region).
 - Vite reloads the page while `npm run route` is rebuilding, which can log errors about missing or NaN data. Reload before believing them.
 - To look around freely, replace `sim.cameras.update` with a function that places `sim.camera`.
 - Weather settings are in `sim.sky.weather`; change them in the console, then set `sim.sky.rail = null` to apply. Colours reach the screen only through `src/render/picture.ts`, so materials work in linear light and lamps use values above 1 to glow.

@@ -1,8 +1,9 @@
 /** Shape of the files written by tools/route/build.py. */
 import { Route, type RouteData, type SignalSite, type Station } from './sim/route';
 
-export interface TrackFile {
-  x: number[]; y: number[]; z: number[];
+/** Points along a track */
+export interface Rails { x: number[]; y: number[]; z: number[] }
+export interface TrackFile extends Rails {
   grade: number[]; curvature: number[];
 }
 /** One way of running along the line. All its chainages are measured in the direction of travel. */
@@ -20,6 +21,14 @@ export interface RouteFile {
   name: string;
   attribution: string;
   step: number;
+  look: {
+    /** Style of the overhead line supports */
+    wires: 'pennsylvania' | 'modern';
+    /** Above the rail, m */
+    platformHeight: number;
+    /** Widest platform canopy, m */
+    canopyWidth: number;
+  };
   /** Size of each file the world is built from, bytes */
   files: Record<'scenery.json' | 'terrain.bin' | 'far.bin' | 'trees.bin' | 'photo/far.jpg', number>;
   directions: Record<Direction, DirectionFile>;
@@ -41,6 +50,10 @@ export interface SceneryFile {
   decks: Deck[];
   /** Abutments and piers: x, y, angle of the thin side, thickness, width, bottom, top */
   blocks: [number, number, number, number, number, number, number][];
+  /** Other tracks beside the main ones, which no train uses */
+  sides: Rails[];
+  /** Roads and paths across the rails. `gates` lists the sections where gates stand. */
+  crossings: (Deck & { gates: number[] })[];
   /** Overhead line supports: chainage, x, y, direction x and y, rail height, then offsets to the left of
    *  the northbound track: right pole, left pole, and each track */
   supports: number[][];

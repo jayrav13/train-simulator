@@ -55,7 +55,7 @@ async function main() {
   const signalPanel = new SignalPanel();
   const menus = new Menus();
   const career = new Career();
-  const careerPage = new CareerPage(career, REGIONS.flatMap((r) => r.trips));
+  const careerPage = new CareerPage(career, REGIONS);
 
   /** The region in memory. */
   interface Place { region: Region; file: RouteFile; world: World; sight: Sight; supports: [number, number][] }
@@ -134,8 +134,8 @@ async function main() {
   /** Kept from trip to trip */
   let rail: RailCondition = 'dry';
 
-  const names = files.get(REGIONS[0])!.directions.north.stations.map((s) => s.name);
-  const chooser = new TripChooser(names, ({ from, to }) => {
+  const places = REGIONS.map((r) => ({ name: r.name, stations: files.get(r)!.directions.north.stations.map((s) => s.name) }));
+  const chooser = new TripChooser(places, ({ from, to }) => {
     const { region, trip } = findTrip({ from, to });
     const file = files.get(region)!;
     const direction = directionOf(file, { from, to });
@@ -197,6 +197,7 @@ async function main() {
   // ?from=Hamilton&to=Trenton skips the launch screen, and ?auto drives.
   const query = new URLSearchParams(location.search);
   const auto = query.has('auto');
+  const { stations: names } = places.find((p) => p.stations.some((s) => s === query.get('from') || s === query.get('to'))) ?? places[0];
   const asked = { from: query.get('from') ?? names[0], to: query.get('to') ?? names[names.length - 1] };
   if (auto || query.has('from') || query.has('to')) begin(asked);
   else chooser.launch();

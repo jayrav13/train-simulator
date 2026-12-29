@@ -12,6 +12,8 @@ export interface Trip {
   to: string;
   /** Timetabled running time, s */
   schedule: number;
+  /** Coaches behind the locomotive, as many as the platforms have room for */
+  coaches: number;
   /** Controlled signals kept at stop at first */
   held: { name: string; clearAt: number }[];
   /** A train ahead. It has already left if `departAt` is negative. */
@@ -51,13 +53,13 @@ export class Simulation {
     this.origin = find(trip.from);
     this.destination = find(trip.to);
     if (this.destination.mark <= this.origin.mark) throw new Error(`${trip.to} is not ahead of ${trip.from}`);
-    this.train = new Train(route, [ACS64, ...Array(7).fill(AMFLEET)], this.origin.mark);
+    this.train = new Train(route, [ACS64, ...Array(trip.coaches).fill(AMFLEET)], this.origin.mark);
     this.score = new Score(this.train, this.destination.mark, trip.schedule);
     this.signals = new Signals(route);
     for (const h of trip.held) this.signals.held.add(h.name);
     if (trip.traffic) {
       const { station, callsAt, departAt } = trip.traffic;
-      this.traffic = new Train(route, [ACS64, ...Array(6).fill(AMFLEET)], find(station).mark);
+      this.traffic = new Train(route, [ACS64, ...Array(trip.coaches - 1).fill(AMFLEET)], find(station).mark);
       this.trafficDriver = new Driver(this.traffic, find(callsAt));
       for (let t = departAt; t < 0; t += DT) {
         this.trafficDriver.update();

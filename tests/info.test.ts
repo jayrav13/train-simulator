@@ -1,14 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import trips from '../data/nec-trenton-pj/trips.json';
+import { REGIONS } from '../src/regions';
 import { directionOf, routeFor } from '../src/route-file';
 import { Simulation } from '../src/sim/simulation';
 import { infoHtml, SECTIONS } from '../src/ui/info';
 
-const file = JSON.parse(readFileSync('public/route/nec-trenton-pj/route.json', 'utf8'));
 const page = readFileSync('index.html', 'utf8');
 
-it.each(trips)('fills in every figure and section from $from to $to', (trip) => {
+const trips = REGIONS.flatMap(({ id, trips }) => trips.map((trip) => ({ id, ...trip })));
+it.each(trips)('fills in every figure and section from $from to $to', ({ id, ...trip }) => {
+  const file = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
   const html = infoHtml(new Simulation(routeFor(file, directionOf(file, trip)), trip));
   expect(html).not.toMatch(/undefined|NaN|Infinity|\[object/);
   for (const id of SECTIONS) {

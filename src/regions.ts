@@ -44,7 +44,7 @@ export const REGIONS: Region[] = [
       railway: 'Caltrain line between San Jose and San Francisco',
       tracks: 'Trains going north use track 1 and trains going south track 2, on the right as in reality. At San Jose Diridon and Santa Clara these change to other track numbers and platforms on the way. Side tracks near the line are drawn but nothing runs on them, and tracks curve apart at switches, which do not move.',
       invented: 'The train is not what runs here: Caltrain uses its own electric trains, which this simulator does not have yet. You drive the same Amtrak locomotive with fewer coaches, because the platforms are shorter. Caltrain relies on signals beside the track, with a computer system on top that can stop the train. This simulator uses the Northeast Corridor’s cab signals and automatic braking here too, so signals and alarms do not behave as they would for a Caltrain driver.',
-      signals: 'The signals stand where they are mapped. All but the one north of San Jose Diridon are treated as automatic.',
+      signals: 'The signals stand where they are mapped. Where the next track is too close for a post, they hang from an arm over it, which is an estimate. All but the one north of San Jose Diridon are treated as automatic.',
       wires: 'Supports stand every 80 m or so on plain poles, by rule. Their shape and the height of the wire are estimates: the wire is placed to suit the locomotive, and the real one is probably higher, to clear tall freight cars. Side tracks have no wires.',
       missing: 'working switches, cars at the level crossings (so their gates stay down), Caltrain’s own trains and signalling',
       owners: 'Amtrak, Caltrain or Siemens',

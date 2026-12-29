@@ -13,6 +13,17 @@ export const LAMP_NAME: Record<Lamp, string> = {
 };
 const LETTER: Record<Lamp, string> = { red: 'R', yellow: 'Y', 'yellow-green': 'YG', green: 'G' };
 
+/** Least distance between two signals on the strip, so that lights and letters stay apart */
+const APART = 19;
+
+/** Move marks that are too close apart, keeping their order and staying left of `end`. */
+export function spread(places: number[], end: number): number[] {
+  const out = [...places];
+  for (let i = 1; i < out.length; i++) out[i] = Math.max(out[i], out[i - 1] + APART);
+  for (let i = out.length - 1; i >= 0; i--) out[i] = Math.min(out[i], end - APART * (out.length - 1 - i));
+  return out;
+}
+
 /** Why the cab signal shows what it does, in one sentence. */
 export function explain({ cab, cause, beyond }: Outlook): string {
   if (cab === CAB.restricting) return `Train ahead before this signal: ${cab.mph} mph at most, ready to stop`;
@@ -74,14 +85,15 @@ export class SignalPanel {
     if (this.strip.hidden) return;
 
     const x = (s: number) => LEFT + ((s - front) / SPAN) * (WIDTH - LEFT);
+    const near = signals.sites.slice(o.index, o.index + this.marks.length).filter((site) => site.s - front < SPAN);
+    // The lights also stay inside the drawing when a signal is far.
+    const places = spread(near.map((site) => x(site.s)), WIDTH - 9);
     this.marks.forEach(({ g, dot, second, text }, i) => {
-      const site = signals.sites[o.index + i];
-      const visible = site !== undefined && site.s - front < SPAN;
+      const visible = i < near.length;
       g.style.display = visible ? '' : 'none';
       if (!visible) return;
       const lamp = signals.lamp(o.index + i);
-      // Keep the lights inside the drawing when a signal is very close or far.
-      g.setAttribute('transform', `translate(${Math.min(x(site.s), WIDTH - 9).toFixed(1)} 0)`);
+      g.setAttribute('transform', `translate(${places[i].toFixed(1)} 0)`);
       dot.setAttribute('class', lamp === 'yellow-green' ? 'yellow' : lamp);
       second.style.display = lamp === 'yellow-green' ? '' : 'none';
       this.set(text, LETTER[lamp]);

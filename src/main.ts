@@ -12,7 +12,7 @@ import { TrainView } from './render/train-view';
 import { soak } from './render/wet';
 import { World } from './render/world';
 import { findTrip, REGIONS, type Region } from './regions';
-import { directionOf, routeFor, type RouteFile } from './route-file';
+import { directionOf, routeFor, type Rails, type RouteFile } from './route-file';
 import type { RailCondition } from './sim/adhesion';
 import { Driver } from './sim/driver';
 import { Simulation } from './sim/simulation';
@@ -58,7 +58,7 @@ async function main() {
   const careerPage = new CareerPage(career, REGIONS);
 
   /** The region in memory. */
-  interface Place { region: Region; file: RouteFile; world: World; sight: Sight; supports: [number, number][] }
+  interface Place { region: Region; file: RouteFile; world: World; sight: Sight; supports: [number, number][]; rails: Rails[] }
   let place = null as Place | null;
   let models = null as TrainModels | null;
 
@@ -84,19 +84,20 @@ async function main() {
     soak(world.group);
     scene.add(world.group);
     world.resize(renderer.domElement.height);
-    const { buildings, decks, supports } = data.scenery;
-    return place = { region, file, world, sight: new Sight(buildings, decks), supports: supports.map(([, x, y]) => [x, y]) };
+    const { buildings, decks, supports, sides } = data.scenery;
+    const rails = [...Object.values(file.tracks), ...sides];
+    return place = { region, file, world, sight: new Sight(buildings, decks), supports: supports.map(([, x, y]) => [x, y]), rails };
   };
 
   /** Everything that belongs to one trip. */
   const start = async (choice: Choice) => {
     const { region, trip } = findTrip(choice);
-    const { file, world, sight, supports } = await enter(region);
+    const { file, world, sight, supports, rails } = await enter(region);
     const route = routeFor(file, directionOf(file, choice));
     const sim = new Simulation(route, trip);
     const view = new TrainView(sim.train, models!);
     const leader = sim.traffic ? new TrainView(sim.traffic, models!) : null;
-    const signals = new SignalsView(route, sim.signals);
+    const signals = new SignalsView(route, rails, sim.signals);
     const group = new THREE.Group().add(view.group, signals.group);
     if (leader) group.add(leader.group);
     soak(group);

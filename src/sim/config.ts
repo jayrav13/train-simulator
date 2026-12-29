@@ -162,7 +162,10 @@ export const SCORE = {
   jerkCost: 30,
   /** Bumps shorter than about this are not felt, s */
   evenOut: 0.5,
-  /** Standing this long at the destination ends the trip, s */
+  /** Standing this close to the mark, either side, with the brake fully on ends the trip, m.
+   *  All but the first few metres of the coaches are then at the platform. */
+  finishWithin: 50,
+  /** For this long, s */
   settle: 2,
 };
 

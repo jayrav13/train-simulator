@@ -1,4 +1,4 @@
-import { ON_MARK, type Simulation } from '../sim/simulation';
+import type { Simulation } from '../sim/simulation';
 import type { Train } from '../sim/train';
 import { distance } from './units';
 
@@ -12,16 +12,17 @@ export function reverserLock(train: Train): string | null {
 export interface Heading { away: string; place: string; hint: string }
 
 /** Where the destination is, and what to do if the train is standing near it or has passed it. */
-export function heading({ destination, train }: Pick<Simulation, 'destination' | 'train'>): Heading {
+export function heading({ destination, train, canFinish }: Pick<Simulation, 'destination' | 'train' | 'canFinish'>): Heading {
   const left = destination.mark - train.front;
   const far = Math.abs(left);
   const stopped = far < 1000 && Math.abs(train.speed) < 0.01;
   const away = stopped && far < 100 ? `${far.toFixed(1)} m` : far < 100 ? `${far.toFixed(0)} m` : distance(far);
-  if (left >= 0) return { away, place: `to ${destination.name}`, hint: '' };
+  const finish = 'Full brake to finish here';
+  if (left >= 0) return { away, place: `to ${destination.name}`, hint: canFinish ? finish : '' };
   const back = train.controls.reverser === -1;
   return {
     away,
     place: `past ${destination.name}`,
-    hint: far <= ON_MARK ? '' : back ? 'In reverse: back up to the mark' : stopped ? 'Press R, then back up to the mark' : 'Stop, then reverse to the mark',
+    hint: canFinish ? (back ? 'Back up to the mark, or full brake to finish' : `${finish}, or R to reverse`) : back ? 'In reverse: back up to the mark' : stopped ? 'Press R, then back up to the mark' : 'Stop, then reverse to the mark',
   };
 }

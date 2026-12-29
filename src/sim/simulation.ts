@@ -18,9 +18,6 @@ export interface Trip {
   traffic: { station: string; departAt: number; callsAt: string; dwell: number } | null;
 }
 
-/** Stopping this close to the mark, either side, counts as arriving, m. */
-export const ON_MARK = SCORE.stopNone;
-
 /** Signals and the safety system run at this multiple of DT. */
 const SLOW = 24;
 
@@ -71,9 +68,16 @@ export class Simulation {
     this.safety = new Safety(this.train, this.signals);
   }
 
-  /** Standing at the destination, having run there. */
+  /** Standing near enough to the destination to end the trip there, having run to it. */
+  get canFinish() {
+    return this.moved && Math.abs(this.train.speed) < 0.01
+      && Math.abs(this.destination.mark - this.train.front) <= SCORE.finishWithin;
+  }
+
+  /** The driver has also put the brake fully on. Until then they may still be moving up to the mark. */
   get arrived() {
-    return this.moved && Math.abs(this.train.speed) < 0.01 && Math.abs(this.destination.mark - this.train.front) < ON_MARK;
+    const { brake, emergency } = this.train.controls;
+    return this.canFinish && (brake >= 1 || emergency);
   }
 
   step() {

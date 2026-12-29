@@ -11,16 +11,24 @@ const at = (front: number, mph = 0) => {
 };
 
 it('shows the distance to the destination, finely when standing near it', () => {
-  expect(heading({ destination, train: at(1000, 60) })).toEqual({ away: '2.5 mi', place: 'to Hamilton', hint: '' });
-  expect(heading({ destination, train: at(4996.4) })).toMatchObject({ away: '3.6 m', place: 'to Hamilton', hint: '' });
+  expect(heading({ destination, train: at(1000, 60), canFinish: false })).toEqual({ away: '2.5 mi', place: 'to Hamilton', hint: '' });
+  expect(heading({ destination, train: at(4996.4), canFinish: false })).toMatchObject({ away: '3.6 m', place: 'to Hamilton', hint: '' });
 });
 
 it('says how to get back after running past', () => {
-  expect(heading({ destination, train: at(5300, 40) })).toMatchObject({ away: '300 m', place: 'past Hamilton', hint: 'Stop, then reverse to the mark' });
+  expect(heading({ destination, train: at(5300, 40), canFinish: false })).toMatchObject({ away: '300 m', place: 'past Hamilton', hint: 'Stop, then reverse to the mark' });
   const train = at(5300);
-  expect(heading({ destination, train }).hint).toContain('Press R');
+  expect(heading({ destination, train, canFinish: false }).hint).toContain('Press R');
   train.controls.reverser = -1;
-  expect(heading({ destination, train }).hint).toContain('In reverse');
+  expect(heading({ destination, train, canFinish: false }).hint).toContain('In reverse');
+});
+
+it('says how to finish when near enough', () => {
+  expect(heading({ destination, train: at(4960), canFinish: true }).hint).toBe('Full brake to finish here');
+  const train = at(5030);
+  expect(heading({ destination, train, canFinish: true }).hint).toContain('R to reverse');
+  train.controls.reverser = -1;
+  expect(heading({ destination, train, canFinish: true }).hint).toBe('Back up to the mark, or full brake to finish');
 });
 
 it('says why the direction cannot be changed', () => {

@@ -3,7 +3,6 @@
  * behaviour to be reflected here. Take figures from the config rather than typing them.
  */
 import type { Simulation } from '../sim/simulation';
-import { ON_MARK } from '../sim/simulation';
 import { ACS64, ADHESION, AIR, AMFLEET, SAFETY, SCORE, TRACTION } from '../sim/config';
 import { CAB } from '../sim/signals';
 import { SUN } from '../render/haze';
@@ -31,7 +30,7 @@ export function infoHtml({ route, train, trip, origin, destination }: Pick<Simul
   return `
 <section id="run"><h2>The run</h2>
 <p>You drive an Amtrak ACS-64 electric locomotive with ${coaches} Amfleet I coaches ${way} from ${origin.name} to ${destination.name} on the Northeast Corridor, ${n(km, 1)} km (${n(km / 1.609344, 1)} miles). The train is ${n(train.length)} m long and weighs about ${n(tonnes)} tonnes.</p>
-<p>${trip.held.length ? `The signal at the end of the ${origin.name} platform is red at first. Wait for it to clear. ` : ''}${traffic ? `Another train ${traffic.departAt < 0 ? 'has just left' : 'leaves'} ${traffic.station} ahead of you and calls at ${traffic.callsAt}, so expect to slow down behind it. ` : ''}Stop with the front of the train within ${ON_MARK} m of the station mark to arrive; the panel shows how far off you are. If you run past, stop, press <kbd>R</kbd> and back up.</p>
+<p>${trip.held.length ? `The signal at the end of the ${origin.name} platform is red at first. Wait for it to clear. ` : ''}${traffic ? `Another train ${traffic.departAt < 0 ? 'has just left' : 'leaves'} ${traffic.station} ahead of you and calls at ${traffic.callsAt}, so expect to slow down behind it. ` : ''}Stop with the front of the train at the station mark. Within ${SCORE.finishWithin} m of it, either side, putting the brake fully on ends the trip; with less brake you can still move closer. If you run past, stop, press <kbd>R</kbd> and back up. The panel at the top left shows how far off you are and what to do.</p>
 <p>You can run between any two of Trenton, Hamilton and Princeton Junction, either way. Choose at launch, after arriving, or at any time with <kbd>N</kbd>. Each trip starts with a new train at the platform. To skip the choice, add for example <code>?from=Hamilton&amp;to=Trenton</code> to the address.</p></section>
 
 <section id="score"><h2>Your score</h2>
@@ -39,9 +38,9 @@ export function infoHtml({ route, train, trip, origin, destination }: Pick<Simul
 <table><tr><th>Part</th><th>Points</th><th>How it works</th></tr>${rows([
     ['Time', `${SCORE.time}`, `Arrive by the timetabled time for full points, then lose one for every ${SCORE.secondsPerPoint} seconds late. Being early earns nothing extra. The clock starts at once, and the timetable allows for the signals and the train ahead.`],
     ['Smooth ride', `${SCORE.smooth}`, `Lose points while accelerating or braking harder than ${SCORE.push} m/s², and for sudden changes, such as stopping with the brake still well on. A full service stop from 80 mph costs most of them, and an emergency or penalty stop can cost them all.`],
-    ['Stop', `${SCORE.stop}`, `Full points within ${SCORE.stopFull} m of the mark, falling to none at ${SCORE.stopNone} m.`],
+    ['Stop', `${SCORE.stop}`, `Full points within ${SCORE.stopFull} m of the mark, falling to none at ${SCORE.stopNone} m. You can finish up to ${SCORE.finishWithin} m away, without these points.`],
   ])}</table>
-<p>The Navigation panel shows the score you are heading for. It expects a clear line ahead and a perfect stop, so time in hand shrinks when signals hold you up. A bar turns orange while it is costing you points. The trip ends when you have stood within ${SCORE.stopNone} m of the mark for ${SCORE.settle} seconds. Then Retry runs the same trip again, and Continue lets you choose another.</p>
+<p>The Navigation panel shows the score you are heading for. It expects a clear line ahead and a perfect stop, so time in hand shrinks when signals hold you up. A bar turns orange while it is costing you points. The trip ends when you have stood within ${SCORE.finishWithin} m of the mark with the brake fully on for ${SCORE.settle} seconds. Then Retry runs the same trip again, and Continue lets you choose another.</p>
 <p>Career (<kbd>C</kbd>) lists every finished trip and your top score on each line. A line is one direction between two stations. Trips are saved only in this browser, so clearing its site data removes them. Trips driven by the scripted driver are not saved. The timetable and the points are this simulator's own rules, not Amtrak's.</p></section>
 
 <section id="driving"><h2>How to drive</h2>

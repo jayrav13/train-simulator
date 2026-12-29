@@ -46,7 +46,7 @@ Speed and limits are at the top right and navigation at the top left: distance t
 
 ## Score
 
-Each trip scores up to 100: time 40, smooth ride 30, stop 30. `SCORE` in `src/sim/config.ts` holds the rules, `src/sim/score.ts` applies them, and `src/sim/pace.ts` estimates the arrival time for the live score. Finished trips are saved in the browser's local storage under `train-simulator.career.v1`; trips driven by the scripted driver are not.
+Each trip scores up to 100: time 40, smooth ride 30, stop 30. It ends when the train stands within 50 m of the mark with the brake fully on; stop points run out at 10 m. `SCORE` in `src/sim/config.ts` holds the rules, `src/sim/score.ts` applies them, and `src/sim/pace.ts` estimates the arrival time for the live score. Finished trips are saved in the browser's local storage under `train-simulator.career.v1`; trips driven by the scripted driver are not.
 
 ## Scenery
 

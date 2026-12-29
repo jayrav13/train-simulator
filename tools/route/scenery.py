@@ -139,7 +139,9 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses):
         width, lanes = road_width(t)
         xy, at = resample(g, 6)
         near, i = tree.query(np.array(line.intersection(tracks).centroid.coords[0]))
-        need = rail_z[i] + clear + ROAD_DEPTH
+        met = line.intersection(tracks)
+        met = [np.array(m.coords[0]) for m in getattr(met, "geoms", [met]) if m.geom_type == "Point"]
+        need = max([rail_z[i], *(rail_z[tree.query(m)[1]] for m in met)]) + clear + ROAD_DEPTH
         out = [unit(xy[0] - xy[1]), unit(xy[-1] - xy[-2])]
         # Bare-earth heights just beyond each end, where the road is back on the ground.
         reach = np.arange(0, 9, 2.0)

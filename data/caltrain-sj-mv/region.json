@@ -29,6 +29,6 @@
   "blockLength": 1830,
   "endSignalMargin": 350,
   "minRadius": 150,
-  "wireReach": 45,
+  "wireReach": 60,
   "look": { "wires": "modern", "platformHeight": 0.2, "canopyWidth": 4.6 }
 }

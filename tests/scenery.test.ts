@@ -99,7 +99,32 @@ describe.each(REGIONS)('$name', ({ id }) => {
       }
     });
 
-    it('trees stand back from the line', () => {
+    it('side tracks meet the tracks they join and bend gently', () => {
+    const all = [...Object.values(file.tracks), ...scenery.sides];
+    for (const t of scenery.sides) {
+      const last = t.x.length - 1;
+      for (const end of [0, last]) {
+        let gap = Infinity;
+        for (const o of all) {
+          if (o === t) continue;
+          for (let i = 1; i < o.x.length; i++) {
+            const [dx, dy] = [o.x[i] - o.x[i - 1], o.y[i] - o.y[i - 1]];
+            const u = Math.min(Math.max(((t.x[end] - o.x[i - 1]) * dx + (t.y[end] - o.y[i - 1]) * dy) / (dx * dx + dy * dy), 0), 1);
+            gap = Math.min(gap, Math.hypot(o.x[i - 1] + dx * u - t.x[end], o.y[i - 1] + dy * u - t.y[end]));
+          }
+        }
+        // Either joined, or a real end standing clear. Tracks also stop where the modelled line does.
+        const edge = Object.values(file.tracks).some((m) => [0, m.x.length - 1].some((k) => Math.hypot(m.x[k] - t.x[end], m.y[k] - t.y[end]) < 150));
+        if (!edge) expect(gap < 0.3 || gap > 3, `${gap.toFixed(2)} m at ${t.x[end]}, ${t.y[end]}`).toBe(true);
+      }
+      for (let i = 2; i <= last; i++) {
+        const [a, b] = [Math.atan2(t.y[i - 1] - t.y[i - 2], t.x[i - 1] - t.x[i - 2]), Math.atan2(t.y[i] - t.y[i - 1], t.x[i] - t.x[i - 1])];
+        expect(Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)))).toBeLessThan(file.step / 40);
+      }
+    }
+  });
+
+  it('trees stand back from the line', () => {
       expect(trees.length / 5).toBe(scenery.trees.reduce((n, t) => n + t[2], 0));
       let closest = Infinity;
       for (let i = 0; i < trees.length; i += 5) closest = Math.min(closest, nearest(trees[i], trees[i + 1]).distance);

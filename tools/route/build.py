@@ -27,7 +27,7 @@ from config import CACHE, COARSE_BOUNDS, COARSE_RES, CONF, CRS, OUT, REGIONS
 
 STEP = 5.0  # track sample spacing
 MAX_GRADE = 0.025
-SIDE_REACH = 45.0  # side tracks are drawn this far from the main ones
+SIDE_REACH = 120.0  # side tracks are drawn this far from the main ones
 MAX_SHIFT = 1.5  # furthest the smoothed track may move from the OSM line
 CHUNK, CELL, FAR_CELL = 500, 5, 50  # terrain chunk size, near and far grid spacing
 FINE_CELL = 2.5  # grid spacing in chunks the line passes through
@@ -146,74 +146,147 @@ def follow(ways, line, wanted):
             tags[-1] = (tags[-1][0], i + 1, w["tags"])
         else:
             tags.append((i, i + 1, w["tags"]))
-    return pts, tags
+    return pts, tags, {frozenset((a, b)) for a, b, _ in back}
 
 
 def chains(ways, used):
-    """Side tracks: ways joined end to end wherever exactly two meet, leaving out those in `used`."""
-    left = {w["id"]: w for w in ways if w["id"] not in used}
-    meets = {}
-    for w in left.values():
-        for n in (w["nodes"][0], w["nodes"][-1]):
-            meets.setdefault(n, []).append(w["id"])
-    out = []
+    """Side tracks as lists of nodes. Edges in `used` belong to the main tracks. At every switch
+    the two straightest edges carry on as one track, and any other track ends there."""
+    at, joins, bridge = {}, {}, {}
+    for w in ways:
+        for n, p in zip(w["nodes"], geometry(w)):
+            at[n] = p
+        for a, b in zip(w["nodes"], w["nodes"][1:]):
+            if a != b and frozenset((a, b)) not in used:
+                joins.setdefault(a, set()).add(b)
+                joins.setdefault(b, set()).add(a)
+                bridge[frozenset((a, b))] = w["tags"].get("bridge", "no") != "no"
+    main_nodes = {n for e in used for n in e}
+    onward = {}
+    for n, ends in joins.items():
+        way = {m: scenery.unit(at[m] - at[n]) for m in ends}
+        pairs = sorted((float(way[a] @ way[b]), a, b) for a in ends for b in ends if a < b)
+        for straight, a, b in pairs:
+            # A switch on a main track is where side tracks end, unless they cross it.
+            if straight < (-0.995 if n in main_nodes else -0.93) and (a, n) not in onward and (b, n) not in onward:
+                onward[(a, n)], onward[(b, n)] = b, a
+    left, out = set(bridge), []
+
+    def walk(a, b):
+        nodes = [a, b]
+        while (m := onward.get((nodes[-2], nodes[-1]))) is not None and frozenset((nodes[-1], m)) in left:
+            left.discard(frozenset((nodes[-1], m)))
+            nodes.append(m)
+        return nodes
+
     while left:
-        _, w = left.popitem()
-        nodes, pts, bridges = list(w["nodes"]), geometry(w), [w["tags"].get("bridge", "no") != "no"] * len(w["nodes"])
-        grown = True
-        while grown:
-            grown = False
-            for flip in (False, True):
-                if flip:
-                    nodes, pts, bridges = nodes[::-1], pts[::-1], bridges[::-1]
-                ids = meets.get(nodes[-1], [])
-                other = next((left[i] for i in ids if i in left), None) if len(ids) == 2 else None
-                if other is None:
-                    continue
-                g, n = geometry(other), other["nodes"]
-                if n[0] != nodes[-1]:
-                    g, n = g[::-1], n[::-1]
-                a, b = pts[-1] - pts[-2], g[1] - g[0]
-                if a @ b < 0.9 * np.hypot(*a) * np.hypot(*b):
-                    continue
-                del left[other["id"]]
-                nodes += n[1:]
-                pts = np.vstack([pts, g[1:]])
-                bridges += [other["tags"].get("bridge", "no") != "no"] * (len(n) - 1)
-                grown = True
-        out.append((pts, np.array(bridges)))
+        a, b = sorted(min(left, key=sorted))
+        left.discard(frozenset((a, b)))
+        nodes = walk(a, b)
+        nodes = walk(nodes[1], nodes[0])[::-1][:-2] + nodes
+        out.append((nodes, np.array([at[n] for n in nodes]), [bridge[frozenset(e)] for e in zip(nodes, nodes[1:])]))
     return out
 
 
-def side_tracks(ways, used, tree, main_z):
-    """Side tracks near the main ones, sampled like them and at the same height."""
-    out = []
-    for pts, bridges in chains(ways, used):
+LEAD = 18.0  # a track leaves another one this far before the mapped switch, in a smooth curve
+EASE = 7.0  # evens out bends over about this distance
+
+
+def nearest_on(line, p):
+    """Closest point of a polyline, and the distance along it."""
+    a, d = line[:-1], np.diff(line, axis=0)
+    t = np.clip(((p - a) * d).sum(1) / (d * d).sum(1), 0, 1)
+    c = a + d * t[:, None]
+    k = int(np.hypot(*(c - p).T).argmin())
+    return c[k], chainage(line)[k] + t[k] * np.hypot(*d[k])
+
+
+def side_tracks(ways, mains, dem, main_z):
+    """Side tracks near the main ones. Each end that meets another track lies exactly on it."""
+    used = {e for t in mains for e in t["edges"]}
+    main_nodes = [{n for e in t["edges"] for n in e} for t in mains]
+    found = [c for c in chains(ways, used) if chainage(c[1])[-1] > 4]
+
+    def smooth(pts):
         s = chainage(pts)
-        if s[-1] < 25:
-            continue
-        keep = np.concatenate([[True], np.diff(s) > 0.5])
-        if keep.sum() > 4:
-            tck, _ = splprep(pts[keep].T, u=s[keep], s=keep.sum() * 0.1**2, k=3)
-            at = np.arange(0, s[-1], STEP)
-            q = np.column_stack(splev(at, tck))
-        else:
-            at = np.arange(0, s[-1], STEP)
-            q = np.column_stack([np.interp(at, s, pts[:, k]) for k in (0, 1)])
+        n = max(int(round(s[-1])), 4)
+        at = np.linspace(0, s[-1], n + 1)
+        fine = np.column_stack([np.interp(at, s, pts[:, k]) for k in (0, 1)])
+        # Mirrored through its ends, so that they stay where they are.
+        pad = min(n, int(EASE * 4))
+        whole = np.vstack([2 * fine[0] - fine[pad:0:-1], fine, 2 * fine[-1] - fine[-2:-pad - 2:-1]])
+        return gaussian_filter(whole, (min(EASE, n / 5), 0))[pad:-pad]
+
+    def lead_in(pts, line):
+        """`pts` starts at a switch on `line`: begin a little earlier, along that track."""
+        start, s = nearest_on(line, pts[0])
+        total = chainage(line)
+        ahead = scenery.unit(pts[min(len(pts) - 1, 1)] - pts[0])
+        point = lambda v: np.array([np.interp(v, total, line[:, k]) for k in (0, 1)])
+        along = scenery.unit(point(min(s + 1, total[-1])) - point(max(s - 1, 0)))
+        turn = along @ ahead
+        moved = pts.copy()
+        # Carry the small shift of the joining point into the track, fading out.
+        moved += (start - pts[0]) * np.clip(1 - chainage(pts) / 40, 0, 1)[:, None]
+        if abs(turn) < 0.9:
+            return moved
+        back = s - np.sign(turn) * np.arange(LEAD, 0, -2.0)
+        back = back[(back >= 0) & (back <= total[-1])]
+        return np.vstack([*[point(v)[None] for v in back], moved])
+
+    def dense(pts):
+        s = chainage(pts)
+        at = np.linspace(0, s[-1], max(int(s[-1] / 4), 1) + 1)
+        return np.column_stack([np.interp(at, s, pts[:, k]) for k in (0, 1)])
+
+    curves = [smooth(pts) for _, pts, _ in found]
+    # Twice, as a track can join one that itself moves to meet a third.
+    for _ in range(2):
+        before = curves
+        curves = []
+        for k, (nodes, pts, _) in enumerate(found):
+            line = dense(pts)
+            for end in (0, -1):
+                n = nodes[end]
+                host = next((t["q"] for t, own in zip(mains, main_nodes) if n in own), None)
+                if host is None:
+                    host = next((before[j] for j, c in enumerate(found) if j != k and n in c[0][1:-1]), None)
+                if host is not None:
+                    line = lead_in(line[::-1], host)[::-1] if end else lead_in(line, host)
+            curves.append(smooth(line))
+
+    # Every end mapped as joining another track must do so.
+    for (nodes, pts, _), curve in zip(found, curves):
+        for end in (0, -1):
+            others = [t["q"] for t, own in zip(mains, main_nodes) if nodes[end] in own]
+            others += [c for c, f in zip(curves, found) if f[0] is not nodes and nodes[end] in f[0]]
+            gap = min((np.hypot(*(nearest_on(o, curve[end])[0] - curve[end])) for o in others), default=0)
+            if gap > 0.3:
+                raise SystemExit(f"ROUTE INVALID\na side track misses the track it joins by {gap:.1f} m near {curve[end]}")
+
+    out = []
+    tree = cKDTree(np.vstack([t["q"] for t in mains]))
+    for (nodes, pts, bridges), curve in zip(found, curves):
+        s = chainage(curve)
+        # Steps of nearly STEP that end exactly at both ends.
+        at = np.linspace(0, s[-1], max(int(round(s[-1] / STEP)), 2) + 1)
+        q = np.column_stack([np.interp(at, s, curve[:, k]) for k in (0, 1)])
         far, i = tree.query(q)
+        raw = chainage(pts)
+        middle = (pts[:-1] + pts[1:]) / 2
+        edge = np.array([np.argmin(np.hypot(*(middle - p).T) - np.diff(raw) / 2) for p in q])
+        ground = gaussian_filter(dem(*q.T), 8, mode="nearest")
         near = far < SIDE_REACH
-        # The longest stretch close to the line, and only if it is not simply the main track again.
-        edges = np.flatnonzero(np.diff(np.concatenate([[0], near, [0]])))
-        for a, b in edges.reshape(-1, 2):
-            if b - a < 6 or far[a:b].max() < 1:
+        for a, b in np.flatnonzero(np.diff(np.concatenate([[0], near, [0]]))).reshape(-1, 2):
+            if b - a < 3 or far[a:b].max() < 1:
                 continue
-            bridge = np.interp(at[a:b], s, bridges.astype(float)) > 0.4
+            bridge = np.array(bridges)[edge[a:b]]
             runs = np.flatnonzero(np.diff(np.concatenate([[0], bridge, [0]]))).reshape(-1, 2)
-            z = main_z[i[a:b]]
-            # Neighbouring points can take their height from different tracks, so even it out.
+            # Level with the main tracks beside them, and at ground height further away.
+            w = np.clip((far[a:b] - 15) / 45, 0, 1)
+            z = gaussian_filter(main_z[i[a:b]], 4, mode="nearest") * (1 - w) + ground[a:b] * w
             # A little lower than the main tracks, so that the two never flicker where they meet.
-            z = gaussian_filter(z, 4, mode="nearest") - 0.03
-            out.append({"q": q[a:b], "z": z, "bridge": bridge, "spans": [(float(m * STEP), float((n - 1) * STEP)) for m, n in runs]})
+            out.append({"q": q[a:b], "z": z - 0.03, "bridge": bridge, "spans": [(float(m * STEP), float((n - 1) * STEP)) for m, n in runs if n - m > 1]})
     return out
 
 
@@ -452,9 +525,9 @@ def main():
     tracks, errors = {}, []
     for ref, wanted in conf["tracks"].items():
         if isinstance(wanted, str):
-            raw, tags = stitch([w for w in rails if w["tags"].get("railway:track_ref") == wanted])
+            (raw, tags), edges = stitch([w for w in rails if w["tags"].get("railway:track_ref") == wanted]), set()
         else:
-            raw, tags = follow(rails, conf["line"], wanted)
+            raw, tags, edges = follow(rails, conf["line"], wanted)
         mine = {id(t) for _, _, t in tags}
         rs = chainage(raw)
         at = nearest_s(raw, stop_xy)[:, 0]
@@ -477,7 +550,7 @@ def main():
                 limits.append({"s": round(float(sa), 1), "mph": limit})
             last = limit
         limits[0]["s"] = 0
-        tracks[ref] = {"q": q, "curv": curv, "bridge": bridge, "limits": limits, "spans": join_spans(spans),
+        tracks[ref] = {"q": q, "curv": curv, "bridge": bridge, "limits": limits, "spans": join_spans(spans), "edges": edges,
                        "ways": [w for w in rails if id(w["tags"]) in mine]}
         radius = 1 / np.abs(curv).max()
         print(f"track {ref}: {s[-1]:.0f} m, min radius {radius:.0f} m, max shift {shift:.2f} m, limits {limits}")
@@ -509,8 +582,7 @@ def main():
 
     sides = []
     if conf.get("sides"):
-        used = {w["id"] for t in tracks.values() for w in t["ways"]}
-        sides = side_tracks(rails, used, tree, np.concatenate([t["z"] for t in tracks.values()]))
+        sides = side_tracks(rails, list(tracks.values()), dem, np.concatenate([t["z"] for t in tracks.values()]))
         print(f"{len(sides)} side tracks, {sum(len(t['q']) for t in sides) * STEP / 1000:.1f} km")
     # Everything with rails on it, for whatever must keep clear of trains or carry them.
     laid = {**tracks, **{f"side {i}": t for i, t in enumerate(sides)}}

@@ -23,6 +23,9 @@ export class Safety {
   /** The lower of cab and civil speed now in force, mph */
   limit = 0;
 
+  /** What Z must answer and the seconds left before the penalty brake; null if nothing is waiting */
+  pending: { left: number; total: number } | null = null;
+
   private unacknowledged = false;
   private sinceDowngrade = 0;
   private speeding = 0;
@@ -36,6 +39,7 @@ export class Safety {
   acknowledge() {
     this.unacknowledged = false;
     this.idle = 0;
+    this.pending = null;
     if (this.penalty && Math.abs(this.train.speed) < 0.05) {
       this.penalty = null;
       this.train.penalty = false;
@@ -60,9 +64,10 @@ export class Safety {
     } else if (cab.mph > this.cab.mph) this.unacknowledged = false;
     this.cab = cab;
     if (this.unacknowledged) {
-      this.sinceDowngrade += dt;
+      // The time runs only while moving, and starts afresh after a stop.
+      this.sinceDowngrade = v > 0.1 ? this.sinceDowngrade + dt : 0;
       alarm = 'signal';
-      if (this.sinceDowngrade > SAFETY.acknowledge && v > 0.1) penalty = 'signal';
+      if (this.sinceDowngrade > SAFETY.acknowledge) penalty = 'signal';
     }
     const over = v / MPH - cab.mph;
     this.speeding = over > SAFETY.alarmOver && c.brake < SAFETY.suppression && !c.emergency ? this.speeding + dt : 0;
@@ -101,5 +106,14 @@ export class Safety {
       train.penalty = true;
     }
     this.alarm = this.penalty ?? alarm;
+
+    // Reported apart from the alarm, because a more urgent one can hide the request.
+    this.pending = null;
+    if (!this.penalty) {
+      const signalLeft = this.unacknowledged ? SAFETY.acknowledge - this.sinceDowngrade : Infinity;
+      const alerterLeft = this.idle > SAFETY.alerter ? SAFETY.alerter + SAFETY.alerterWarning - this.idle : Infinity;
+      if (signalLeft <= alerterLeft && this.unacknowledged) this.pending = { left: Math.max(signalLeft, 0), total: SAFETY.acknowledge };
+      else if (alerterLeft < Infinity) this.pending = { left: Math.max(alerterLeft, 0), total: SAFETY.alerterWarning };
+    }
   }
 }

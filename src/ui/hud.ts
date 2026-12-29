@@ -5,11 +5,11 @@ import { MPH } from '../sim/units';
 const distance = (m: number) => (m < 1000 ? `${Math.max(Math.round(m / 5) * 5, 0)} m` : `${(m / 1609.34).toFixed(1)} mi`);
 
 const ALARM: Record<Alarm, string> = {
-  signal: 'Cab signal dropped: press Z to acknowledge',
+  signal: 'Cab signal dropped',
   overspeed: 'Overspeed: brake now',
   curve: 'Lower speed limit ahead: brake now',
   stop: 'Stop signal ahead: brake now',
-  alerter: 'Alerter: press Z or move a control',
+  alerter: 'Alerter: are you still there?',
 };
 const PENALTY: Record<Alarm, string> = {
   signal: 'cab signal not acknowledged',
@@ -51,6 +51,14 @@ export class Hud {
       : safety.alarm ? ALARM[safety.alarm]
         : wait ? 'Signal at stop: wait for it to clear' : '');
     this.out.alarm.dataset.kind = safety.penalty ? 'penalty' : safety.alarm ? 'alarm' : 'info';
+
+    const { pending } = safety;
+    this.out.ack.hidden = !pending;
+    if (pending) {
+      this.out.ack.classList.toggle('urgent', pending.left < 2);
+      this.set('ackLeft', `${pending.left.toFixed(1)} s`);
+      this.out.ackBar.style.width = `${(pending.left / pending.total) * 100}%`;
+    }
 
     const next = route.nextLimitChange(front);
     this.set('next', next ? `${next.mph} mph in ${distance(next.s - front)}` : 'no change ahead');

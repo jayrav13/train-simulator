@@ -78,6 +78,39 @@ describe('enforcement', () => {
     expect(s.train.controls.brake).toBe(1);
   });
 
+  it('counts down to the penalty brake until acknowledged', () => {
+    const s = setup(2000, 60);
+    run(s, 1);
+    expect(s.safety.pending).toBeNull();
+    downgrade(s);
+    run(s, 3);
+    expect(s.safety.pending?.left).toBeCloseTo(2, 1);
+    s.safety.acknowledge();
+    expect(s.safety.pending).toBeNull();
+    run(s, 1);
+    expect(s.safety.pending).toBeNull();
+  });
+
+  it('still asks for acknowledgement when a stop alarm is showing', () => {
+    const s = setup(3850, 60, line(4500));
+    s.signals.held.add('Home');
+    run(s, 0.5);
+    expect(s.safety.alarm).toBe('stop');
+    expect(s.safety.pending).not.toBeNull();
+  });
+
+  it('holds the countdown while stationary', () => {
+    const s = setup(2000, 0);
+    s.train.controls.brake = 1;
+    downgrade(s);
+    run(s, 10);
+    expect(s.safety.pending?.left).toBe(5);
+    setSpeed(s.train, 10);
+    run(s, 2);
+    expect(s.train.penalty).toBe(false);
+    expect(s.safety.pending?.left).toBeCloseTo(3, 1);
+  });
+
   it('accepts an acknowledged downgrade when the driver brakes', () => {
     const s = setup(2000, 110);
     downgrade(s);
@@ -122,6 +155,7 @@ describe('enforcement', () => {
     const s = setup(2000, 60);
     run(s, 45);
     expect(s.safety.alarm).toBe('alerter');
+    expect(s.safety.pending?.left).toBeCloseTo(5, 0);
     run(s, 7);
     expect(s.safety.penalty).toBe('alerter');
   });

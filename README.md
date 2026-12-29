@@ -35,6 +35,6 @@ npm run dev
 
 ## Signals
 
-The cab signal in the panel shows the speed allowed by the train ahead. Acknowledge every drop with Z within 5 seconds and brake below the new speed, or the train stops itself. It also enforces speed limits ahead and signals at stop. The scenario starts with the Trenton signal at stop for 20 seconds.
+The cab signal in the panel shows the speed allowed by the train ahead. Acknowledge every drop with Z within 5 seconds (a countdown shows the time left) and brake below the new speed, or the train stops itself. It also enforces speed limits ahead and signals at stop. The scenario starts with the Trenton signal at stop for 20 seconds.
 
 Credits are in [assets/CREDITS.md](assets/CREDITS.md).

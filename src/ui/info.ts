@@ -67,7 +67,7 @@ export function infoHtml({ route, train, traffic }: Pick<Simulation, 'route' | '
 <p>Lineside signals show red for stop, yellow when the next signal is red, yellow and green when one more is clear, and green beyond that. There are ${signals.length} on your track. Real trains receive the cab signal as pulses of current in the rails, which is what the codes are.</p></section>
 
 <section id="protection"><h2>Alarms and automatic braking</h2>
-<p><kbd>Z</kbd> means “I'm alert and I saw that.” It does not slow the train.</p>
+<p><kbd>Z</kbd> means “I'm alert and I saw that.” It does not slow the train. When it is needed, a countdown at the top of the screen shows the time left before the train stops itself. The cab signal countdown waits while you are stationary.</p>
 <table><tr><th>Alarm</th><th>What to do</th><th>If you don't</th></tr>${rows([
     ['Cab signal dropped', 'Press <kbd>Z</kbd>', `The train stops itself after ${SAFETY.acknowledge} seconds`],
     ['Over the cab signal speed', `Brake to at least ${n(SAFETY.suppression * 100)}%`, `Stops itself after ${SAFETY.brakeWithin} seconds`],

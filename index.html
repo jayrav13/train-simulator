@@ -10,7 +10,14 @@
 <body>
   <div id="view"></div>
   <div id="status" role="status">Loading route…</div>
-  <div id="alarm" data-hud="alarm" role="alert"></div>
+  <div class="alerts">
+    <div id="alarm" data-hud="alarm" role="alert"></div>
+    <div id="ack" data-hud="ack" hidden>
+      <p role="alert">Press <kbd>Z</kbd> to acknowledge</p>
+      <b data-hud="ackLeft"></b>
+      <div class="time"><s data-hud="ackBar"></s></div>
+    </div>
+  </div>
   <section class="panel" aria-label="Train">
     <div class="speed"><b data-hud="speed">0</b><span>mph</span><i title="Track speed limit" data-hud="limit">0</i></div>
     <div class="cab" title="Cab signal" data-hud="cab"></div>

@@ -14,6 +14,7 @@ import { DT } from './sim/train';
 import scenario from '../data/nec-trenton-pj/scenario.json';
 import { Hud } from './ui/hud';
 import { Menus } from './ui/menus';
+import { SignalPanel } from './ui/signal-panel';
 
 const status = document.querySelector<HTMLElement>('#status')!;
 
@@ -53,6 +54,7 @@ async function start() {
   const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 12_000);
   const cameras = new Cameras(camera, renderer.domElement);
   const hud = new Hud(document.body);
+  const signalPanel = new SignalPanel();
   const menus = new Menus(sim);
   let paused = false;
   const look = (m: CameraMode) => () => { cameras.mode = m; };
@@ -63,6 +65,7 @@ async function start() {
       train.rail = order[(order.indexOf(train.rail) + 1) % order.length];
     },
     KeyZ: () => sim.safety.acknowledge(),
+    KeyT: () => signalPanel.toggleStrip(),
     KeyH: () => menus.toggleHelp(),
     KeyI: () => menus.toggleInfo(),
     KeyP: () => { paused = !paused; status.textContent = paused ? 'Paused' : ''; },
@@ -114,6 +117,7 @@ async function start() {
     updateDetail(world, camera.position);
     ground.update(camera.position);
     hud.update(sim, fps);
+    signalPanel.update(sim);
     renderer.render(scene, camera);
   });
   status.textContent = '';

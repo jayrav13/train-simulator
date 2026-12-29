@@ -3,6 +3,8 @@ import { Route, type SignalSite } from '../src/sim/route';
 import { Safety } from '../src/sim/safety';
 import { CAB, Signals } from '../src/sim/signals';
 import { DT, Train } from '../src/sim/train';
+import { alarmText } from '../src/ui/hud';
+import { explain } from '../src/ui/signal-panel';
 import { MPH } from '../src/sim/units';
 import { CONSIST, setSpeed, straightRoute } from './helpers';
 
@@ -55,6 +57,29 @@ describe('cab signals', () => {
     expect(signals.cab(2000)).toBe(CAB.approach);
     signals.held.clear();
     expect(signals.cab(2000)).toBe(CAB.clear);
+  });
+});
+
+describe('outlook', () => {
+  it.each([
+    [2900, 'green', 'train', /before this signal: 20 mph/],
+    [3500, 'red', 'train', /beyond it: 30 mph/],
+    [5000, 'yellow', 'train', /one signal after this: 45 mph/],
+    [6500, 'yellow-green', 'train', /2 signals after this: 80 mph/],
+    [8000, 'green', null, /Clear ahead/],
+  ])('explains a train at %i m', (at, lamp, cause, text) => {
+    const { signals } = setup(2000, 0);
+    signals.update([{ front: at + 50, rear: at }]);
+    const o = signals.outlook(2000);
+    expect(o).toMatchObject({ lamp, cause });
+    expect(o.site?.s).toBe(3000);
+    expect(explain(o)).toMatch(text);
+  });
+
+  it('tells a held signal from a train', () => {
+    const { signals } = setup(2000, 0, line(3000));
+    signals.held.add('Home');
+    expect(explain(signals.outlook(2000))).toMatch(/Held at stop/);
   });
 });
 
@@ -111,6 +136,29 @@ describe('enforcement', () => {
     expect(s.safety.pending?.left).toBeCloseTo(3, 1);
   });
 
+  it('names the track limit when that is the one broken', () => {
+    const s = setup(2000, 84, line(0, [{ s: 0, mph: 80 }]));
+    run(s, 0.1);
+    expect(s.safety).toMatchObject({ alarm: 'track-speed', limitedBy: 'track', limit: 80, slowing: null });
+    expect(alarmText('track-speed', s.safety)).toMatch(/80 mph track limit.*above 85 mph/);
+    setSpeed(s.train, 86);
+    run(s, 0.1);
+    expect(s.safety.penalty).toBe('track-speed');
+  });
+
+  it('counts down while over the signal limit, and stops counting under firm braking', () => {
+    const s = setup(2000, 83.5, line(0, [{ s: 0, mph: 110 }]));
+    s.signals.update([{ front: 6600, rear: 6500 }]);
+    s.train.controls.throttle = 0.3;
+    run(s, 2, () => s.safety.acknowledge());
+    expect(s.safety).toMatchObject({ alarm: 'cab-speed', limitedBy: 'signal', limit: 80, track: 110 });
+    expect(alarmText('cab-speed', s.safety)).toContain('80 mph signal limit');
+    expect(s.safety.slowing?.left).toBeCloseTo(4, 1);
+    Object.assign(s.train.controls, { throttle: 0, brake: 0.5 });
+    run(s, 0.1);
+    expect(s.safety.slowing).toBeNull();
+  });
+
   it('accepts an acknowledged downgrade when the driver brakes', () => {
     const s = setup(2000, 110);
     downgrade(s);
@@ -124,7 +172,7 @@ describe('enforcement', () => {
     downgrade(s);
     s.train.controls.throttle = 1;
     run(s, 8, () => s.safety.acknowledge());
-    expect(s.safety.penalty).toBe('overspeed');
+    expect(s.safety.penalty).toBe('cab-speed');
   });
 
   it.each([5, 15, 30, 60, 90, 124])('stops short of a home signal at stop from %i mph under full power', (mph) => {

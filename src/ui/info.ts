@@ -32,7 +32,7 @@ export function infoHtml({ route, train, traffic }: Pick<Simulation, 'route' | '
 <ol>
 <li>When the signal clears, hold <kbd>A</kbd> until the brake reads 0%. Wait a few seconds for the coaches to release: watch “Car cyl.” fall to 0.</li>
 <li>Hold <kbd>W</kbd> for power. Power is cut whenever the train brake is applied.</li>
-<li>Stay under both limits: the white sign is the track limit, and the colored bar is the cab signal.</li>
+<li>Stay under both limits: Signal is what the signals ahead allow, and Track is what the line allows. The larger one applies.</li>
 <li>Brake early with <kbd>D</kbd>. A full service stop from 100 mph takes roughly 1.2 km on dry rail. 30 to 60% is a comfortable stop.</li>
 <li>Ease the brake off as you slow, so the train stops gently at the mark.</li>
 </ol>
@@ -41,19 +41,20 @@ export function infoHtml({ route, train, traffic }: Pick<Simulation, 'route' | '
 
 <section id="panel"><h2>Reading the panel</h2>
 <table>${rows([
-    ['Speed', 'Turns red when you are over the lower of the two limits.'],
-    ['White sign', 'Track speed limit. It rises only once the whole train has passed into the faster section.'],
-    ['Colored bar', 'Cab signal: the speed allowed by signals ahead.'],
+    ['Speed', 'Turns red when you are over the limit that applies.'],
+    ['Signal / Track', 'Your two speed limits. The lower one applies, and is shown larger. The track limit rises only once the whole train has passed into the faster section.'],
+    ['Colored bar', 'Name of the cab signal, which sets the signal limit.'],
     ['Equal.', 'Equalizing reservoir: the pressure your brake handle is asking for.'],
     ['Pipe / Last car', 'Brake pipe pressure at the front and back. The back lags behind.'],
     ['Car cyl. / Loco cyl.', 'Brake cylinder pressure, which presses the brakes on. The locomotive shows less while its motors do the braking.'],
     ['Main', 'Air supply for all of it, refilled by the compressor.'],
     ['Motors', 'Pulling force at the wheels, or electric braking force.'],
     ['Grade', 'Slope under the train; positive is uphill.'],
-  ])}</table><p>Pressures are in psi.</p></section>
+  ])}</table><p>Pressures are in psi.</p>
+<p>At the bottom right is the next signal, how far away it is and why it shows what it does. The strip below it covers the next 3 miles: you are the white arrow, the orange block is the train ahead, and the lights are the next three signals (R red, Y yellow, YG yellow and green, G green). Real drivers cannot see the train ahead, so press <kbd>T</kbd> to hide the strip.</p></section>
 
 <section id="signals"><h2>Signals</h2>
-<p>The line is divided into blocks. The cab signal depends on how many signals ahead of you are clear before the next one at stop:</p>
+<p>Signals keep trains apart. When yours are not clear, you are usually waiting for the train ahead to move away, and your limit rises as soon as it does, even between signals. The line is divided into blocks. The cab signal depends on how many signals ahead of you are clear before the next one at stop:</p>
 <table><tr><th>Cab signal</th><th>Top speed</th><th>Meaning</th><th>Code, pulses a minute (100 Hz / 250 Hz)</th></tr>${rows([
     [CAB.clear, 'Three or more signals ahead are clear'],
     [CAB.cab80, 'Two clear, then stop'],
@@ -70,8 +71,8 @@ export function infoHtml({ route, train, traffic }: Pick<Simulation, 'route' | '
 <p><kbd>Z</kbd> means “I'm alert and I saw that.” It does not slow the train. When it is needed, a countdown at the top of the screen shows the time left before the train stops itself. The cab signal countdown waits while you are stationary.</p>
 <table><tr><th>Alarm</th><th>What to do</th><th>If you don't</th></tr>${rows([
     ['Cab signal dropped', 'Press <kbd>Z</kbd>', `The train stops itself after ${SAFETY.acknowledge} seconds`],
-    ['Over the cab signal speed', `Brake to at least ${n(SAFETY.suppression * 100)}%`, `Stops itself after ${SAFETY.brakeWithin} seconds`],
-    ['Over the track limit', 'Brake', `Stops itself at ${SAFETY.penaltyOver} mph over`],
+    ['Over the signal limit', `Get below it, or brake to at least ${n(SAFETY.suppression * 100)}%`, `Sounds at ${SAFETY.alarmOver} mph over. A countdown shows the ${SAFETY.brakeWithin} seconds before the train stops itself`],
+    ['Over the track limit', 'Brake', `Sounds at ${SAFETY.alarmOver} mph over, and the train stops itself above ${SAFETY.penaltyOver} mph over. There is no timer`],
     ['Lower limit ahead', 'Brake', 'Stops itself when only firm braking would be enough'],
     ['Controlled signal at stop ahead', 'Brake', `Stops itself about ${SAFETY.stopMargin} m or more before the signal`],
     ['Alerter', 'Press <kbd>Z</kbd> or move a control', `Sounds after ${SAFETY.alerter} seconds without input, and stops the train ${SAFETY.alerterWarning} seconds later`],

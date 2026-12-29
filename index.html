@@ -12,14 +12,24 @@
   <div id="status" role="status">Loading route…</div>
   <div class="alerts">
     <div id="alarm" data-hud="alarm" role="alert"></div>
-    <div id="ack" data-hud="ack" hidden>
+    <div class="countdown" data-hud="ack" hidden>
       <p role="alert">Press <kbd>Z</kbd> to acknowledge</p>
       <b data-hud="ackLeft"></b>
       <div class="time"><s data-hud="ackBar"></s></div>
     </div>
+    <div class="countdown" data-hud="slow" hidden>
+      <p>Slow to <span data-hud="slowTo"></span> mph, or brake to <span data-hud="slowBrake"></span></p>
+      <b data-hud="slowLeft"></b>
+      <div class="time"><s data-hud="slowBar"></s></div>
+    </div>
   </div>
   <section class="panel" aria-label="Train">
-    <div class="speed"><b data-hud="speed">0</b><span>mph</span><i title="Track speed limit" data-hud="limit">0</i></div>
+    <div class="speed"><b data-hud="speed">0</b><span>mph</span>
+      <div class="limits" data-hud="limits">
+        <p class="by-signal">Signal<i data-hud="cabLimit">0</i></p>
+        <p class="by-track">Track<i data-hud="limit">0</i></p>
+      </div>
+    </div>
     <div class="cab" title="Cab signal" data-hud="cab"></div>
     <div class="lever"><span>Power</span><div><s class="power" data-hud="throttleBar"></s></div><em data-hud="throttleValue"></em></div>
     <div class="lever"><span>Brake</span><div><s class="brake" data-hud="brakeBar"></s></div><em data-hud="brakeValue"></em></div>
@@ -37,6 +47,18 @@
       <dt>Rail</dt><dd data-hud="rail"></dd>
       <dt>Direction</dt><dd data-hud="direction"></dd>
     </dl>
+  </section>
+  <section class="panel" id="signal" aria-label="Next signal">
+    <div class="head" role="img"><s class="green"></s><s class="yellow"></s><s class="red"></s></div>
+    <div class="about">
+      <h2>Next signal</h2>
+      <p><b data-signal="name"></b> <span data-signal="away"></span></p>
+      <p data-signal="reason"></p>
+    </div>
+    <div class="strip">
+      <svg viewBox="0 0 268 58" width="268" height="58" aria-hidden="true"></svg>
+      <p><span data-signal="ahead"></span><span>3 mi</span></p>
+    </div>
   </section>
   <nav class="menu">
     <button id="info-button" type="button" aria-haspopup="dialog">Info <kbd>I</kbd></button>
@@ -73,6 +95,7 @@
     <p><span><kbd>X</kbd></span> Sand for grip (hold)</p>
     <h2>View</h2>
     <p><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span> Cameras</p>
+    <p><span><kbd>T</kbd></span> Track strip and train ahead</p>
     <p><span><kbd>O</kbd></span> Rail condition</p>
     <p><span><kbd>P</kbd></span> Pause</p>
     <p><span><kbd>H</kbd></span> Show or hide this list</p>

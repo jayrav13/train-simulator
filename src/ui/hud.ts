@@ -1,19 +1,22 @@
-import type { Alarm } from '../sim/safety';
+import { SAFETY } from '../sim/config';
+import type { Alarm, Countdown, Safety } from '../sim/safety';
 import type { Simulation } from '../sim/simulation';
 import { MPH } from '../sim/units';
+import { distance } from './units';
 
-const distance = (m: number) => (m < 1000 ? `${Math.max(Math.round(m / 5) * 5, 0)} m` : `${(m / 1609.34).toFixed(1)} mi`);
-
-const ALARM: Record<Alarm, string> = {
+/** `cab` and `track` are the limits in force, mph. */
+export const alarmText = (alarm: Alarm, { cab, track }: Pick<Safety, 'cab' | 'track'>): string => ({
   signal: 'Cab signal dropped',
-  overspeed: 'Overspeed: brake now',
+  'cab-speed': `Over the ${cab.mph} mph signal limit: brake now`,
+  'track-speed': `Over the ${track} mph track limit: brake now. Automatic stop above ${track + SAFETY.penaltyOver} mph`,
   curve: 'Lower speed limit ahead: brake now',
   stop: 'Stop signal ahead: brake now',
   alerter: 'Alerter: are you still there?',
-};
+})[alarm];
 const PENALTY: Record<Alarm, string> = {
   signal: 'cab signal not acknowledged',
-  overspeed: 'overspeed',
+  'cab-speed': 'too long over the signal limit',
+  'track-speed': 'too far over the track limit',
   curve: 'too fast for the limit ahead',
   stop: 'too fast for the stop signal ahead',
   alerter: 'alerter not answered',
@@ -32,6 +35,14 @@ export class Hud {
     if (e.textContent !== text) e.textContent = text;
   }
 
+  private countdown(key: 'ack' | 'slow', time: Countdown | null) {
+    this.out[key].hidden = !time;
+    if (!time) return;
+    this.out[key].classList.toggle('urgent', time.left < 2);
+    this.set(`${key}Left`, `${time.left.toFixed(1)} s`);
+    this.out[`${key}Bar`].style.width = `${(time.left / time.total) * 100}%`;
+  }
+
   update(sim: Simulation, fps: number) {
     const { train, safety } = sim;
     const { route, controls: c, front, rear, speed } = train;
@@ -39,26 +50,25 @@ export class Hud {
     const limit = route.limitOver(rear, front);
     this.set('speed', mph.toFixed(0));
     this.set('limit', String(limit));
+    this.set('cabLimit', String(safety.cab.mph));
+    this.out.limits.dataset.by = safety.limitedBy;
     this.out.speed.classList.toggle('over', mph > safety.limit + 1);
     const { cab } = safety;
-    this.set('cab', `${cab.name} · ${cab.mph} mph`);
+    this.set('cab', `Cab signal: ${cab.name}`);
     this.out.cab.dataset.level = cab.mph >= 125 ? 'clear' : cab.mph > 30 ? 'caution' : cab.mph > 20 ? 'approach' : 'restricting';
     const halted = Math.abs(speed) < 0.05;
     const held = sim.signals.nextStop(front);
     const wait = halted && held && held.s - front < 60;
     this.set('alarm', safety.penalty
       ? `Penalty brake: ${PENALTY[safety.penalty]}. ${halted ? 'Press Z to reset' : 'Wait for the train to stop'}`
-      : safety.alarm ? ALARM[safety.alarm]
+      : safety.alarm ? alarmText(safety.alarm, safety)
         : wait ? 'Signal at stop: wait for it to clear' : '');
     this.out.alarm.dataset.kind = safety.penalty ? 'penalty' : safety.alarm ? 'alarm' : 'info';
 
-    const { pending } = safety;
-    this.out.ack.hidden = !pending;
-    if (pending) {
-      this.out.ack.classList.toggle('urgent', pending.left < 2);
-      this.set('ackLeft', `${pending.left.toFixed(1)} s`);
-      this.out.ackBar.style.width = `${(pending.left / pending.total) * 100}%`;
-    }
+    this.countdown('ack', safety.pending);
+    this.countdown('slow', safety.slowing);
+    this.set('slowTo', String(cab.mph));
+    this.set('slowBrake', `${SAFETY.suppression * 100}%`);
 
     const next = route.nextLimitChange(front);
     this.set('next', next ? `${next.mph} mph in ${distance(next.s - front)}` : 'no change ahead');

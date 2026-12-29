@@ -7,7 +7,10 @@ import { CAB, type CabAspect, type Signals } from './signals';
 import type { Train } from './train';
 import { MPH } from './units';
 
-export type Alarm = 'signal' | 'overspeed' | 'curve' | 'stop' | 'alerter';
+/** Seconds */
+export interface Countdown { left: number; total: number }
+
+export type Alarm = 'signal' | 'cab-speed' | 'track-speed' | 'curve' | 'stop' | 'alerter';
 
 /** Highest speed (m/s) from which `target` can be reached in `distance` after a delay. */
 export function curveSpeed(target: number, distance: number, delay: number): number {
@@ -20,11 +23,16 @@ export class Safety {
   alarm: Alarm | null = null;
   /** Why the penalty brake applied; null when released */
   penalty: Alarm | null = null;
-  /** The lower of cab and civil speed now in force, mph */
+  /** The track limit under the train, mph */
+  track = 0;
+  /** The lower of cab and track speed now in force, mph, and which one it is */
   limit = 0;
+  limitedBy: 'signal' | 'track' = 'track';
 
   /** What Z must answer and the seconds left before the penalty brake; null if nothing is waiting */
-  pending: { left: number; total: number } | null = null;
+  pending: Countdown | null = null;
+  /** Time left to slow down for the cab signal; null if not speeding or already braking hard */
+  slowing: Countdown | null = null;
 
   private unacknowledged = false;
   private sinceDowngrade = 0;
@@ -71,14 +79,16 @@ export class Safety {
     }
     const over = v / MPH - cab.mph;
     this.speeding = over > SAFETY.alarmOver && c.brake < SAFETY.suppression && !c.emergency ? this.speeding + dt : 0;
-    if (over > SAFETY.alarmOver) alarm ??= 'overspeed';
-    if (this.speeding > SAFETY.brakeWithin) penalty ??= 'overspeed';
+    if (over > SAFETY.alarmOver) alarm ??= 'cab-speed';
+    if (this.speeding > SAFETY.brakeWithin) penalty ??= 'cab-speed';
 
     // Civil speed: the limit under the train, and braking curves to lower ones ahead.
     const civil = route.limitOver(rear, front);
+    this.track = civil;
     this.limit = Math.min(civil, cab.mph);
-    if (v > (civil + SAFETY.alarmOver) * MPH) alarm ??= 'overspeed';
-    if (v > (civil + SAFETY.penaltyOver) * MPH) penalty ??= 'overspeed';
+    this.limitedBy = cab.mph < civil ? 'signal' : 'track';
+    if (v > (civil + SAFETY.alarmOver) * MPH) alarm ??= 'track-speed';
+    if (v > (civil + SAFETY.penaltyOver) * MPH) penalty ??= 'track-speed';
     for (const l of route.data.speedLimits) {
       if (l.s <= front || l.mph >= civil) continue;
       const target = l.mph * MPH;
@@ -109,6 +119,8 @@ export class Safety {
 
     // Reported apart from the alarm, because a more urgent one can hide the request.
     this.pending = null;
+    this.slowing = !this.penalty && this.speeding > 0
+      ? { left: Math.max(SAFETY.brakeWithin - this.speeding, 0), total: SAFETY.brakeWithin } : null;
     if (!this.penalty) {
       const signalLeft = this.unacknowledged ? SAFETY.acknowledge - this.sinceDowngrade : Infinity;
       const alerterLeft = this.idle > SAFETY.alerter ? SAFETY.alerter + SAFETY.alerterWarning - this.idle : Infinity;

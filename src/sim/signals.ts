@@ -21,6 +21,19 @@ const BY_CLEAR_AHEAD: CabAspect[] = [CAB.approach, CAB.approachLimited, CAB.cab8
 
 export type Lamp = 'red' | 'yellow' | 'yellow-green' | 'green';
 
+/** What the driver needs to know about the signals ahead. */
+export interface Outlook {
+  /** Index of the next signal, and the signal itself if there is one */
+  index: number;
+  site: SignalSite | undefined;
+  lamp: Lamp;
+  cab: CabAspect;
+  /** What holds the nearest signal at stop, if it is close enough to matter */
+  cause: 'train' | 'held' | 'end' | null;
+  /** How many signals after the next one that signal is */
+  beyond: number;
+}
+
 export interface Occupant { front: number; rear: number }
 
 /** Automatic block signalling for one direction of the player's track. Block i starts at signal i. */
@@ -75,6 +88,18 @@ export class Signals {
   lamp(i: number): Lamp {
     if (this.atStop(i)) return 'red';
     return (['yellow', 'yellow-green', 'green', 'green'] as const)[this.clearFrom(i + 1)];
+  }
+
+  outlook(front: number): Outlook {
+    const index = this.nextIndex(front);
+    const site = this.sites[index];
+    const cab = this.cab(front);
+    const beyond = this.clearFrom(index);
+    const red = beyond < 3 ? this.sites[index + beyond] : undefined;
+    let cause: Outlook['cause'] = null;
+    if (cab === CAB.restricting || (red && this.occupied[index + beyond])) cause = 'train';
+    else if (red) cause = red.kind === 'end' ? 'end' : 'held';
+    return { index, site, lamp: site ? this.lamp(index) : 'red', cab, cause, beyond };
   }
 
   /** Nearest signal ahead that is at stop, optionally only those with an absolute stop. */

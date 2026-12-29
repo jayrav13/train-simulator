@@ -40,7 +40,7 @@ export function infoHtml({ route, train, traffic }: Pick<Simulation, 'route' | '
 <p>Add <code>?auto</code> to the address to watch a scripted driver, or open <a href="/profile.html" target="_blank">the route profile</a> for a map, grades and curves.</p></section>
 
 <section id="panel"><h2>Reading the panel</h2>
-<p>Your speed and limits are at the top right, and the Navigation panel at the top left covers what is ahead. The three dials along the bottom show how much power, train brake and locomotive brake you are asking for, with the pressures and warning lamps below them.</p>
+<p>Your speed and limits are at the bottom left (top right in a narrow window), and the Navigation panel at the top left covers what is ahead. The three dials along the bottom show how much power, train brake and locomotive brake you are asking for, with the pressures and warning lamps below them.</p>
 <table>${rows([
     ['Speed', 'Turns red when you are over the limit that applies.'],
     ['Signal / Track', 'Your two speed limits. The lower one applies, and is shown larger. The track limit rises only once the whole train has passed into the faster section.'],

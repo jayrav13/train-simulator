@@ -7,7 +7,7 @@ import { DT, Train } from '../src/sim/train';
 import { MPH } from '../src/sim/units';
 import { CONSIST } from './helpers';
 
-const path = 'public/route/route.json';
+const path = 'public/route/nec-trenton-pj/route.json';
 if (!existsSync(path)) throw new Error('Route data is missing: run `npm run route` first.');
 const file: RouteFile = JSON.parse(readFileSync(path, 'utf8'));
 const routes = { north: routeFor(file, 'north'), south: routeFor(file, 'south') };

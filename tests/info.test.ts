@@ -5,7 +5,7 @@ import { directionOf, routeFor } from '../src/route-file';
 import { Simulation } from '../src/sim/simulation';
 import { infoHtml, SECTIONS } from '../src/ui/info';
 
-const file = JSON.parse(readFileSync('public/route/route.json', 'utf8'));
+const file = JSON.parse(readFileSync('public/route/nec-trenton-pj/route.json', 'utf8'));
 const page = readFileSync('index.html', 'utf8');
 
 it.each(trips)('fills in every figure and section from $from to $to', (trip) => {

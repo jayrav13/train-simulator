@@ -18,6 +18,30 @@ const stoppingDistance = (mph: number, emergency: boolean, rail: RailCondition =
   return t.front - from;
 };
 
+/** Average braking rate between two speeds, mph/s, with the brakes already on. */
+function rate(from: number, to: number, emergency: boolean) {
+  const t = make();
+  setSpeed(t, 125);
+  Object.assign(t.controls, { brake: 1, emergency });
+  while (t.speed > from * MPH) t.step();
+  const start = t.time;
+  while (t.speed > to * MPH) t.step();
+  return (from - to) / (t.time - start);
+}
+
+/** Amtrak's specification for new single-level cars, and an FRA study's limit for Amfleet cars. */
+describe('braking rates match published ones', () => {
+  it('in full service', () => {
+    expect(rate(120, 70, false)).toBeGreaterThan(1.35);
+    expect(rate(70, 1, false)).toBeGreaterThan(2);
+  });
+  it('in emergency', () => {
+    const r = rate(120, 1, true);
+    expect(r).toBeGreaterThan(2.5);
+    expect(r).toBeLessThan(2.75);
+  });
+});
+
 describe('train dynamics', () => {
   it('holds still on a grade with brakes applied', () => {
     const t = make(0.02);

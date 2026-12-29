@@ -26,8 +26,9 @@ export class Cameras {
 
   /** Chainages of the wire supports, in order */
   private masts: number[] = [];
+  private sight: Sight | null = null;
 
-  constructor(readonly camera: THREE.PerspectiveCamera, el: HTMLElement, private readonly sight: Sight) {
+  constructor(readonly camera: THREE.PerspectiveCamera, el: HTMLElement) {
     el.addEventListener('pointerdown', (e) => el.setPointerCapture(e.pointerId));
     el.addEventListener('pointermove', (e) => {
       if (!e.buttons) return;
@@ -51,7 +52,7 @@ export class Cameras {
     const now = performance.now() / 1000;
     const dt = Math.min(now - this.last, 0.1);
     this.last = now;
-    const best = this.wanted.distance > FAR ? this.wanted : clearOrbit(this.sight, focus, behind, this.wanted);
+    const best = this.wanted.distance > FAR || !this.sight ? this.wanted : clearOrbit(this.sight, focus, behind, this.wanted);
     const same = (Object.keys(best) as (keyof Orbit)[]).every((k) => best[k] === this.target[k]);
     if (same) this.changeAt = Infinity;
     else if (this.changeAt === Infinity) this.changeAt = now + 0.5;
@@ -67,7 +68,8 @@ export class Cameras {
   }
 
   /** Start again beside another train. */
-  begin(masts: number[]) {
+  begin(masts: number[], sight: Sight) {
+    this.sight = sight;
     this.mode = 'chase';
     this.masts = masts;
     this.spot = null;

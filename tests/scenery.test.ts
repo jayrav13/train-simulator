@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { CONTACT } from '../src/render/catenary';
 import type { RouteFile, SceneryFile } from '../src/route-file';
 
-const file: RouteFile = JSON.parse(readFileSync('public/route/route.json', 'utf8'));
-const scenery: SceneryFile = JSON.parse(readFileSync('public/route/scenery.json', 'utf8'));
-const raw = readFileSync('public/route/trees.bin');
+const file: RouteFile = JSON.parse(readFileSync('public/route/nec-trenton-pj/route.json', 'utf8'));
+const scenery: SceneryFile = JSON.parse(readFileSync('public/route/nec-trenton-pj/scenery.json', 'utf8'));
+const raw = readFileSync('public/route/nec-trenton-pj/trees.bin');
 const trees = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
 
 /** Track points by 20 m square, for quick lookups. */

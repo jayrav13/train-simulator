@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { WorldData } from './load';
+import { keepOnCard } from './free';
 import { SUN } from './haze';
 import { leaves, random } from './textures';
 
@@ -93,7 +94,7 @@ function pictures(renderer: THREE.WebGLRenderer, crowns: THREE.BufferGeometry[],
   renderer.setClearColor(color, alpha);
   leaf.dispose();
   bark.dispose();
-  return target.texture;
+  return target;
 }
 
 export class Trees {
@@ -103,6 +104,7 @@ export class Trees {
   private readonly trunks: THREE.InstancedMesh[] = [];
   private readonly drawn = new THREE.Vector3(Infinity, 0, 0);
   private readonly list: Float32Array;
+  private readonly pictures: THREE.WebGLRenderTarget;
 
   constructor({ scenery, trees }: WorldData, renderer: THREE.WebGLRenderer) {
     this.list = trees;
@@ -110,7 +112,8 @@ export class Trees {
     const shapes = Array.from({ length: SHAPES }, (_, i) => crown(i));
     const trunk = new THREE.CylinderGeometry(0.008, 0.02, 0.62, 6).translate(0, 0.27, 0);
     this.near(shapes, trunk, map);
-    this.far(scenery.trees, pictures(renderer, shapes, trunk, map));
+    this.pictures = pictures(renderer, shapes, trunk, map);
+    this.far(scenery.trees, this.pictures.texture);
     for (let i = 0; i < trees.length; i += FIELDS) {
       const key = `${Math.floor(trees[i] / GRID)},${Math.floor(trees[i + 1] / GRID)}`;
       const cell = this.cells.get(key);
@@ -214,6 +217,7 @@ export class Trees {
       g.instanceCount = count;
       g.boundingSphere = box.expandByScalar(22).getBoundingSphere(new THREE.Sphere());
       const m = new THREE.Mesh(g, material);
+      keepOnCard(m);
       m.castShadow = true;
       m.customDepthMaterial = shadow;
       m.position.copy(origin);
@@ -221,6 +225,8 @@ export class Trees {
       this.group.add(m);
     }
   }
+
+  dispose() { this.pictures.dispose(); }
 
   /** Tint from the aerial photo, kept in the range of living leaves. */
   private colorOf(i: number, c: THREE.Color) {

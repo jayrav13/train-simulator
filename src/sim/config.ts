@@ -1,7 +1,17 @@
 /**
  * Vehicle data. Each value is tagged:
- *   [sourced]   Siemens data sheet / Wikipedia "Siemens ACS-64"
+ *   [sourced]   from a published source, named beside it or in this list
  *   [estimated] engineering estimate, tune freely
+ *
+ * Sources (see issue #13 for what was found where):
+ *   Siemens    "ACS-64 Amtrak Cities Sprinter" data sheet
+ *   AMT-3      Amtrak, Air Brake and Train Handling Rules, 2022 (released under FOIA)
+ *   S-603      Amtrak, signal braking distance standard (released under FOIA)
+ *   ORD-96/01  FRA, Design Data on Suspension Systems of Selected Rail Passenger Cars
+ *   ORD-78/33  FRA, Passenger Vehicle Braking Study, 1978
+ *
+ * The brake forces are estimates, but the braking they add up to is checked against Amtrak's
+ * car specification and ORD-78/33 in tests/train.test.ts.
  */
 import { LB, MPH } from './units';
 
@@ -24,10 +34,10 @@ export interface VehicleSpec {
 
 export const ACS64: VehicleSpec = {
   name: 'ACS-64',
-  mass: 97_766, // [sourced]
+  mass: 217_000 * LB, // [sourced] Siemens
   rotating: 0.12, // [estimated]
-  length: 20.69, // [sourced]
-  truckSpacing: 9.9, // [estimated]
+  length: 20.69, // [sourced] Siemens
+  truckSpacing: 9.7, // [sourced] Siemens
   axles: 4, // [sourced]
   davis: { a: 1300, b: 20, c: 4.2 }, // [estimated] leading vehicle carries nose drag
   serviceBrake: 95_000, // [estimated]
@@ -35,10 +45,10 @@ export const ACS64: VehicleSpec = {
 
 export const AMFLEET: VehicleSpec = {
   name: 'Amfleet I',
-  mass: 106_000 * LB + 5_000, // [estimated] tare plus passengers
+  mass: 106_000 * LB + 5_000, // tare [sourced] Wikipedia, about 106,000 lb; passengers [estimated]
   rotating: 0.05, // [estimated]
-  length: 25.98, // 85 ft 4 in [estimated]
-  truckSpacing: 18.14, // 59 ft 6 in [estimated]
+  length: 25.98, // [sourced] ORD-96/01, 85 ft 4 in
+  truckSpacing: 18.14, // [sourced] ORD-96/01, 59 ft 6 in
   axles: 4,
   davis: { a: 700, b: 8, c: 0.55 }, // [estimated]
   serviceBrake: 53_000, // [estimated] about 1 m/s^2
@@ -70,15 +80,15 @@ export const TRACTION = {
 
 /** Air brake pressures in psi, volumes in litres, rates per second. */
 export const AIR = {
-  pipe: 110, // [estimated] usual for passenger trains
-  mainMin: 125, // [estimated]
+  pipe: 110, // [sourced] AMT-3
+  mainMin: 130, // [sourced] AMT-3: the least that allows a 110 psi pipe
   mainMax: 140, // [estimated]
-  minReduction: 6, // [estimated]
-  fullReduction: 26, // [estimated]
+  minReduction: 6, // [sourced] AMT-3: 6 to 8
+  fullReduction: 26, // [sourced] AMT-3: the least a penalty application makes
   /** Reduction the control valves ignore */
   dead: 2, // [estimated]
-  fullCylinder: 65, // [estimated]
-  emergencyCylinder: 85, // [estimated]
+  fullCylinder: 65, // [estimated] figures found run from 59 to 68
+  emergencyCylinder: 85, // [estimated] figures found run from 77 to 93
   emergencyBelow: 45, // [estimated]
   reduceRate: 8, // [estimated] equalizing reservoir
   chargeRate: 12, // [estimated]
@@ -124,21 +134,22 @@ export const BRAKE_FADE = 0.12; // [estimated]
 
 export const SAFETY = {
   /** Seconds to acknowledge a more restrictive cab signal */
-  acknowledge: 5, // [sourced] FRA 1998 order, for restricting
+  acknowledge: 8, // [sourced] AMT-3
   /** Speeding tolerances over a cab signal or civil limit, mph */
-  alarmOver: 2, // [estimated]
+  alarmOver: 3, // [sourced] FRA's Northeast Corridor signal specification, 1980, for cab signals
   penaltyOver: 5, // [estimated]
   /** Time allowed to start braking for a cab signal */
-  brakeWithin: 6, // [estimated]
+  brakeWithin: 8, // [sourced] AMT-3
   /** Brake handle position that counts as responding */
   suppression: 0.5, // [estimated]
   /** Braking curves: deceleration in m/s^2, and delays in s */
-  curve: 0.75, // [estimated] below full service, which averages about 0.83
+  curve: 0.75, // [sourced] full service, 0.93 here, with the 25% margin of S-603
   penaltyDelay: 3, // [estimated]
-  alarmDelay: 8, // [estimated]
+  alarmDelay: 8, // [sourced] S-603
   /** Positive stop point before a signal, m */
   stopMargin: 15, // [estimated]
-  /** Alerter: seconds without a control movement, then seconds of warning */
+  /** Alerter: seconds without a control movement, then seconds of warning. Railroads choose the
+   *  time for passenger trains (49 CFR 238.237). Other locomotives use 2400 / mph (229.140). */
   alerter: 40, // [estimated]
   alerterWarning: 10, // [estimated]
 };

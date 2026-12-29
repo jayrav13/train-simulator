@@ -7,7 +7,7 @@ import { Simulation } from '../src/sim/simulation';
 import { DT } from '../src/sim/train';
 import { MPH } from '../src/sim/units';
 
-const file: RouteFile = JSON.parse(readFileSync('public/route/route.json', 'utf8'));
+const file: RouteFile = JSON.parse(readFileSync('public/route/nec-trenton-pj/route.json', 'utf8'));
 
 /** Slow, so each direction has its own test file and they run side by side. */
 export function driveTrips(way: Direction) {

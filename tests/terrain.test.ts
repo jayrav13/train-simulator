@@ -2,8 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import type { RouteFile } from '../src/route-file';
 
-const file: RouteFile = JSON.parse(readFileSync('public/route/route.json', 'utf8'));
-const raw = readFileSync('public/route/terrain.bin');
+const file: RouteFile = JSON.parse(readFileSync('public/route/nec-trenton-pj/route.json', 'utf8'));
+const raw = readFileSync('public/route/nec-trenton-pj/terrain.bin');
 const heights = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
 const { chunk, cells, keys } = file.terrain;
 let offset = 0;
@@ -59,5 +59,5 @@ it('has no gaps between neighbouring chunks', () => {
 });
 
 it('has an aerial photo for every chunk', () => {
-  for (const k of keys) expect(existsSync(`public/route/photo/${k.join('_')}.jpg`), k.join()).toBe(true);
+  for (const k of keys) expect(existsSync(`public/route/nec-trenton-pj/photo/${k.join('_')}.jpg`), k.join()).toBe(true);
 });

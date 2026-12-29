@@ -15,11 +15,12 @@ interface Chunk {
   base: THREE.Texture;
   photo: THREE.Texture | null;
   loading: boolean;
+  failed?: boolean;
 }
 
 /** Regular grids of the same size share their triangles and texture coordinates. */
-const shared = new Map<string, { index: THREE.BufferAttribute; uv: THREE.BufferAttribute }>();
-function layout(nx: number, ny: number) {
+type Layouts = Map<string, { index: THREE.BufferAttribute; uv: THREE.BufferAttribute }>;
+function layout(shared: Layouts, nx: number, ny: number) {
   const key = `${nx},${ny}`;
   let l = shared.get(key);
   if (!l) {
@@ -41,10 +42,10 @@ function layout(nx: number, ny: number) {
 }
 
 /** Heights run west to east, then south to north. */
-function grid(nx: number, ny: number, cell: number, heights: Float32Array) {
+function grid(shared: Layouts, nx: number, ny: number, cell: number, heights: Float32Array) {
   const pos = new Float32Array(nx * ny * 3);
   for (let j = 0, i = 0; j < ny; j++) for (let k = 0; k < nx; k++, i++) pos.set([k * cell, heights[i], -j * cell], i * 3);
-  const { index, uv } = layout(nx, ny);
+  const { index, uv } = layout(shared, nx, ny);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('uv', uv);
@@ -105,7 +106,8 @@ function material(map: THREE.Texture, detail: THREE.Texture) {
       .replace('#include <project_vertex>', '#include <project_vertex>\nvGround = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGround;\nuniform sampler2D detail;')
-      .replace('#include <map_fragment>', `#include <map_fragment>
+      .replace('#include <map_fragment>', `
+        diffuseColor.rgb *= sRGBTransferEOTF(texture2D(map, vMapUv)).rgb;
         float away = distance(vGround, cameraPosition);
         float close = texture2D(detail, vGround.xz / 5.0).r - 0.5;
         float wide = texture2D(detail, vGround.zx / 37.0).r - 0.5;
@@ -120,24 +122,46 @@ export class Ground {
   private readonly chunks: Chunk[] = [];
   private readonly loader = new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY' });
   private readonly anisotropy: number;
+  private readonly detail = grain();
   private busy = 0;
+  private closed = false;
+  /** Whether every chunk near the camera has its sharp photo */
+  sharp = false;
   private size = 0;
   private readonly byKey = new Map<string, Chunk>();
 
   static async create(data: WorldData, renderer: THREE.WebGLRenderer) {
-    const ground = new Ground(renderer);
-    ground.build(data, await ground.load('far'));
+    const ground = new Ground(renderer, `/route/${data.region}/photo`);
+    const url = URL.createObjectURL(data.photo);
+    ground.build(data, await ground.load(url));
+    URL.revokeObjectURL(url);
     return ground;
   }
 
-  private constructor(renderer: THREE.WebGLRenderer) {
+  private constructor(renderer: THREE.WebGLRenderer, private readonly photos: string) {
     this.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
   }
 
-  private async load(name: string) {
-    const t = new THREE.Texture(await this.loader.loadAsync(`/route/photo/${name}.jpg`));
+  dispose() {
+    this.closed = true;
+    this.detail.dispose();
+    for (const c of this.chunks) {
+      c.base.dispose();
+      if (c.photo) this.unload(c.photo);
+    }
+    (this.chunks[0].base.image as ImageBitmap).close();
+  }
+
+  private unload(t: THREE.Texture) {
+    t.dispose();
+    (t.image as ImageBitmap).close();
+  }
+
+  private async load(url: string) {
+    const t = new THREE.Texture(await this.loader.loadAsync(url));
     t.flipY = false; // the loader has already flipped it
-    t.colorSpace = THREE.SRGBColorSpace;
+    // Not marked as sRGB: copying one of these to the graphics card in that format takes about
+    // 29 ms, against 3 ms like this. The shader converts the colours instead.
     t.anisotropy = this.anisotropy;
     t.needsUpdate = true;
     return t;
@@ -186,7 +210,8 @@ export class Ground {
   private build({ file, near, far }: WorldData, coarse: THREE.Texture) {
     const { chunk, keys, cells, photo, far: f } = file.terrain;
     this.size = chunk;
-    const detail = grain();
+    const { detail } = this;
+    const shared: Layouts = new Map();
     // The part of the coarse photo that covers a rectangle. Copies share one image on the GPU.
     const part = (x: number, y: number, w: number, h: number) => {
       const t = coarse.clone();
@@ -198,7 +223,7 @@ export class Ground {
     keys.forEach(([kx, ky], c) => {
       const n = chunk / cells[c] + 1;
       const base = part(kx * chunk, ky * chunk, chunk, chunk);
-      const mesh = new THREE.Mesh(grid(n, n, cells[c], near.subarray(start, start += n * n)), material(base, detail));
+      const mesh = new THREE.Mesh(grid(shared, n, n, cells[c], near.subarray(start, start += n * n)), material(base, detail));
       mesh.position.copy(toScene(kx * chunk, ky * chunk, 0));
       mesh.receiveShadow = true;
       this.group.add(mesh);
@@ -209,7 +234,7 @@ export class Ground {
     });
 
     const covered = new Set(keys.map((k) => k.join()));
-    const g = grid(f.nx, f.ny, f.cell, far);
+    const g = grid(shared, f.nx, f.ny, f.cell, far);
     const all = g.getIndex()!.array;
     const index: number[] = [];
     for (let i = 0; i < all.length; i += 6) {
@@ -228,16 +253,18 @@ export class Ground {
   update(eye: THREE.Vector3) {
     let next: Chunk | null = null;
     let best = LOAD;
+    let waiting = false;
     for (const c of this.chunks) {
       const d = Math.hypot(c.centre.x - eye.x, c.centre.z - eye.z);
       if (c.photo && d > UNLOAD) {
         c.mesh.material.map = c.base;
-        c.photo.dispose();
-        (c.photo.image as ImageBitmap).close();
+        this.unload(c.photo);
         c.photo = null;
       }
+      if (!c.photo && !c.failed && d < LOAD) waiting = true;
       if (!c.photo && !c.loading && d < best) { best = d; next = c; }
     }
+    this.sharp = !waiting;
     // One start per frame keeps uploads from bunching together.
     if (next && this.busy < AT_ONCE) void this.sharpen(next);
   }
@@ -246,11 +273,14 @@ export class Ground {
     c.loading = true;
     this.busy++;
     try {
-      c.photo = await this.load(c.key);
+      const photo = await this.load(`${this.photos}/${c.key}.jpg`);
+      if (this.closed) { this.unload(photo); return; }
+      c.photo = photo;
       c.mesh.material.map = c.photo;
       c.loading = false;
     } catch (e) {
       // Leave it marked as loading so a missing file is not requested every frame.
+      c.failed = true;
       console.error(`No aerial photo for ${c.key}`, e);
     } finally {
       this.busy--;

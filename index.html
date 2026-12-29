@@ -7,9 +7,14 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/src/ui/style.css">
 </head>
-<body>
+<body class="waiting">
   <div id="view"></div>
-  <div id="status" role="status">Loading route…</div>
+  <div id="status" role="status"></div>
+  <section id="loading" aria-labelledby="loading-title" hidden>
+    <h1 id="loading-title"></h1>
+    <progress max="1" value="0" aria-labelledby="loading-title"></progress>
+    <p role="status"></p>
+  </section>
   <div class="alerts">
     <div id="alarm" data-hud="alarm" role="alert"></div>
     <div class="countdown" data-hud="ack" hidden>

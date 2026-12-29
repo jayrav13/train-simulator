@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Route, type SignalSite } from '../src/sim/route';
+import { SAFETY } from '../src/sim/config';
 import { Safety } from '../src/sim/safety';
 import { CAB, Signals } from '../src/sim/signals';
 import { DT, Train } from '../src/sim/train';
@@ -89,7 +90,7 @@ describe('enforcement', () => {
   it('applies the penalty brake if a downgrade is ignored, and needs a full stop to reset', () => {
     const s = setup(2000, 60);
     downgrade(s);
-    run(s, 4);
+    run(s, SAFETY.acknowledge - 1);
     expect(s.safety.alarm).toBe('signal');
     expect(s.train.penalty).toBe(false);
     run(s, 2);
@@ -109,7 +110,7 @@ describe('enforcement', () => {
     expect(s.safety.pending).toBeNull();
     downgrade(s);
     run(s, 3);
-    expect(s.safety.pending?.left).toBeCloseTo(2, 1);
+    expect(s.safety.pending?.left).toBeCloseTo(SAFETY.acknowledge - 3, 1);
     s.safety.acknowledge();
     expect(s.safety.pending).toBeNull();
     run(s, 1);
@@ -129,11 +130,11 @@ describe('enforcement', () => {
     s.train.controls.brake = 1;
     downgrade(s);
     run(s, 10);
-    expect(s.safety.pending?.left).toBe(5);
+    expect(s.safety.pending?.left).toBe(SAFETY.acknowledge);
     setSpeed(s.train, 10);
     run(s, 2);
     expect(s.train.penalty).toBe(false);
-    expect(s.safety.pending?.left).toBeCloseTo(3, 1);
+    expect(s.safety.pending?.left).toBeCloseTo(SAFETY.acknowledge - 2, 1);
   });
 
   it('names the track limit when that is the one broken', () => {
@@ -147,13 +148,13 @@ describe('enforcement', () => {
   });
 
   it('counts down while over the signal limit, and stops counting under firm braking', () => {
-    const s = setup(2000, 83.5, line(0, [{ s: 0, mph: 110 }]));
+    const s = setup(2000, 84.5, line(0, [{ s: 0, mph: 110 }]));
     s.signals.update([{ front: 6600, rear: 6500 }]);
     s.train.controls.throttle = 0.3;
     run(s, 2, () => s.safety.acknowledge());
     expect(s.safety).toMatchObject({ alarm: 'cab-speed', limitedBy: 'signal', limit: 80, track: 110 });
     expect(alarmText('cab-speed', s.safety)).toContain('80 mph signal limit');
-    expect(s.safety.slowing?.left).toBeCloseTo(4, 1);
+    expect(s.safety.slowing?.left).toBeCloseTo(SAFETY.brakeWithin - 2, 1);
     Object.assign(s.train.controls, { throttle: 0, brake: 0.5 });
     run(s, 0.1);
     expect(s.safety.slowing).toBeNull();
@@ -171,7 +172,7 @@ describe('enforcement', () => {
     const s = setup(2000, 110);
     downgrade(s);
     s.train.controls.throttle = 1;
-    run(s, 8, () => s.safety.acknowledge());
+    run(s, SAFETY.brakeWithin + 1, () => s.safety.acknowledge());
     expect(s.safety.penalty).toBe('cab-speed');
   });
 

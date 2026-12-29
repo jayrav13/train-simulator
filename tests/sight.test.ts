@@ -16,8 +16,8 @@ it('sees over, under and past a building, but not through it', () => {
 });
 
 describe('chase view', () => {
-  const file: RouteFile = JSON.parse(readFileSync('public/route/route.json', 'utf8'));
-  const scenery: SceneryFile = JSON.parse(readFileSync('public/route/scenery.json', 'utf8'));
+  const file: RouteFile = JSON.parse(readFileSync('public/route/nec-trenton-pj/route.json', 'utf8'));
+  const scenery: SceneryFile = JSON.parse(readFileSync('public/route/nec-trenton-pj/scenery.json', 'utf8'));
   const sight = new Sight(scenery.buildings, scenery.decks);
   const wanted = { yaw: 0.35, pitch: 0.22, distance: 38 };
   it.each(['north', 'south'] as Direction[])('shows the locomotive wherever a trip can end, going %s', (way) => {

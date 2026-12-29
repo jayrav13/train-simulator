@@ -2,7 +2,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / ".cache" / "route"
-OUT = ROOT / "public" / "route"
+OUT = ROOT / "public" / "route" / "nec-trenton-pj"
 
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 DEM_URL = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"

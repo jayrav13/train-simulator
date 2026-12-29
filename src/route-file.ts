@@ -20,6 +20,8 @@ export interface RouteFile {
   name: string;
   attribution: string;
   step: number;
+  /** Size of each file the world is built from, bytes */
+  files: Record<'scenery.json' | 'terrain.bin' | 'far.bin' | 'trees.bin' | 'photo/far.jpg', number>;
   directions: Record<Direction, DirectionFile>;
   /** Points of every track, from south to north */
   tracks: Record<string, TrackFile>;

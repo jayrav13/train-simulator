@@ -15,6 +15,8 @@ npm run dev
 - `/` is the simulator. Choose where to start and where to go. `/?from=Hamilton&to=Trenton` skips the choice, and adding `auto` lets the scripted driver take the train.
 - `/profile.html` shows the route map, grade, curvature and speed limits.
 
+A region's world (about 23 MB, then aerial photos as you go) loads when you choose a trip in it. `src/regions.ts` lists the regions; each has a folder under `data` and `public/route`.
+
 ## Controls
 
 | Key | Action |
@@ -38,7 +40,7 @@ npm run dev
 
 ## Signals
 
-Speed and limits are at the top right and navigation at the top left: distance to the destination, next limit and score. The dials at the bottom left show power, brake and locomotive brake, with the motors, buttons for rail and direction, and the air pressures below. The next-signal panel at the bottom right says why the signal shows what it does. You have two limits, Signal and Track; the lower one applies and is shown larger. Acknowledge every drop with Z within 5 seconds (a countdown shows the time left) and brake below the new speed, or the train stops itself. It also enforces speed limits ahead and signals at stop. Trips from Trenton start with the signal at stop for 20 seconds.
+Speed and limits are at the top right and navigation at the top left: distance to the destination, next limit and score. The dials at the bottom left show power, brake and locomotive brake, with the motors, buttons for rail and direction, and the air pressures below. The next-signal panel at the bottom right says why the signal shows what it does. You have two limits, Signal and Track; the lower one applies and is shown larger. Acknowledge every drop with Z within 8 seconds (a countdown shows the time left) and brake below the new speed, or the train stops itself. It also enforces speed limits ahead and signals at stop. Trips from Trenton start with the signal at stop for 20 seconds.
 
 ## Trips
 

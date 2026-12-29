@@ -385,7 +385,7 @@ def main():
     if errors:
         raise SystemExit("ROUTE INVALID\n" + "\n".join(errors))
 
-    tmp = OUT.with_name("route.tmp")
+    tmp = OUT.with_name(OUT.name + ".tmp")
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
 
@@ -540,6 +540,7 @@ def main():
         "name": conf["name"],
         "attribution": "Track, stations and buildings © OpenStreetMap contributors (ODbL). Elevation: USGS 3DEP. Aerial photos: USDA NAIP.",
         "step": STEP,
+        "files": {n: (tmp / n).stat().st_size for n in ("scenery.json", "terrain.bin", "far.bin", "trees.bin", "photo/far.jpg")},
         "directions": directions,
         "tracks": {k: {"x": r(t["q"][:, 0]), "y": r(t["q"][:, 1]), "z": r(t["z"]), "grade": r(t["grade"], 6),
                        "curvature": r(t["curv"], 7)} for k, t in tracks.items()},

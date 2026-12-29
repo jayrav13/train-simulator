@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { Keyboard } from './input/keyboard';
 import { Cameras, type CameraMode } from './render/cameras';
 import { installHaze } from './render/haze';
-import { loadWorld } from './render/load';
-import { loadModels } from './render/models';
+import { loadRouteFile, loadWorld } from './render/load';
+import { loadModels, type TrainModels } from './render/models';
 import { Picture } from './render/picture';
 import { Sight } from './render/sight';
 import { SignalsView } from './render/signals-view';
@@ -11,15 +11,17 @@ import { Sky } from './render/sky';
 import { TrainView } from './render/train-view';
 import { soak } from './render/wet';
 import { World } from './render/world';
-import { directionOf, routeFor } from './route-file';
+import { findTrip, REGIONS, type Region } from './regions';
+import { directionOf, routeFor, type RouteFile } from './route-file';
+import type { RailCondition } from './sim/adhesion';
 import { Driver } from './sim/driver';
 import { Simulation } from './sim/simulation';
 import { DT } from './sim/train';
-import trips from '../data/nec-trenton-pj/trips.json';
 import { Career } from './ui/career';
 import { CareerPage } from './ui/career-page';
 import { DoneScreen } from './ui/done';
 import { Hud } from './ui/hud';
+import { Loading } from './ui/loading';
 import { Menus } from './ui/menus';
 import { reverserLock } from './ui/navigation';
 import { SignalPanel } from './ui/signal-panel';
@@ -27,10 +29,15 @@ import { TripChooser, type Choice } from './ui/trip-chooser';
 
 const MOST_PIXELS = 6e6;
 
-const status = document.querySelector<HTMLElement>('#status')!;
+/** Longest wait for sharp ground photos before a trip starts anyway, ms */
+const PATIENCE = 10_000;
 
-async function start() {
-  const [data, models] = await Promise.all([loadWorld(), loadModels()]);
+const status = document.querySelector<HTMLElement>('#status')!;
+const loading = new Loading();
+
+async function main() {
+  // Only the short description of each region; its world is loaded when it is chosen.
+  const files = new Map(await Promise.all(REGIONS.map(async (r) => [r, await loadRouteFile(r.id)] as const)));
 
   const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
@@ -39,50 +46,83 @@ async function start() {
 
   installHaze();
   const scene = new THREE.Scene();
-  const world = await World.create(data, renderer);
-  scene.add(world.group);
-  soak(scene);
   const sky = new Sky(scene, renderer);
   const picture = new Picture(renderer);
 
   const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 12_000);
-  const cameras = new Cameras(camera, renderer.domElement, new Sight(data.scenery.buildings, data.scenery.decks));
+  const cameras = new Cameras(camera, renderer.domElement);
   const hud = new Hud(document.body);
   const signalPanel = new SignalPanel();
   const menus = new Menus();
   const career = new Career();
-  const careerPage = new CareerPage(career, trips);
+  const careerPage = new CareerPage(career, REGIONS.flatMap((r) => r.trips));
 
-  const tripFor = ({ from, to }: Choice) => {
-    const trip = trips.find((t) => t.from === from && t.to === to);
-    if (!trip) throw new Error(`No trip from ${from} to ${to}`);
-    return trip;
+  /** The region in memory. */
+  interface Place { region: Region; file: RouteFile; world: World; sight: Sight; supports: [number, number][] }
+  let place = null as Place | null;
+  let models = null as TrainModels | null;
+
+  /** Load a region, after freeing the one before it. */
+  const enter = async (region: Region): Promise<Place> => {
+    if (place?.region === region) return place;
+    loading.show(region.name);
+    document.body.classList.add('waiting');
+    if (run) {
+      rail = run.sim.train.rail;
+      scene.remove(run.group);
+      run = keyboard.train = null;
+    }
+    place?.world.dispose();
+    place = null;
+    const file = files.get(region)!;
+    const [data, trains] = await Promise.all([
+      loadWorld(region.id, file, (share) => void loading.step('Downloading', share * 0.6)),
+      models ?? loadModels(),
+    ]);
+    models = trains;
+    const world = await World.create(data, renderer, (share) => loading.step('Building the world', 0.6 + share * 0.3));
+    soak(world.group);
+    scene.add(world.group);
+    world.resize(renderer.domElement.height);
+    const { buildings, decks, supports } = data.scenery;
+    return place = { region, file, world, sight: new Sight(buildings, decks), supports: supports.map(([, x, y]) => [x, y]) };
   };
 
   /** Everything that belongs to one trip. */
-  const begin = (choice: Choice) => {
-    const trip = tripFor(choice);
-    const route = routeFor(data.file, directionOf(data.file, choice));
+  const start = async (choice: Choice) => {
+    const { region, trip } = findTrip(choice);
+    const { file, world, sight, supports } = await enter(region);
+    const route = routeFor(file, directionOf(file, choice));
     const sim = new Simulation(route, trip);
-    const view = new TrainView(sim.train, models);
-    const leader = sim.traffic ? new TrainView(sim.traffic, models) : null;
+    const view = new TrainView(sim.train, models!);
+    const leader = sim.traffic ? new TrainView(sim.traffic, models!) : null;
     const signals = new SignalsView(route, sim.signals);
     const group = new THREE.Group().add(view.group, signals.group);
     if (leader) group.add(leader.group);
     soak(group);
     if (run) {
       scene.remove(run.group);
-      sim.train.rail = run.sim.train.rail;
+      rail = run.sim.train.rail;
     }
+    sim.train.rail = rail;
     scene.add(group);
-    cameras.begin(route.locate(data.scenery.supports.map(([, x, y]) => [x, y])));
+    cameras.begin(route.locate(supports), sight);
     keyboard.train = sim.train;
     menus.describe(sim);
     if (auto) sim.autopilot = new Driver(sim.train, sim.destination);
     owed = 0;
     run = { sim, view, leader, signals, group, choice, reported: false };
     pause(false);
+    if (loading.open) {
+      // Draw it unseen until the ground photos around the train have arrived.
+      await loading.step('Loading aerial photos', 0.9);
+      const until = performance.now() + PATIENCE;
+      while (!world.sharp && performance.now() < until) await loading.step('Loading aerial photos', 0.95);
+      document.body.classList.remove('waiting');
+      loading.hide();
+    }
   };
+  const begin = (choice: Choice) => { start(choice).catch(failed); };
   type Run = {
     sim: Simulation; view: TrainView; leader: TrainView | null; signals: SignalsView; group: THREE.Group;
     choice: Choice;
@@ -91,15 +131,19 @@ async function start() {
   };
   let run = null as Run | null;
   let owed = 0;
+  /** Kept from trip to trip */
+  let rail: RailCondition = 'dry';
 
-  const names = data.file.directions.north.stations.map((s) => s.name);
+  const names = files.get(REGIONS[0])!.directions.north.stations.map((s) => s.name);
   const chooser = new TripChooser(names, ({ from, to }) => {
-    const direction = directionOf(data.file, { from, to });
-    const { track, stations } = data.file.directions[direction];
+    const { region, trip } = findTrip({ from, to });
+    const file = files.get(region)!;
+    const direction = directionOf(file, { from, to });
+    const { track, stations } = file.directions[direction];
     const mark = (name: string) => stations.find((s) => s.name === name)!.mark;
     return {
       direction, track, metres: mark(to) - mark(from),
-      schedule: tripFor({ from, to }).schedule, best: career.best({ from, to }),
+      schedule: trip.schedule, best: career.best({ from, to }),
     };
   }, begin);
   const done = new DoneScreen(() => begin(run!.choice), () => chooser.next(run!.choice));
@@ -134,7 +178,7 @@ async function start() {
   button('#direction-button', changeDirection);
   button('#trips-button', () => chooser.change());
   button('#career-button', openCareer);
-  const keyboard = new Keyboard({
+  const actions: Record<string, () => void> = {
     Digit1: look('chase'), Digit2: look('front'), Digit3: look('trackside'),
     KeyO: changeRail,
     KeyR: changeDirection,
@@ -145,14 +189,17 @@ async function start() {
     KeyC: openCareer,
     KeyN: () => chooser.change(),
     KeyP: () => pause(!paused),
-  });
+  };
+  // Nothing to act on until the first trip has begun.
+  const keyboard = new Keyboard(Object.fromEntries(
+    Object.entries(actions).map(([key, act]) => [key, () => { if (run && !loading.open) act(); }])));
 
   // ?from=Hamilton&to=Trenton skips the launch screen, and ?auto drives.
   const query = new URLSearchParams(location.search);
   const auto = query.has('auto');
   const asked = { from: query.get('from') ?? names[0], to: query.get('to') ?? names[names.length - 1] };
-  begin(asked);
-  if (!auto && !query.has('from') && !query.has('to')) chooser.launch();
+  if (auto || query.has('from') || query.has('to')) begin(asked);
+  else chooser.launch();
 
   const resize = () => {
     // Very large screens are drawn a little less finely, to keep up.
@@ -160,7 +207,7 @@ async function start() {
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
-    world.resize(renderer.domElement.height);
+    place?.world.resize(renderer.domElement.height);
     picture.resize();
   };
   addEventListener('resize', resize);
@@ -176,21 +223,22 @@ async function start() {
     }
   };
 
-  renderer.setAnimationLoop((now) => {
+  const frame = (now: number) => {
     const real = (now - last) / 1000;
     last = now;
     // After a stall, slow the simulation down rather than jump.
     const dt = Math.min(real, 0.1);
     if (real > 0) fps += (1 / real - fps) * 0.05;
-    const { sim, view, leader, signals } = run!;
+    if (!run || !place) return;
+    const { sim, view, leader, signals } = run;
     const { train } = sim;
-    if (!paused && !menus.reading && !chooser.open && !done.open && !careerPage.open) {
+    if (!paused && !loading.open && !menus.reading && !chooser.open && !done.open && !careerPage.open) {
       if (!sim.autopilot) keyboard.update(dt);
       advance(dt);
     }
-    if (sim.score.result && !run!.reported && !menus.reading && !chooser.open && !careerPage.open) {
-      run!.reported = true;
-      finish(run!);
+    if (sim.score.result && !run.reported && !menus.reading && !chooser.open && !careerPage.open) {
+      run.reported = true;
+      finish(run);
     }
     view.update(owed);
     if (leader) {
@@ -200,12 +248,13 @@ async function start() {
     signals.update();
     cameras.update(train, view, owed);
     sky.update(train.rail, camera.position, train.time);
-    world.update(camera.position, cameras.subject);
+    place.world.update(camera.position, cameras.subject);
     hud.update(sim, fps);
     signalPanel.update(sim);
     picture.render(scene, camera);
-  });
-  status.textContent = '';
+  };
+  renderer.setAnimationLoop(frame);
+  renderer.domElement.addEventListener('webglcontextlost', () => loading.fail('The graphics stopped', 'Your browser ran out of graphics memory or restarted its graphics. Reload the page to start again.'));
 
   // For automated checks in development builds.
   if (import.meta.env.DEV) {
@@ -215,6 +264,44 @@ async function start() {
         get world() { return run!.sim; },
         get train() { return run!.sim.train; },
         cameras, renderer, camera, scene, picture, sky,
+        /**
+         * Let the scripted driver finish the trip while timing every frame, including the graphics
+         * card's work, which the browser's own frame rate hides. Runs `rate` times faster than life,
+         * for at most `seconds`; combine with `skip` to look at one stretch.
+         */
+        async measure(rate = 6, seconds = 45) {
+          const end = performance.now() + seconds * 1000;
+          const { sim } = run!;
+          renderer.setAnimationLoop(null);
+          sim.autopilot ??= new Driver(sim.train, sim.destination);
+          const gl = renderer.getContext();
+          const pixel = new Uint8Array(4);
+          const rows: { s: number; ms: number; calls: number; triangles: number }[] = [];
+          while (!sim.score.result && run!.sim === sim && performance.now() < end) {
+            const start = performance.now();
+            frame(last + (rate * 1000) / 60);
+            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+            const { calls, triangles } = renderer.info.render;
+            rows.push({ s: Math.round(sim.train.front), ms: performance.now() - start, calls, triangles });
+            // Let photos arrive.
+            await new Promise((r) => setTimeout(r));
+          }
+          last = performance.now();
+          renderer.setAnimationLoop(frame);
+          const ms = rows.map((r) => r.ms).sort((a, b) => a - b);
+          const at = (share: number) => +ms[Math.floor(share * (ms.length - 1))].toFixed(1);
+          return {
+            pixels: renderer.domElement.width * renderer.domElement.height, frames: ms.length,
+            median: at(0.5), p99: at(0.99), p999: at(0.999), worst: at(1), over60fps: ms.filter((m) => m > 1000 / 60).length,
+            slowest: [...rows].sort((a, b) => b.ms - a.ms).slice(0, 8).map((r) => [r.s, +r.ms.toFixed(1)]),
+            calls: Math.max(...rows.map((r) => r.calls)), triangles: Math.max(...rows.map((r) => r.triangles)),
+          };
+        },
+        /** Free the region and load it again, to look for leaks. */
+        reload() {
+          place!.region = { ...place!.region };
+          return start(run!.choice);
+        },
         /** Run the scripted driver for a while without drawing. */
         skip(seconds: number) {
           const { sim } = run!;
@@ -229,7 +316,9 @@ async function start() {
   }
 }
 
-start().catch((e: unknown) => {
+function failed(e: unknown) {
   console.error(e);
-  status.textContent = e instanceof Error ? e.message : String(e);
-});
+  loading.fail('Could not load', e instanceof Error ? e.message : String(e));
+}
+
+main().catch(failed);

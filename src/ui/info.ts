@@ -52,6 +52,7 @@ export function infoHtml({ route, train, trip, origin, destination }: Pick<Simul
 <li>Ease the brake off as you slow, so the train stops gently at the mark.</li>
 </ol>
 <p><b>Emergency</b> (<kbd>Space</kbd>) empties the brake pipe and cannot be undone until you stop. Press <kbd>Space</kbd> again, release the brakes, then wait for the pipe to refill. Reversing (<kbd>R</kbd>, or the Direction button) works only when stopped with power off. Press <kbd>H</kbd> for every key.</p>
+<p>Drag to turn the chase camera (<kbd>1</kbd>) and scroll to zoom. If a building or bridge hides the locomotive, the camera moves to a clear view by itself, then returns to yours.</p>
 <p>Add <code>?auto</code> to the address to watch a scripted driver, or open <a href="/profile.html" target="_blank">the route profile</a> for a map, grades and curves.</p></section>
 
 <section id="panel"><h2>Reading the panel</h2>

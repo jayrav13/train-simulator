@@ -5,6 +5,7 @@ import { installHaze } from './render/haze';
 import { loadWorld } from './render/load';
 import { loadModels } from './render/models';
 import { Picture } from './render/picture';
+import { Sight } from './render/sight';
 import { SignalsView } from './render/signals-view';
 import { Sky } from './render/sky';
 import { TrainView } from './render/train-view';
@@ -45,7 +46,7 @@ async function start() {
   const picture = new Picture(renderer);
 
   const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 12_000);
-  const cameras = new Cameras(camera, renderer.domElement);
+  const cameras = new Cameras(camera, renderer.domElement, new Sight(data.scenery.buildings, data.scenery.decks));
   const hud = new Hud(document.body);
   const signalPanel = new SignalPanel();
   const menus = new Menus();

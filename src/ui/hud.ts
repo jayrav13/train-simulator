@@ -109,7 +109,7 @@ export class Hud {
     const { away, place, hint } = heading(sim);
     this.set('away', away);
     this.set('place', place);
-    this.set('hint', hint);
+    this.set('hint', sim.score.result ? '' : hint);
     const via = route.data.stations.find((st) => st.mark > front && st.mark > origin.mark && st.mark < destination.mark);
     this.out.via.hidden = this.out.viaLabel.hidden = !via;
     if (via) this.set('via', `${via.name} in ${distance(via.mark - front)}, no stop`);

@@ -29,7 +29,7 @@ npm run dev
 | Space | Emergency brake (press again to reset once stopped, then wait for the pipe to recharge) |
 | R | Reverser (stopped only) |
 | 1 / 2 / 3 | Chase, front, trackside camera |
-| Mouse drag, wheel | Orbit and zoom the chase camera |
+| Mouse drag, wheel | Orbit and zoom the chase camera. It moves by itself if a building or bridge hides the locomotive |
 | N | Change trip |
 | C | Career: every finished trip and the top score on each line |
 | P | Pause |

@@ -4,10 +4,11 @@
  */
 import type { Simulation } from '../sim/simulation';
 import { ON_MARK } from '../sim/simulation';
-import { ACS64, ADHESION, AIR, AMFLEET, SAFETY, TRACTION } from '../sim/config';
+import { ACS64, ADHESION, AIR, AMFLEET, SAFETY, SCORE, TRACTION } from '../sim/config';
 import { CAB } from '../sim/signals';
 import { SUN } from '../render/haze';
 import { G, MPH } from '../sim/units';
+import { duration } from './units';
 
 const SUN_HEIGHT = (Math.asin(SUN.y) * 180) / Math.PI;
 const n = (x: number, digits = 0) => x.toLocaleString('en-US', { maximumFractionDigits: digits });
@@ -15,7 +16,7 @@ const kN = (x: number) => `${n(x / 1000)} kN`;
 const MW = (x: number) => `${n(x / 1e6, 1)} MW`;
 const rows = (list: string[][]) => list.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('');
 
-export const SECTIONS = ['run', 'driving', 'panel', 'signals', 'protection', 'brakes', 'power', 'grip', 'route', 'accuracy', 'credits'] as const;
+export const SECTIONS = ['run', 'score', 'driving', 'panel', 'signals', 'protection', 'brakes', 'power', 'grip', 'route', 'accuracy', 'credits'] as const;
 
 export function infoHtml({ route, train, trip, origin, destination }: Pick<Simulation, 'route' | 'train' | 'trip' | 'origin' | 'destination'>): string {
   const { stations, speedLimits, signals } = route.data;
@@ -31,7 +32,17 @@ export function infoHtml({ route, train, trip, origin, destination }: Pick<Simul
 <section id="run"><h2>The run</h2>
 <p>You drive an Amtrak ACS-64 electric locomotive with ${coaches} Amfleet I coaches ${way} from ${origin.name} to ${destination.name} on the Northeast Corridor, ${n(km, 1)} km (${n(km / 1.609344, 1)} miles). The train is ${n(train.length)} m long and weighs about ${n(tonnes)} tonnes.</p>
 <p>${trip.held.length ? `The signal at the end of the ${origin.name} platform is red at first. Wait for it to clear. ` : ''}${traffic ? `Another train ${traffic.departAt < 0 ? 'has just left' : 'leaves'} ${traffic.station} ahead of you and calls at ${traffic.callsAt}, so expect to slow down behind it. ` : ''}Stop with the front of the train within ${ON_MARK} m of the station mark to arrive; the panel shows how far off you are.</p>
-<p>You can run between any two of Trenton, Hamilton and Princeton Junction, either way. Choose at launch, on arriving, or at any time with <kbd>N</kbd>. Each trip starts with a new train at the platform. To skip the choice, add for example <code>?from=Hamilton&amp;to=Trenton</code> to the address.</p></section>
+<p>You can run between any two of Trenton, Hamilton and Princeton Junction, either way. Choose at launch, after arriving, or at any time with <kbd>N</kbd>. Each trip starts with a new train at the platform. To skip the choice, add for example <code>?from=Hamilton&amp;to=Trenton</code> to the address.</p></section>
+
+<section id="score"><h2>Your score</h2>
+<p>Each trip is scored out of ${SCORE.time + SCORE.smooth + SCORE.stop}. This one is timetabled at ${duration(trip.schedule)} minutes.</p>
+<table><tr><th>Part</th><th>Points</th><th>How it works</th></tr>${rows([
+    ['Time', `${SCORE.time}`, `Arrive by the timetabled time for full points, then lose one for every ${SCORE.secondsPerPoint} seconds late. Being early earns nothing extra. The clock starts at once, and the timetable allows for the signals and the train ahead.`],
+    ['Smooth ride', `${SCORE.smooth}`, `Lose points while accelerating or braking harder than ${SCORE.push} m/s², and for sudden changes, such as stopping with the brake still well on. A full service stop from 80 mph costs most of them, and an emergency or penalty stop can cost them all.`],
+    ['Stop', `${SCORE.stop}`, `Full points within ${SCORE.stopFull} m of the mark, falling to none at ${SCORE.stopNone} m.`],
+  ])}</table>
+<p>The Navigation panel shows the score you are heading for. It expects a clear line ahead and a perfect stop, so time in hand shrinks when signals hold you up. A bar turns orange while it is costing you points. The trip ends when you have stood within ${SCORE.stopNone} m of the mark for ${SCORE.settle} seconds. Then Retry runs the same trip again, and Continue lets you choose another.</p>
+<p>Career (<kbd>C</kbd>) lists every finished trip and your top score on each line. A line is one direction between two stations. Trips are saved only in this browser, so clearing its site data removes them. Trips driven by the scripted driver are not saved. The timetable and the points are this simulator's own rules, not Amtrak's.</p></section>
 
 <section id="driving"><h2>How to drive</h2>
 <ol>
@@ -45,7 +56,7 @@ export function infoHtml({ route, train, trip, origin, destination }: Pick<Simul
 <p>Add <code>?auto</code> to the address to watch a scripted driver, or open <a href="/profile.html" target="_blank">the route profile</a> for a map, grades and curves.</p></section>
 
 <section id="panel"><h2>Reading the panel</h2>
-<p>Your speed and limits are at the top right, and the Navigation panel at the top left covers what is ahead. The three dials at the bottom left show how much power, train brake and locomotive brake you are asking for, with the pressures and warning lamps below them.</p>
+<p>Your speed and limits are at the top right, and the Navigation panel at the top left covers what is ahead and your score. The three dials at the bottom left show how much power, train brake and locomotive brake you are asking for, with the pressures and warning lamps below them.</p>
 <table>${rows([
     ['Speed', 'Turns red when you are over the limit that applies.'],
     ['Signal / Track', 'Your two speed limits. The lower one applies, and is shown larger. The track limit rises only once the whole train has passed into the faster section.'],
@@ -122,7 +133,7 @@ export function infoHtml({ route, train, trip, origin, destination }: Pick<Simul
 <p><b>Sky and light:</b> the sky is calculated from how air scatters sunlight, with clouds made by rule. The sun always stands where it would on a summer morning, about ${n(SUN_HEIGHT)}° up in the south-east, and does not move. The aerial photos were taken in sunlight, so some shadows in them do not match the ones drawn here.</p>
 <p><b>Overhead wires:</b> supports stand every 80 m or so, closer to or further from a bridge as needed, in the style the Pennsylvania Railroad built here. The contact wire runs at the height of the raised pantograph. The lines at the very top carry power along the railway.</p>
 <p><b>Trains:</b> the models are the work of hobbyists, adjusted here to the real length, width and height. The wheels turn at the simulated wheel speed, so you can see them slip or slide. The spacing of the trucks follows the models and differs slightly from the physics.</p>
-<p><b>Not there yet:</b> switches and side tracks (only the four main tracks are drawn), accurate station buildings, water, falling rain, night, a driver's cab, sound, and a timetable.</p></section>
+<p><b>Not there yet:</b> switches and side tracks (only the four main tracks are drawn), accurate station buildings, water, falling rain, night, a driver's cab, sound, and stops on the way: a through trip is not asked to stop at Hamilton.</p></section>
 
 <section id="credits"><h2>Credits</h2>
 <p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors, ODbL. Elevation: USGS 3DEP. Aerial photos: USDA National Agriculture Imagery Program, through USGS The National Map. Cab signal codes: Wikipedia. Locomotive figures: Siemens and Wikipedia.</p>

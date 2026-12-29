@@ -34,6 +34,12 @@
       <dt>Rail</dt><dd data-hud="rail"></dd>
       <dt>Direction</dt><dd data-hud="direction"></dd>
     </dl>
+    <div class="score" role="group" aria-label="Score">
+      <p><b data-hud="score"></b><small data-hud="scoreLabel"></small></p>
+      <div data-hud="timePart"><span>Time</span><div class="time"><s data-hud="timeBar"></s></div><small data-hud="timeNote"></small></div>
+      <div data-hud="smoothPart"><span>Smooth</span><div class="time"><s data-hud="smoothBar"></s></div><small data-hud="smoothNote"></small></div>
+      <div data-hud="stopPart"><span>Stop</span><div class="time"><s data-hud="stopBar"></s></div><small data-hud="stopNote"></small></div>
+    </div>
   </section>
   <section class="panel" id="train" aria-label="Speed">
     <div class="speed"><b data-hud="speed">0</b><span>mph</span>
@@ -75,6 +81,7 @@
   <nav class="menu">
     <button id="info-button" type="button" aria-haspopup="dialog">Info <kbd>I</kbd></button>
     <button id="help-button" type="button" aria-expanded="false" aria-controls="help">Help <kbd>H</kbd></button>
+    <button id="career-button" type="button" aria-haspopup="dialog">Career <kbd>C</kbd></button>
   </nav>
   <dialog id="trips" aria-labelledby="trips-title">
     <form>
@@ -84,14 +91,35 @@
         <fieldset data-trips="from"><legend>From</legend></fieldset>
         <fieldset data-trips="to"><legend>To</legend></fieldset>
       </div>
-      <footer><p data-trips="about" aria-live="polite"></p><button type="button" data-trips="back">Stay here</button><button type="submit">Start</button></footer>
+      <footer><p data-trips="about" aria-live="polite"></p><button type="button" data-trips="back">Stay here</button><button class="main" type="submit">Start</button></footer>
     </form>
+  </dialog>
+  <dialog id="done" aria-labelledby="done-title">
+    <form method="dialog">
+      <h1 id="done-title" tabindex="-1"></h1>
+      <p class="total"><b data-done="total"></b> <span>out of 100</span></p>
+      <p class="note" data-done="best"></p>
+      <dl>
+        <div><dt>Time</dt><dd><b data-done="time"></b><div class="time"><s data-done="timeBar"></s></div><span data-done="timeNote"></span></dd></div>
+        <div><dt>Smooth ride</dt><dd><b data-done="smooth"></b><div class="time"><s data-done="smoothBar"></s></div><span data-done="smoothNote"></span></dd></div>
+        <div><dt>Stop</dt><dd><b data-done="stop"></b><div class="time"><s data-done="stopBar"></s></div><span data-done="stopNote"></span></dd></div>
+      </dl>
+      <footer><button value="retry">Retry</button><button class="main" value="continue">Continue</button></footer>
+    </form>
+  </dialog>
+  <dialog id="career" aria-labelledby="career-title">
+    <header><h1 id="career-title">Career</h1><span data-career="note"></span><button id="career-close" type="button">Close <kbd>C</kbd></button></header>
+    <div class="columns">
+      <nav data-career="lines" aria-label="Lines and top scores"></nav>
+      <div class="content" data-career="runs" tabindex="0"></div>
+    </div>
   </dialog>
   <dialog id="info" aria-labelledby="info-title">
     <header><h1 id="info-title">About this simulator</h1><span>Paused while open</span><button id="info-close" type="button">Close <kbd>I</kbd></button></header>
     <div class="columns">
       <nav>
         <a href="#run">The run</a>
+        <a href="#score">Your score</a>
         <a href="#driving">How to drive</a>
         <a href="#panel">Reading the panel</a>
         <a href="#signals">Signals</a>
@@ -122,6 +150,7 @@
     <p><span><kbd>T</kbd></span> Track strip and train ahead</p>
     <p><span><kbd>O</kbd></span> Rail and weather</p>
     <p><span><kbd>P</kbd></span> Pause</p>
+    <p><span><kbd>C</kbd></span> Career: trips and top scores</p>
     <p><span><kbd>H</kbd></span> Show or hide this list</p>
     <p><span><kbd>I</kbd></span> How everything works</p>
   </aside>

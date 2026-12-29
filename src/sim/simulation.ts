@@ -1,7 +1,8 @@
-import { ACS64, AMFLEET } from './config';
+import { ACS64, AMFLEET, SCORE } from './config';
 import { Driver } from './driver';
 import type { Route, Station } from './route';
 import { Safety } from './safety';
+import { Score } from './score';
 import { Signals } from './signals';
 import { DT, Train } from './train';
 
@@ -9,6 +10,8 @@ import { DT, Train } from './train';
 export interface Trip {
   from: string;
   to: string;
+  /** Timetabled running time, s */
+  schedule: number;
   /** Controlled signals kept at stop at first */
   held: { name: string; clearAt: number }[];
   /** A train ahead. It has already left if `departAt` is negative. */
@@ -16,7 +19,7 @@ export interface Trip {
 }
 
 /** Stopping this close to the mark, either side, counts as arriving, m. */
-export const ON_MARK = 10;
+export const ON_MARK = SCORE.stopNone;
 
 /** Signals and the safety system run at this multiple of DT. */
 const SLOW = 24;
@@ -26,6 +29,9 @@ export class Simulation {
   readonly train: Train;
   readonly signals: Signals;
   readonly safety: Safety;
+  readonly score: Score;
+  /** Whether the scripted driver has driven any of it */
+  assisted = false;
   /** The train ahead, until it leaves the route */
   traffic: Train | null = null;
   /** Set to let the scripted driver take the player's train */
@@ -49,6 +55,7 @@ export class Simulation {
     this.destination = find(trip.to);
     if (this.destination.mark <= this.origin.mark) throw new Error(`${trip.to} is not ahead of ${trip.from}`);
     this.train = new Train(route, [ACS64, ...Array(7).fill(AMFLEET)], this.origin.mark);
+    this.score = new Score(this.train, this.destination.mark, trip.schedule);
     this.signals = new Signals(route);
     for (const h of trip.held) this.signals.held.add(h.name);
     if (trip.traffic) {
@@ -97,8 +104,10 @@ export class Simulation {
     signals.update(this.traffic ? [this.traffic] : []);
     this.moved ||= train.speed > 1;
     safety.step(dt);
+    this.score.step(dt, time, this.arrived);
 
     if (autopilot) {
+      this.assisted = true;
       autopilot.cabLimit = safety.cab.mph;
       const stop = signals.nextStop(train.front);
       autopilot.stopSignal = stop ? stop.s - 40 : Infinity;

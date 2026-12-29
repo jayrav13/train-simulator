@@ -11,9 +11,10 @@ export class Keyboard {
   constructor(actions: Record<string, () => void>) {
     window.addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      // While a dialog is open, only the Info page's own key works; the rest scroll or type as normal.
+      // While a page is open, only its own key works; the rest scroll or type as normal.
       if (document.querySelector('dialog[open]')) {
-        if (document.querySelector('#info[open]') && e.code === 'KeyI' && !e.repeat) actions.KeyI?.();
+        const own = document.querySelector('#info[open]') ? 'KeyI' : document.querySelector('#career[open]') ? 'KeyC' : null;
+        if (e.code === own && !e.repeat) actions[own]?.();
         return;
       }
       this.held.add(e.code);

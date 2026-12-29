@@ -1,31 +1,31 @@
 [
   {
-    "from": "Trenton", "to": "Hamilton",
+    "from": "Trenton", "to": "Hamilton", "schedule": 345,
     "held": [{ "name": "Fair", "clearAt": 20 }],
     "traffic": { "station": "Hamilton", "departAt": 130, "callsAt": "Princeton Junction", "dwell": 60 }
   },
   {
-    "from": "Trenton", "to": "Princeton Junction",
+    "from": "Trenton", "to": "Princeton Junction", "schedule": 645,
     "held": [{ "name": "Fair", "clearAt": 20 }],
     "traffic": { "station": "Hamilton", "departAt": 60, "callsAt": "Princeton Junction", "dwell": 60 }
   },
   {
-    "from": "Hamilton", "to": "Princeton Junction",
+    "from": "Hamilton", "to": "Princeton Junction", "schedule": 465,
     "held": [],
     "traffic": { "station": "Hamilton", "departAt": -100, "callsAt": "Princeton Junction", "dwell": 60 }
   },
   {
-    "from": "Princeton Junction", "to": "Hamilton",
+    "from": "Princeton Junction", "to": "Hamilton", "schedule": 465,
     "held": [],
     "traffic": { "station": "Princeton Junction", "departAt": -100, "callsAt": "Hamilton", "dwell": 60 }
   },
   {
-    "from": "Princeton Junction", "to": "Trenton",
+    "from": "Princeton Junction", "to": "Trenton", "schedule": 705,
     "held": [],
     "traffic": { "station": "Hamilton", "departAt": 210, "callsAt": "Trenton", "dwell": 60 }
   },
   {
-    "from": "Hamilton", "to": "Trenton",
+    "from": "Hamilton", "to": "Trenton", "schedule": 375,
     "held": [],
     "traffic": { "station": "Hamilton", "departAt": -80, "callsAt": "Trenton", "dwell": 60 }
   }

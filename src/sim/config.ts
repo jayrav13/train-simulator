@@ -143,6 +143,29 @@ export const SAFETY = {
   alerterWarning: 10, // [estimated]
 };
 
+/** How a trip is scored. All of it is a game rule, not a railway standard. */
+export const SCORE = {
+  /** Most points for each part; together 100 */
+  time: 40,
+  smooth: 30,
+  stop: 30,
+  /** Each point for time lasts this many seconds of lateness */
+  secondsPerPoint: 3,
+  /** Full points for stopping this close to the mark, and none from here, m */
+  stopFull: 1,
+  stopNone: 10,
+  /** Acceleration or braking (m/s^2) and jerk (m/s^3) that passengers do not mind */
+  push: 0.7,
+  jerk: 0.6,
+  /** Points lost per second for each unit above those */
+  pushCost: 2,
+  jerkCost: 30,
+  /** Bumps shorter than about this are not felt, s */
+  evenOut: 0.5,
+  /** Standing this long at the destination ends the trip, s */
+  settle: 2,
+};
+
 export const COUPLER = {
   stiffness: 2e7, // N/m [estimated]
   damping: 3e5, // N s/m [estimated]

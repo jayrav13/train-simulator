@@ -31,6 +31,7 @@ npm run dev
 | 1 / 2 / 3 | Chase, front, trackside camera |
 | Mouse drag, wheel | Orbit and zoom the chase camera |
 | N | Change trip |
+| C | Career: every finished trip and the top score on each line |
 | P | Pause |
 | H | Help: show or hide the controls |
 | I | Info: how everything works (pauses the run) |
@@ -41,7 +42,11 @@ Speed and limits are at the top right and navigation at the top left. The dials 
 
 ## Trips
 
-`data/nec-trenton-pj/trips.json` lists the trips: start, destination, signals held at stop and the train ahead. Northbound trains use track 1 and southbound trains track 4. The route build works out signals, stop marks and limits for each direction.
+`data/nec-trenton-pj/trips.json` lists the trips: start, destination, timetabled seconds (`schedule`), signals held at stop and the train ahead. Northbound trains use track 1 and southbound trains track 4. The route build works out signals, stop marks and limits for each direction.
+
+## Score
+
+Each trip scores up to 100: time 40, smooth ride 30, stop 30. `SCORE` in `src/sim/config.ts` holds the rules, `src/sim/score.ts` applies them, and `src/sim/pace.ts` estimates the arrival time for the live score. Finished trips are saved in the browser's local storage under `train-simulator.career.v1`; trips driven by the scripted driver are not.
 
 ## Scenery
 

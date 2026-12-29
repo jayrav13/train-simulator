@@ -1,9 +1,9 @@
 import type { Direction } from '../route-file';
-import { distance } from './units';
+import { distance, duration } from './units';
 
 export interface Choice { from: string; to: string }
 /** What to say about a possible trip */
-export interface Summary { direction: Direction; track: string; metres: number }
+export interface Summary { direction: Direction; track: string; metres: number; schedule: number; best: number | null }
 
 /**
  * The next trip to offer after arriving: onwards if there is a station further on, otherwise
@@ -62,16 +62,16 @@ export class TripChooser {
   private show(choice: Choice) {
     this.choice = choice;
     for (const input of this.dialog.querySelectorAll('input')) input.checked = choice[input.name as keyof Choice] === input.value;
-    const { direction, track, metres } = this.summary(choice);
-    this.about.textContent = `${distance(metres)} ${direction} on track ${track}`;
+    const { direction, track, metres, schedule, best } = this.summary(choice);
+    this.about.textContent = `${distance(metres)} ${direction}, track ${track}, due in ${duration(schedule)}${best === null ? '' : `\nTop score ${best}`}`;
   }
 
   launch() { this.ask('Choose your trip', ''); }
   change() { this.ask('Choose another trip', 'Starting a trip ends the one you are on.', true); }
-  arrived(trip: Choice, seconds: number, off: number) {
-    this.choice = nextTrip(this.names, trip);
-    const time = `${Math.floor(seconds / 60)} min ${Math.floor(seconds % 60)} s`;
-    this.ask(`Arrived at ${trip.to}`, `${time} from ${trip.from}, stopped ${Math.abs(off).toFixed(1)} m ${off >= 0 ? 'short of' : 'past'} the mark.`, true);
+  /** Offer the trip that follows on from a finished one. */
+  next(done: Choice) {
+    this.choice = nextTrip(this.names, done);
+    this.ask('Choose your next trip', '', true);
   }
 
   private ask(title: string, note: string, canClose = false) {

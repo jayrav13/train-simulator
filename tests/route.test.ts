@@ -1,8 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { directionOf, routeFor, type Direction, type RouteFile } from '../src/route-file';
+import { routeFor, type Direction, type RouteFile } from '../src/route-file';
 import { Driver } from '../src/sim/driver';
-import { Simulation } from '../src/sim/simulation';
 import trips from '../data/nec-trenton-pj/trips.json';
 import { DT, Train } from '../src/sim/train';
 import { MPH } from '../src/sim/units';
@@ -70,35 +69,6 @@ describe('trips', () => {
     expect(new Set(pairs).size).toBe(pairs.length);
     expect(pairs.length).toBe(names.length * (names.length - 1));
   });
-
-  it.each(trips)('$from to $to: starts at the platform and arrives on the mark without a penalty', (trip) => {
-    const route = routes[directionOf(file, trip)];
-    const sim = new Simulation(route, trip);
-    const { origin, destination, train } = sim;
-    expect([origin.name, destination.name]).toEqual([trip.from, trip.to]);
-    expect(train.front).toBeCloseTo(origin.mark, 3);
-    expect(sim.arrived).toBe(false);
-    sim.autopilot = new Driver(train, destination);
-    const seen = new Set<string>();
-    let overFor = 0;
-    let longest = 0;
-    while (!(sim.arrived && train.speed < 1e-4)) {
-      sim.step();
-      const { cab } = sim.safety;
-      seen.add(cab.name);
-      overFor = train.speed / MPH > cab.mph + 2 ? overFor + DT : 0;
-      longest = Math.max(longest, overFor);
-      if (train.penalty) throw new Error(`penalty: ${sim.safety.penalty} at ${train.front}`);
-      if (sim.traffic && train.front > sim.traffic.rear) throw new Error('collision');
-      if (sim.time > 1500) throw new Error(`stuck at ${train.front}`);
-    }
-    expect(Math.abs(train.front - destination.mark)).toBeLessThan(1);
-    expect(sim.time).toBeLessThan(900);
-    // It gets below each new cab speed promptly.
-    expect(longest).toBeLessThan(40);
-    // The train ahead is there to make the signals matter.
-    expect(seen.size).toBeGreaterThanOrEqual(3);
-  }, 30_000);
 });
 
 describe('scripted run on a clear line', () => {

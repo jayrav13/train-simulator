@@ -1,9 +1,10 @@
-import { SAFETY } from '../sim/config';
+import { SAFETY, SCORE } from '../sim/config';
 import type { Alarm, Countdown, Safety } from '../sim/safety';
 import type { Simulation } from '../sim/simulation';
+import { total } from '../sim/score';
 import { MPH } from '../sim/units';
 import { Dial } from './dial';
-import { distance } from './units';
+import { distance, duration, offMark } from './units';
 
 /** `cab` and `track` are the limits in force, mph. */
 export const alarmText = (alarm: Alarm, { cab, track }: Pick<Safety, 'cab' | 'track'>): string => ({
@@ -27,6 +28,7 @@ export class Hud {
   private readonly out: Record<string, HTMLElement> = {};
   private readonly dials: Record<string, Dial> = {};
   private slipUntil = 0;
+  private roughUntil = 0;
 
   constructor(root: HTMLElement) {
     root.querySelectorAll<HTMLElement>('[data-hud]').forEach((e) => { this.out[e.dataset.hud!] = e; });
@@ -46,7 +48,23 @@ export class Hud {
     this.out[`${key}Bar`].style.width = `${(time.left / time.total) * 100}%`;
   }
 
+  /** How the trip is going: the score it is heading for, and each part of it. */
+  private score({ score, train }: Simulation) {
+    const { points, result, late } = score;
+    this.set('score', String(total(points)));
+    this.set('scoreLabel', result ? 'Final score' : 'Heading for');
+    if (score.rough) this.roughUntil = train.time + 1;
+    const rough = !result && train.time < this.roughUntil;
+    this.set('timeNote', late > 0.5 ? `${duration(late)} late` : result ? `${duration(late)} early` : `${duration(late)} in hand`);
+    this.set('smoothNote', rough ? 'Too rough' : points.smooth >= SCORE.smooth * 0.9 ? 'Gentle' : `${points.smooth - SCORE.smooth} points`);
+    this.set('stopNote', result ? offMark(result.off) : 'To come');
+    this.out.smoothPart.classList.toggle('losing', rough);
+    this.out.timePart.classList.toggle('losing', !result && late > 0.5);
+    for (const part of ['time', 'smooth', 'stop'] as const) this.out[`${part}Bar`].style.width = `${(points[part] / SCORE[part]) * 100}%`;
+  }
+
   update(sim: Simulation, fps: number) {
+    this.score(sim);
     const { train, safety } = sim;
     const { route, controls: c, front, rear, speed } = train;
     const mph = Math.abs(speed) / MPH;

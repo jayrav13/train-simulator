@@ -15,6 +15,9 @@ import { Driver } from './sim/driver';
 import { Simulation } from './sim/simulation';
 import { DT } from './sim/train';
 import trips from '../data/nec-trenton-pj/trips.json';
+import { Career } from './ui/career';
+import { CareerPage } from './ui/career-page';
+import { DoneScreen } from './ui/done';
 import { Hud } from './ui/hud';
 import { Menus } from './ui/menus';
 import { SignalPanel } from './ui/signal-panel';
@@ -45,11 +48,18 @@ async function start() {
   const hud = new Hud(document.body);
   const signalPanel = new SignalPanel();
   const menus = new Menus();
+  const career = new Career();
+  const careerPage = new CareerPage(career, trips);
+
+  const tripFor = ({ from, to }: Choice) => {
+    const trip = trips.find((t) => t.from === from && t.to === to);
+    if (!trip) throw new Error(`No trip from ${from} to ${to}`);
+    return trip;
+  };
 
   /** Everything that belongs to one trip. */
   const begin = (choice: Choice) => {
-    const trip = trips.find((t) => t.from === choice.from && t.to === choice.to);
-    if (!trip) throw new Error(`No trip from ${choice.from} to ${choice.to}`);
+    const trip = tripFor(choice);
     const route = routeFor(data.file, directionOf(data.file, choice));
     const sim = new Simulation(route, trip);
     const view = new TrainView(sim.train, models);
@@ -74,7 +84,7 @@ async function start() {
   type Run = {
     sim: Simulation; view: TrainView; leader: TrainView | null; signals: SignalsView; group: THREE.Group;
     choice: Choice;
-    /** Whether arriving has been announced */
+    /** Whether the score has been shown and saved */
     reported: boolean;
   };
   let run = null as Run | null;
@@ -85,8 +95,21 @@ async function start() {
     const direction = directionOf(data.file, { from, to });
     const { track, stations } = data.file.directions[direction];
     const mark = (name: string) => stations.find((s) => s.name === name)!.mark;
-    return { direction, track, metres: mark(to) - mark(from) };
+    return {
+      direction, track, metres: mark(to) - mark(from),
+      schedule: tripFor({ from, to }).schedule, best: career.best({ from, to }),
+    };
   }, begin);
+  const done = new DoneScreen(() => begin(run!.choice), () => chooser.next(run!.choice));
+  const finish = ({ sim, choice }: Run) => {
+    const result = sim.score.result!;
+    const best = career.best(choice);
+    if (!sim.assisted) career.add({ ...choice, ...result, at: new Date().toISOString() });
+    done.show(choice, result, best, !sim.assisted);
+  };
+  const openCareer = () => careerPage.toggle(run!.choice);
+  const careerButton = document.querySelector<HTMLButtonElement>('#career-button')!;
+  careerButton.addEventListener('click', () => { careerButton.blur(); openCareer(); });
   const tripsButton = document.querySelector<HTMLButtonElement>('#trips-button')!;
   tripsButton.addEventListener('click', () => { tripsButton.blur(); chooser.change(); });
 
@@ -104,6 +127,7 @@ async function start() {
     KeyT: () => signalPanel.toggleStrip(),
     KeyH: () => menus.toggleHelp(),
     KeyI: () => menus.toggleInfo(),
+    KeyC: openCareer,
     KeyN: () => chooser.change(),
     KeyP: () => pause(!paused),
   });
@@ -145,13 +169,13 @@ async function start() {
     if (real > 0) fps += (1 / real - fps) * 0.05;
     const { sim, view, leader, signals } = run!;
     const { train } = sim;
-    if (!paused && !menus.reading && !chooser.open) {
+    if (!paused && !menus.reading && !chooser.open && !done.open && !careerPage.open) {
       if (!sim.autopilot) keyboard.update(dt);
       advance(dt);
     }
-    if (sim.arrived && !run!.reported && !auto) {
+    if (sim.score.result && !run!.reported && !menus.reading && !chooser.open && !careerPage.open) {
       run!.reported = true;
-      chooser.arrived(run!.choice, sim.time, sim.destination.mark - train.front);
+      finish(run!);
     }
     view.update(owed);
     if (leader) {

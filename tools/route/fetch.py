@@ -7,7 +7,7 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-from config import BBOX_LL, CACHE, COARSE_BOUNDS, COARSE_RES, DEM_URL, OVERPASS_URL
+from config import BBOX_LL, CACHE, COARSE_BOUNDS, COARSE_RES, DEM_URL, OVERPASS_URL, PHOTO_URL
 
 QUERY = """[out:json][timeout:90];
 way["railway"="rail"]["name"="Northeast Corridor"]({b})->.t;
@@ -53,6 +53,30 @@ def dem(name: str, bounds: tuple[float, float, float, float], res: float) -> str
         "f": "image",
     })
     return save(name, f"{DEM_URL}?{q}", magic=(b"II*\0", b"MM\0*", b"II+\0"))
+
+
+def photo(name: str, bounds: tuple[float, float, float, float], size: tuple[int, int]) -> str:
+    """USDA NAIP aerial photo. The server allows up to 4000 pixels a side."""
+    q = urllib.parse.urlencode({
+        "bbox": ",".join(map(str, bounds)), "bboxSR": 26918, "imageSR": 26918, "size": "%d,%d" % size,
+        "format": "jpg", "compressionQuality": 90, "interpolation": "RSP_BilinearInterpolation", "f": "image",
+    })
+    return save(name, f"{PHOTO_URL}?{q}", magic=(b"\xff\xd8\xff",))
+
+
+def fetch_photos(blocks: list[tuple[int, int]], origin: tuple[float, float]) -> None:
+    """1 km blocks at 0.25 m, named by their south-west corner in km from the local origin,
+    and one 5 m picture of the whole area."""
+    x0, y0, x1, y1 = COARSE_BOUNDS
+
+    def one(b: tuple[int, int]) -> str:
+        x, y = origin[0] + b[0] * 1000, origin[1] + b[1] * 1000
+        return photo(f"photo_{b[0]}_{b[1]}.jpg", (x, y, x + 1000, y + 1000), (4000, 4000))
+    with ThreadPoolExecutor(6) as ex:
+        far = ex.submit(photo, "photo_far.jpg", COARSE_BOUNDS, (round((x1 - x0) / 5), round((y1 - y0) / 5)))
+        for line in ex.map(one, blocks):
+            print(line)
+        print(far.result())
 
 
 def fetch_osm() -> str:

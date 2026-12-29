@@ -10,9 +10,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import tifffile
+from PIL import Image
 from pyproj import Transformer
 from scipy.interpolate import make_smoothing_spline, splev, splprep
-from scipy.ndimage import map_coordinates
+from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates
 from scipy.spatial import cKDTree
 from shapely import LineString, Polygon, make_valid, unary_union
 
@@ -25,8 +26,12 @@ MAX_GRADE = 0.025
 MIN_RADIUS = 250.0
 MAX_SHIFT = 1.5  # furthest the smoothed track may move from the OSM line
 CHUNK, CELL, FAR_CELL = 500, 5, 50  # terrain chunk size, near and far grid spacing
+FINE_CELL = 2.5  # grid spacing in chunks the line passes through
+FINE_REACH = 60.0  # chunks this close to a track are fine
 OVERPASS = 6.6  # underside of structures over the track, above the rail
 NEAR = 400.0  # near terrain extends this far from the track
+# Levels of the aerial photos (red, green, blue) that become black and white
+HAZE, BRIGHT = (18, 27, 32), (240, 239, 230)
 
 to_utm = Transformer.from_crs("EPSG:4326", CRS)
 OX, OY = to_utm.transform(*TRENTON)
@@ -197,6 +202,54 @@ def r(a, n=3):
     return np.round(np.asarray(a, float), n).tolist()
 
 
+def tone(a):
+    """Take the blue haze out of the aerial photos and lift them a little."""
+    a = np.asarray(a, np.float32)
+    black, white = np.array(HAZE, np.float32), np.array(BRIGHT, np.float32)
+    return 255 * np.clip((a - black) / (white - black), 0, 1) ** 0.9
+
+
+def photos(tmp, keys, fine, rails):
+    """One picture per terrain chunk, sharper beside the line. Trains, road bridges and wires in
+    the photo would lie flat across the rails, so the track bed is painted over with gravel."""
+    tree = cKDTree(rails)
+    out = tmp / "photo"
+    out.mkdir()
+
+    def block(b):
+        whole = Image.open(CACHE / f"photo_{b[0]}_{b[1]}.jpg")
+        size = whole.width // 2
+        for k in keys:
+            if (k[0] // 2, k[1] // 2) != b:
+                continue
+            i, j = k[0] % 2, 1 - k[1] % 2
+            a = tone(whole.crop((i * size, j * size, (i + 1) * size, (j + 1) * size)))
+            px = CHUNK / size
+            pad = 48
+            middle = [(k[0] + 0.5) * CHUNK, (k[1] + 0.5) * CHUNK]
+            p = rails[tree.query_ball_point(middle, CHUNK * 0.75)]
+            col = ((p[:, 0] - k[0] * CHUNK) / px).astype(int) + pad
+            row = (((k[1] + 1) * CHUNK - p[:, 1]) / px).astype(int) + pad
+            ok = (col >= 0) & (row >= 0) & (col < size + 2 * pad) & (row < size + 2 * pad)
+            if ok.any():
+                free = np.ones((size + 2 * pad,) * 2, bool)
+                free[row[ok], col[ok]] = False
+                d = distance_transform_edt(free)[pad:-pad, pad:-pad] * px
+                w = np.clip((7 - d) / 2.5, 0, 1)[..., None] * 0.92
+                noise = np.random.default_rng([k[0] + 1000, k[1] + 1000]).normal(size=(size, size))
+                grain = (noise * 9 + gaussian_filter(noise, 6) * 90)[..., None]
+                a = a * (1 - w) + (np.array([122, 116, 108]) + grain) * w
+            im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+            if k not in fine:
+                im = im.resize((size // 2,) * 2, Image.LANCZOS)
+            im.save(out / f"{k[0]}_{k[1]}.jpg", quality=82)
+
+    with ThreadPoolExecutor(6) as ex:
+        list(ex.map(block, sorted({(k[0] // 2, k[1] // 2) for k in keys})))
+    far = Image.fromarray(tone(Image.open(CACHE / "photo_far.jpg")).astype(np.uint8))
+    far.save(tmp / "photo" / "far.jpg", quality=82)
+
+
 def main():
     CACHE.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(2) as ex:
@@ -298,16 +351,32 @@ def main():
         return z * (1 - w) + level * w
 
     # Near terrain: 500 m chunks of float32 heights, concatenated in key order.
-    n = CHUNK // CELL + 1
     around = np.array([[a, b] for a in (-NEAR, 0, NEAR) for b in (-NEAR, 0, NEAR)])
     keys = sorted(set(map(tuple, np.floor((every[::10, None] + around) / CHUNK).astype(int).reshape(-1, 2).tolist())))
 
+    reach = np.array([[a, b] for a in (-FINE_REACH, 0, FINE_REACH) for b in (-FINE_REACH, 0, FINE_REACH)])
+    fine = set(map(tuple, np.floor((every[:, None] + reach) / CHUNK).astype(int).reshape(-1, 2).tolist()))
+    fetch.fetch_photos(sorted({(k[0] // 2, k[1] // 2) for k in keys}), (OX, OY))
+
     def chunk(k):
-        gx, gy = np.meshgrid(k[0] * CHUNK + np.arange(n) * CELL, k[1] * CHUNK + np.arange(n) * CELL)
-        return ground(gx.ravel(), gy.ravel()).astype("<f4")
+        cell = FINE_CELL if k in fine else CELL
+        n = round(CHUNK / cell) + 1
+        gx, gy = np.meshgrid(k[0] * CHUNK + np.arange(n) * cell, k[1] * CHUNK + np.arange(n) * cell)
+        z = ground(gx.ravel(), gy.ravel()).reshape(n, n)
+        if k in fine:
+            # Where a coarser chunk adjoins, match its straight edges so no gaps show.
+            for (dx, dy), edge in {(-1, 0): z[:, 0], (1, 0): z[:, -1], (0, -1): z[0], (0, 1): z[-1]}.items():
+                if (k[0] + dx, k[1] + dy) not in fine:
+                    edge[1::2] = (edge[:-1:2] + edge[2::2]) / 2
+        return z.astype("<f4")
 
     with ThreadPoolExecutor() as ex:
         (tmp / "terrain.bin").write_bytes(b"".join(c.tobytes() for c in ex.map(chunk, keys)))
+
+    dense = np.vstack([
+        np.column_stack([np.interp(np.arange(0, len(t["q"]) - 1, 0.04), np.arange(len(t["q"])), t["q"][:, i]) for i in (0, 1)])
+        [~np.repeat(t["bridge"][:-1], 25)] for t in tracks.values()])
+    photos(tmp, keys, fine, dense)
 
     fx0, fy0 = np.ceil((np.array(COARSE_BOUNDS[:2]) + 50 - [OX, OY]) / FAR_CELL) * FAR_CELL
     fx1, fy1 = np.floor((np.array(COARSE_BOUNDS[2:]) - 50 - [OX, OY]) / FAR_CELL) * FAR_CELL
@@ -374,7 +443,7 @@ def main():
 
     (tmp / "route.json").write_text(json.dumps({
         "name": conf["name"],
-        "attribution": "Track, stations and buildings © OpenStreetMap contributors (ODbL). Elevation: USGS 3DEP.",
+        "attribution": "Track, stations and buildings © OpenStreetMap contributors (ODbL). Elevation: USGS 3DEP. Aerial photos: USDA NAIP.",
         "step": STEP,
         "playerTrack": conf["playerTrack"],
         "tracks": {k: {"x": r(t["q"][:, 0]), "y": r(t["q"][:, 1]), "z": r(t["z"]), "grade": r(t["grade"], 6),
@@ -382,13 +451,16 @@ def main():
         "stations": stations,
         "mileposts": mileposts,
         "signals": signal_list,
-        "terrain": {"chunk": CHUNK, "cell": CELL, "keys": keys,
+        "terrain": {"chunk": CHUNK, "keys": keys,
+                    "cells": [FINE_CELL if k in fine else CELL for k in keys],
+                    "photo": {"x0": COARSE_BOUNDS[0] - OX, "y0": COARSE_BOUNDS[1] - OY,
+                              "x1": COARSE_BOUNDS[2] - OX, "y1": COARSE_BOUNDS[3] - OY},
                     "far": {"x0": float(fx0), "y0": float(fy0), "cell": FAR_CELL, "nx": len(xs), "ny": len(ys)}},
     }, separators=(",", ":")))
     shutil.rmtree(OUT, ignore_errors=True)
     tmp.rename(OUT)
     print(f"{len(keys)} terrain chunks, {len(buildings)} buildings, {len(platforms)} platforms")
-    for f in sorted(OUT.iterdir()):
+    for f in sorted(p for p in OUT.rglob("*") if p.suffix != ".jpg" and p.is_file()):
         print(f"  {f.name} {f.stat().st_size / 1e6:.2f} MB")
 
 

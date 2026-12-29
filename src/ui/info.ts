@@ -103,19 +103,19 @@ export function infoHtml({ route, train, traffic }: Pick<Simulation, 'route' | '
 <p>Sand (<kbd>X</kbd>) recovers about ${n(ADHESION.sandRecovery * 100)}% of the lost grip under the locomotive only. The locomotive's full starting pull is ${n((TRACTION.maxEffort / (ACS64.mass * G)) * 100)}% of its weight, so it is near the limit even on dry rail.</p></section>
 
 <section id="route"><h2>The route</h2>
-<p>Track positions, stations, platforms, speed limits and buildings come from OpenStreetMap, and ground heights from USGS laser surveys. All four main tracks are shown; you use track 1, the one beside the platforms.</p>
+<p>Track positions, stations, platforms, speed limits and buildings come from OpenStreetMap, and ground heights from USGS laser surveys. The ground is covered with real aerial photos from the US Department of Agriculture, so the streets, fields and car parks are the actual ones. Sharp photos load around the train as you go; the distance uses a coarser one. The track bed is painted over with gravel, because trains and road bridges in the photos would otherwise lie flat across the rails. All four main tracks are shown; you use track 1, the one beside the platforms.</p>
 <table><tr><th>Along the modelled line</th><th>Limit</th></tr>${rows(limits)}</table>
 <table><tr><th>Station</th><th>Stop mark</th></tr>${rows(stations.map((s) => [s.name, `${n(s.mark / 1000, 2)} km`]))}</table>
 <p>The inner tracks are faster, but the map shows no crossover back to the platform track before Princeton Junction, so a stopping train stays at 110 mph.</p></section>
 
 <section id="accuracy"><h2>What is real and what is estimated</h2>
-<p><b>From published sources:</b> track layout, speed limits, ground heights, the locomotive's weight, pull and power, cab signal codes and speeds, and the ${SAFETY.acknowledge}-second acknowledgement.</p>
+<p><b>From published sources:</b> track layout, speed limits, ground heights, aerial photos, the locomotive's weight, pull and power, cab signal codes and speeds, and the ${SAFETY.acknowledge}-second acknowledgement.</p>
 <p><b>Estimated:</b> brake pressures, timings and forces, grip levels, running resistance, coach weight, warning margins and the alerter. Most automatic signals are placed by rule about 1.5 km apart, masts every 80 m, and most building heights are guesses.</p>
 <p><b>Trains:</b> the models are the work of hobbyists, adjusted here to the real length, width and height. The wheels turn at the simulated wheel speed, so you can see them slip or slide. The spacing of the trucks follows the models and differs slightly from the physics.</p>
-<p><b>Not there yet:</b> realistic scenery, overhead wires (the pantograph is raised, but touches nothing), a driver's cab, sound, and a timetable.</p></section>
+<p><b>Not there yet:</b> trees and road bridges (they are only flat pictures on the ground), detailed buildings, realistic sky and light, overhead wires (the pantograph is raised, but touches nothing), a driver's cab, sound, and a timetable.</p></section>
 
 <section id="credits"><h2>Credits</h2>
-<p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors, ODbL. Elevation: USGS 3DEP. Cab signal codes: Wikipedia. Locomotive figures: Siemens and Wikipedia.</p>
+<p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors, ODbL. Elevation: USGS 3DEP. Aerial photos: USDA National Agriculture Imagery Program, through USGS The National Map. Cab signal codes: Wikipedia. Locomotive figures: Siemens and Wikipedia.</p>
 <p>Locomotive model: <a href="https://sketchfab.com/3d-models/amtrak-cities-sprinter-0464d9762dd647ff81bec2e1a165fed3" target="_blank">Amtrak Cities Sprinter</a> by Mavis_Ow. Coach model: <a href="https://sketchfab.com/3d-models/budd-amfleet-1-d15f8406899b43a4b4e97a8a736b22ee" target="_blank">Budd Amfleet 1</a> by scaxfphi876. Both are used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a> and were modified: rescaled, split into moving parts, and given new coach wheels and materials.</p>
 <p>A personal project, not connected with Amtrak, NJ Transit or Siemens. Not for training or operational use.</p></section>`;
 }

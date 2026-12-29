@@ -6,6 +6,7 @@ OUT = ROOT / "public" / "route"
 
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 DEM_URL = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"
+PHOTO_URL = "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage"
 
 # south, west, north, east
 BBOX_LL = (40.195, -74.79, 40.345, -74.585)

@@ -13,47 +13,6 @@ export const toScene = (x: number, y: number, z: number) => new THREE.Vector3(x,
 const mat = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness: 0.95, ...extra });
 
-/** Regular height grid. Heights run west to east, then south to north. */
-function gridGeometry(nx: number, ny: number, cell: number, h: (i: number) => number, skip?: (x: number, y: number) => boolean) {
-  const pos = new Float32Array(nx * ny * 3);
-  for (let j = 0, i = 0; j < ny; j++) for (let k = 0; k < nx; k++, i++) pos.set([k * cell, h(i), -j * cell], i * 3);
-  const index: number[] = [];
-  for (let j = 0; j < ny - 1; j++) {
-    for (let k = 0; k < nx - 1; k++) {
-      if (skip?.(k, j)) continue;
-      const a = j * nx + k;
-      index.push(a, a + 1, a + nx, a + 1, a + nx + 1, a + nx);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setIndex(index);
-  g.computeVertexNormals();
-  return g;
-}
-
-function terrain({ file, near, far }: WorldData): THREE.Group {
-  const group = new THREE.Group();
-  const { chunk, cell, keys, far: f } = file.terrain;
-  const n = chunk / cell + 1;
-  const material = mat(0x6f7f4f);
-  keys.forEach(([kx, ky], c) => {
-    const m = new THREE.Mesh(gridGeometry(n, n, cell, (i) => near[c * n * n + i]), material);
-    m.position.copy(toScene(kx * chunk, ky * chunk, 0));
-    m.receiveShadow = true;
-    group.add(m);
-  });
-  const covered = new Set(keys.map((k) => k.join()));
-  const farMesh = new THREE.Mesh(
-    gridGeometry(f.nx, f.ny, f.cell, (i) => far[i], (k, j) => covered.has(
-      [Math.floor((f.x0 + (k + 0.5) * f.cell) / chunk), Math.floor((f.y0 + (j + 0.5) * f.cell) / chunk)].join())),
-    material);
-  // Slightly low, so small mismatches along the seam stay hidden.
-  farMesh.position.copy(toScene(f.x0, f.y0, -0.3));
-  group.add(farMesh);
-  return group;
-}
-
 /** Sweep a cross-section of (left offset, height) points along part of a track. */
 function sweep(t: TrackFile, from: number, to: number, section: [number, number][], origin: THREE.Vector3) {
   const pos: number[] = [];
@@ -217,7 +176,7 @@ function buildings({ scenery }: WorldData): THREE.Group {
 
 export function buildWorld(data: WorldData): THREE.Group {
   const world = new THREE.Group();
-  world.add(terrain(data), track(data), buildings(data));
+  world.add(track(data), buildings(data));
   world.updateMatrixWorld(true);
   world.traverse((o) => { o.matrixAutoUpdate = false; });
   return world;

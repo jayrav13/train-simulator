@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Keyboard } from './input/keyboard';
 import { Cameras, type CameraMode } from './render/cameras';
 import { loadWorld } from './render/load';
+import { Ground } from './render/ground';
 import { addReflections, loadModels } from './render/models';
 import { SignalsView } from './render/signals-view';
 import { TrainView } from './render/train-view';
@@ -41,11 +42,12 @@ async function start() {
   scene.add(sun, sun.target);
 
   const world = buildWorld(data);
+  const ground = await Ground.create(data, renderer);
   addReflections(models, renderer);
   const view = new TrainView(train, models);
   const leader = sim.traffic ? new TrainView(sim.traffic, models) : null;
   const signals = new SignalsView(route, sim.signals);
-  scene.add(world, view.group, signals.group);
+  scene.add(ground.group, world, view.group, signals.group);
   if (leader) scene.add(leader.group);
 
   const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 12_000);
@@ -110,6 +112,7 @@ async function start() {
     sun.target.position.copy(sunFocus);
     sun.position.copy(sunFocus).add(new THREE.Vector3(180, 230, 140));
     updateDetail(world, camera.position);
+    ground.update(camera.position);
     hud.update(sim, fps);
     renderer.render(scene, camera);
   });

@@ -8,7 +8,7 @@ Needs Node 22+ and [uv](https://docs.astral.sh/uv/).
 
 ```sh
 npm install
-npm run route   # downloads and builds route data; about 2 minutes the first time, seconds after
+npm run route   # downloads and builds route data; several minutes and about 350 MB the first time, seconds after
 npm run dev
 ```
 

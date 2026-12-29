@@ -1,7 +1,7 @@
 # Train Simulator
 
 - `npm run check` runs typecheck, lint and tests in parallel. Run it before committing.
-- `npm run route` rebuilds `public/route` (git-ignored) from OSM and USGS data cached in `.cache/route`. Tests need it to have run once.
+- `npm run route` rebuilds `public/route` (git-ignored) from OSM, USGS and USDA photo data cached in `.cache/route`. Tests need it to have run once.
 - `npm run models` rebuilds the committed `public/models/*.glb` from `assets/source` with Blender. Edit `tools/models/build.py`, never the GLBs.
 - `src/sim` must not import Three.js or use browser globals, clocks or randomness (lint enforces this). It steps at a fixed `DT`.
 - Units are SI everywhere except values named `mph`. Position along the track is chainage `s` in metres; `train.front` is the coupler face.

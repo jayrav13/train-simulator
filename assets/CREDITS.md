@@ -6,5 +6,6 @@
 | Amfleet I model (`source/budd_amfleet_1`) | [Budd Amfleet 1](https://sketchfab.com/3d-models/budd-amfleet-1-d15f8406899b43a4b4e97a8a736b22ee) | [scaxfphi876](https://sketchfab.com/scaxfphi876) | [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) |
 | Track, stations, buildings | [OpenStreetMap](https://www.openstreetmap.org/copyright) | OpenStreetMap contributors | ODbL |
 | Elevation | [USGS 3DEP](https://www.usgs.gov/3d-elevation-program) | U.S. Geological Survey | Public domain |
+| Aerial photos | [NAIP](https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer) through USGS The National Map, color adjusted | U.S. Department of Agriculture | Public domain |
 
 Both train models are modified for the simulator by `tools/models/build.py` (rescaled, split into moving parts, new coach wheels and materials). The results are in `public/models`.

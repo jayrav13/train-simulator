@@ -16,7 +16,12 @@ export interface RouteFile {
   mileposts: { mile: number; s: number }[];
   signals: SignalSite[];
   terrain: {
-    chunk: number; cell: number; keys: [number, number][];
+    chunk: number;
+    keys: [number, number][];
+    /** Grid spacing of each chunk, m */
+    cells: number[];
+    /** Area covered by the coarse aerial photo */
+    photo: { x0: number; y0: number; x1: number; y1: number };
     far: { x0: number; y0: number; cell: number; nx: number; ny: number };
   };
 }

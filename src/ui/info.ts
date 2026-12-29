@@ -111,9 +111,11 @@ export function infoHtml({ route, train, traffic }: Pick<Simulation, 'route' | '
 <section id="accuracy"><h2>What is real and what is estimated</h2>
 <p><b>From published sources:</b> track layout, speed limits, ground heights, the locomotive's weight, pull and power, cab signal codes and speeds, and the ${SAFETY.acknowledge}-second acknowledgement.</p>
 <p><b>Estimated:</b> brake pressures, timings and forces, grip levels, running resistance, coach weight, warning margins and the alerter. Most automatic signals are placed by rule about 1.5 km apart, masts every 80 m, and most building heights are guesses.</p>
-<p><b>Not there yet:</b> realistic train models and scenery, overhead wires, a driver's cab, sound, and a timetable. The boxes standing in for trains are placeholders.</p></section>
+<p><b>Trains:</b> the models are the work of hobbyists, adjusted here to the real length, width and height. The wheels turn at the simulated wheel speed, so you can see them slip or slide. The spacing of the trucks follows the models and differs slightly from the physics.</p>
+<p><b>Not there yet:</b> realistic scenery, overhead wires (the pantograph is raised, but touches nothing), a driver's cab, sound, and a timetable.</p></section>
 
 <section id="credits"><h2>Credits</h2>
 <p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors, ODbL. Elevation: USGS 3DEP. Cab signal codes: Wikipedia. Locomotive figures: Siemens and Wikipedia.</p>
+<p>Locomotive model: <a href="https://sketchfab.com/3d-models/amtrak-cities-sprinter-0464d9762dd647ff81bec2e1a165fed3" target="_blank">Amtrak Cities Sprinter</a> by Mavis_Ow. Coach model: <a href="https://sketchfab.com/3d-models/budd-amfleet-1-d15f8406899b43a4b4e97a8a736b22ee" target="_blank">Budd Amfleet 1</a> by scaxfphi876. Both are used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a> and were modified: rescaled, split into moving parts, and given new coach wheels and materials.</p>
 <p>A personal project, not connected with Amtrak, NJ Transit or Siemens. Not for training or operational use.</p></section>`;
 }

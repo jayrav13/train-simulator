@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Keyboard } from './input/keyboard';
 import { Cameras, type CameraMode } from './render/cameras';
 import { loadWorld } from './render/load';
+import { addReflections, loadModels } from './render/models';
 import { SignalsView } from './render/signals-view';
 import { TrainView } from './render/train-view';
 import { buildWorld, updateDetail } from './render/world';
@@ -16,7 +17,7 @@ import { Menus } from './ui/menus';
 const status = document.querySelector<HTMLElement>('#status')!;
 
 async function start() {
-  const data = await loadWorld();
+  const [data, models] = await Promise.all([loadWorld(), loadModels()]);
   const route = playerRoute(data.file);
   const sim = new Simulation(route, scenario);
   const { train } = sim;
@@ -40,8 +41,9 @@ async function start() {
   scene.add(sun, sun.target);
 
   const world = buildWorld(data);
-  const view = new TrainView(train);
-  const leader = sim.traffic ? new TrainView(sim.traffic) : null;
+  addReflections(models, renderer);
+  const view = new TrainView(train, models);
+  const leader = sim.traffic ? new TrainView(sim.traffic, models) : null;
   const signals = new SignalsView(route, sim.signals);
   scene.add(world, view.group, signals.group);
   if (leader) scene.add(leader.group);

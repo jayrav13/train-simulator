@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "route": "uv run --project tools/route python tools/route/build.py",
+    "models": "blender -b --python-exit-code 1 --python tools/models/build.py",
     "check": "npm run typecheck & a=$!; npm run lint & b=$!; npm run test & c=$!; r=0; wait $a || r=1; wait $b || r=1; wait $c || r=1; exit $r"
   },
   "devDependencies": {

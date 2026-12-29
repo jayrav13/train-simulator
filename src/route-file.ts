@@ -21,7 +21,8 @@ export interface RouteFile {
   };
 }
 export interface SceneryFile {
-  buildings: { p: [number, number][]; z: number; h: number }[];
+  /** Prisms from height z to top */
+  buildings: { p: [number, number][]; z: number; top: number }[];
   platforms: { p: [number, number][]; z: number }[];
 }
 

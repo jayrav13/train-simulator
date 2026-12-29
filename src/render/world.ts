@@ -182,7 +182,11 @@ function prism(p: [number, number][], base: number, top: number, pos: number[]) 
     const b = pts[(i + 1) % pts.length];
     pos.push(a.x, base, -a.y, b.x, base, -b.y, b.x, top, -b.y, a.x, base, -a.y, b.x, top, -b.y, a.x, top, -a.y);
   });
-  for (const f of THREE.ShapeUtils.triangulateShape(pts, [])) for (const i of f) pos.push(pts[i].x, top, -pts[i].y);
+  for (const f of THREE.ShapeUtils.triangulateShape(pts, [])) {
+    for (const i of f) pos.push(pts[i].x, top, -pts[i].y);
+    // Undersides show on overpasses.
+    for (const i of f.toReversed()) pos.push(pts[i].x, base, -pts[i].y);
+  }
 }
 
 function solids(pos: number[], material: THREE.Material) {
@@ -200,7 +204,7 @@ function buildings({ scenery }: WorldData): THREE.Group {
   for (const b of scenery.buildings) {
     const key = `${Math.floor(b.p[0][0] / 1000)},${Math.floor(b.p[0][1] / 1000)}`;
     if (!cells.has(key)) cells.set(key, []);
-    prism(b.p, b.z - 1, b.z + b.h, cells.get(key)!);
+    prism(b.p, b.z, b.top, cells.get(key)!);
   }
   const material = mat(0xb3a898);
   for (const pos of cells.values()) group.add(solids(pos, material));

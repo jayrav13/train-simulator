@@ -14,6 +14,7 @@ from pyproj import Transformer
 from scipy.interpolate import make_smoothing_spline, splev, splprep
 from scipy.ndimage import map_coordinates
 from scipy.spatial import cKDTree
+from shapely import LineString, Polygon, make_valid, unary_union
 
 import fetch
 from config import (CACHE, COARSE_BOUNDS, COARSE_RES, CRS, HAMILTON, OUT, PRINCETON_JN, ROOT,
@@ -24,6 +25,7 @@ MAX_GRADE = 0.025
 MIN_RADIUS = 250.0
 MAX_SHIFT = 1.5  # furthest the smoothed track may move from the OSM line
 CHUNK, CELL, FAR_CELL = 500, 5, 50  # terrain chunk size, near and far grid spacing
+OVERPASS = 6.6  # underside of structures over the track, above the rail
 NEAR = 400.0  # near terrain extends this far from the track
 
 to_utm = Transformer.from_crs("EPSG:4326", CRS)
@@ -185,6 +187,12 @@ def height(tags, area):
     return 9.0 if area > 2000 else 7.0 if area > 60 else 3.5
 
 
+def polygons(shape):
+    """Simple outlines of a shape's polygon parts, ignoring slivers."""
+    parts = getattr(shape, "geoms", [shape])
+    return [np.array(p.exterior.coords) for p in parts if p.geom_type == "Polygon" and p.area > 2]
+
+
 def r(a, n=3):
     return np.round(np.asarray(a, float), n).tolist()
 
@@ -309,6 +317,10 @@ def main():
     (tmp / "far.bin").write_bytes(far.tobytes())
 
     buildings, platforms = [], []
+    lines = [LineString(t["q"]) for t in tracks.values()]
+    clearance = unary_union([line.buffer(2.2) for line in lines])
+    # Tracks plus platforms: structures crossing the line are open underneath here.
+    corridor = unary_union([line.buffer(11) for line in lines])
     for e in osm:
         if e["type"] != "way" or "geometry" not in e:
             continue
@@ -321,11 +333,31 @@ def main():
             if d.min() < 10:
                 platforms.append({"p": r(g, 2), "z": round(float(all_z[i[d.argmin()]]), 2)})
             continue
-        if d.min() > 1000 or len(g) < 4 or d.min() < 2.2:
+        if d.min() > 1000 or len(g) < 4:
             continue
         area = abs(np.dot(g[:-1, 0], g[1:, 1]) - np.dot(g[1:, 0], g[:-1, 1])) / 2
-        buildings.append({"p": r(g[:-1], 1), "z": round(float(np.nanmin(dem(g[:, 0], g[:, 1]))), 1),
-                          "h": round(height(t, area), 1)})
+        ground_z = round(float(np.nanmin(dem(g[:, 0], g[:, 1]))), 1)
+        shape = make_valid(Polygon(g)) if d.min() < 100 else None
+        if shape is None or not shape.intersects(clearance):
+            buildings.append({"p": r(g[:-1], 1), "z": ground_z - 1, "top": round(ground_z + height(t, area), 1)})
+            continue
+        if t.get("layer", "0") < "1":
+            print(f"skipped building {e['id']}: on the track, not marked as an overpass")
+            continue
+        # A station concourse over the line: open below across the tracks, solid beside them.
+        deck = float(all_z[i[d.argmin()]]) + OVERPASS
+        top = round(max(deck + 4, ground_z + height(t, area)), 1)
+        for p in polygons(shape.intersection(corridor)):
+            buildings.append({"p": r(p[:-1], 1), "z": round(deck, 1), "top": top})
+        for p in polygons(shape.difference(corridor)):
+            buildings.append({"p": r(p[:-1], 1), "z": ground_z - 1, "top": top})
+        print(f"overpass: {t.get('name', e['id'])}")
+    for b in buildings:
+        near = tree.query(np.array(b["p"]))
+        rail = all_z[near[1][near[0].argmin()]]
+        if near[0].min() < 100 and b["z"] < rail + 6 and Polygon(b["p"]).intersects(clearance):
+            raise SystemExit(f"ROUTE INVALID\na building blocks the track near {b['p'][0]}")
+
     # A northbound train stops with its nose 20 m short of the far platform end.
     for st in stations:
         spans = []

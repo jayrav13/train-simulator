@@ -2,7 +2,7 @@
 body { margin: 0; overflow: hidden; background: #b9cfe0; color: #f2f4f5; font: 14px/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 #view canvas { display: block; touch-action: none; }
 #status { position: fixed; inset: 40% 0 auto; text-align: center; font-size: 22px; text-shadow: 0 1px 6px #000a; pointer-events: none; }
-.panel { position: fixed; left: 16px; bottom: 48px; width: 340px; padding: 14px 16px; border-radius: 10px; background: #11171ccc; }
+.panel { position: fixed; left: 20px; bottom: 20px; width: 340px; padding: 14px 16px; border-radius: 10px; background: #11171ccc; }
 .speed { display: flex; align-items: baseline; gap: 6px; margin-bottom: 8px; }
 .speed b { font-size: 52px; line-height: 1; min-width: 1.8em; text-align: right; }
 .speed b.over { color: #ff6b5e; }
@@ -23,9 +23,15 @@ body { margin: 0; overflow: hidden; background: #b9cfe0; color: #f2f4f5; font: 1
 dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 10px 0 0; }
 dt { color: #aeb8bf; }
 dd { margin: 0; text-align: right; }
-footer { position: fixed; inset: auto 0 0; display: flex; justify-content: space-between; gap: 16px; padding: 8px 16px; background: #11171c99; font-size: 12px; }
+footer { position: fixed; right: 0; bottom: 0; padding: 4px 12px; background: #11171c99; font-size: 12px; }
 footer a { color: inherit; }
-kbd { font: 600 11px ui-monospace, monospace; border: 1px solid #ffffff66; border-radius: 3px; padding: 0 4px; margin-right: 2px; }
+.keys { position: fixed; top: 20px; right: 20px; width: 290px; padding: 18px 20px 14px; border-radius: 10px; background: #11171ccc; }
+.keys[hidden] { display: none; }
+.keys h2 { margin: 16px 0 8px; font-size: 12px; font-weight: 600; color: #aeb8bf; }
+.keys h2:first-child { margin-top: 0; }
+.keys p { display: grid; grid-template-columns: 104px 1fr; align-items: center; margin: 0 0 9px; }
+kbd { display: inline-block; min-width: 24px; padding: 3px 6px; margin-right: 4px; font: 600 12px/1.2 ui-monospace, monospace; text-align: center; border: 1px solid #ffffff59; border-radius: 4px; background: #ffffff14; }
+@media (max-height: 640px) { .keys { padding-block: 10px 6px; } .keys p { margin-bottom: 4px; } .keys h2 { margin: 8px 0 4px; } }
 
 .cab { margin-bottom: 10px; padding: 5px 10px; border-radius: 5px; font-weight: 600; color: #111; background: #5cc489; }
 .cab[data-level=caution] { background: linear-gradient(90deg, #ffc93c 50%, #5cc489 50%); }

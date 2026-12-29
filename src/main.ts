@@ -57,6 +57,10 @@ async function start() {
       train.rail = order[(order.indexOf(train.rail) + 1) % order.length];
     },
     KeyZ: () => sim.safety.acknowledge(),
+    KeyH: () => {
+      const keys = document.querySelector<HTMLElement>('.keys')!;
+      keys.hidden = !keys.hidden;
+    },
     KeyP: () => { paused = !paused; status.textContent = paused ? 'Paused' : ''; },
   });
 

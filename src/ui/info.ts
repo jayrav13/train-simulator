@@ -105,18 +105,22 @@ ${about.invented ? `<p>${about.invented}</p>
 <p>This automatic stop is called a penalty brake. It lasts until the train is stationary; then press <kbd>Z</kbd> to reset and release the brakes as usual. Automatic block signals enforce speed through the cab signal, but only controlled signals enforce a complete stop.</p></section>
 
 <section id="sound"><h2>Sounds</h2>
-<p>Sounds are short, and nothing plays in the background, so anything you hear means something. Press <kbd>M</kbd> or the speaker button to mute; the choice is remembered. Everything you can hear is also shown on screen.</p>
-<table>${rows([
+<p>Sounds are short, and nothing plays in the background, so anything you hear means something. There are two groups, each with a button at the bottom of the screen: mute System with <kbd>M</kbd> and Train with <kbd>K</kbd>. Your choices are remembered. Everything you can hear is also shown on screen.</p>
+<table><tr><th>System</th><th>Meaning</th></tr>${rows([
     ['Two notes falling', 'The cab signal dropped: press <kbd>Z</kbd>'],
     ['Two notes rising', 'The cab signal improved'],
     ['Ticks', 'A countdown is running. They get faster and higher in the last 2 seconds'],
     ['Two quick notes the same', 'Too fast: brake. Repeats until you brake to at least ' + n(SAFETY.suppression * 100) + '%. Over the signal limit, ticks follow instead'],
     ['High, low, high', 'The alerter wants <kbd>Z</kbd> or any control'],
     ['Click with a soft note', 'Alarm answered'],
-    ['Three notes falling, with air', 'Penalty brake: the train is stopping itself'],
-    ['Thump and air', 'Emergency brake'],
-    ['Small clicks', 'A lever leaving 0%, passing each 10%, or reaching its end, which sounds deeper'],
+    ['Three notes falling', 'Penalty brake: the train is stopping itself'],
     ['Four notes rising', 'You have arrived'],
+  ])}</table>
+<table><tr><th>Train</th><th>Meaning</th></tr>${rows([
+    ['Small clicks', 'A lever leaving 0%, passing each 10%, or reaching its end, which sounds deeper'],
+    ['Two clicks', 'Direction or rail changed, or the emergency brake reset'],
+    ['Air', 'Penalty brake'],
+    ['Thump and air', 'Emergency brake'],
   ])}</table></section>
 
 <section id="brakes"><h2>Air brakes</h2>

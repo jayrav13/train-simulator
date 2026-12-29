@@ -38,7 +38,7 @@ A region's world (about 20 MB, then aerial photos as you go) loads when you choo
 | N | Change trip |
 | C | Career: every finished trip and the top score on each line |
 | P | Pause |
-| M | Mute or unmute, also from the speaker button |
+| M / K | Mute system / train sounds, also from the buttons at the bottom |
 | H | Help: show or hide the controls |
 | I | Info: how everything works (pauses the run) |
 
@@ -48,7 +48,7 @@ Speed and limits are at the top right and navigation at the top left: distance t
 
 ## Sound
 
-Short cues only, with no background noise: alarms, countdown ticks, lever clicks, signal changes and arrival. `src/audio/cues.ts` decides when each one is due, and `src/audio/sounds.ts` makes them with Web Audio, so there are no sound files. Browsers allow sound only after the first click or key press. The mute choice is saved in local storage under `train-simulator.sound.v1`.
+Short cues only, with no background noise: alarms, countdown ticks, lever clicks, signal changes and arrival. `src/audio/cues.ts` decides when each one is due, and `src/audio/sounds.ts` makes them with Web Audio, so there are no sound files. Browsers allow sound only after the first click or key press. System sounds (signals, warnings, arrival) and train sounds (levers, brake air) are muted separately, and both choices are saved in local storage.
 
 ## Trips
 

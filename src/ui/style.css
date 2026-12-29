@@ -52,14 +52,15 @@ dd { margin: 0; text-align: right; }
 footer { position: fixed; right: 0; bottom: 0; padding: 4px 12px; background: #11171c99; font-size: 12px; }
 footer a { color: inherit; }
 .menu { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
+.menu div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 button { padding: 7px 8px 7px 14px; font: 600 14px system-ui, sans-serif; color: inherit; background: #11171ccc; border: 1px solid #ffffff33; border-radius: 8px; cursor: pointer; }
 button:hover, button[aria-expanded=true] { background: #2b3741; }
 button kbd { margin: 0 0 0 6px; }
-#mute-button { display: flex; align-items: center; padding-left: 10px; }
-#mute-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-#mute-button .horn { fill: currentColor; }
-#mute-button[aria-pressed=true] .on, #mute-button[aria-pressed=false] .off { display: none; }
-#mute-button[aria-pressed=true] { color: #ffb02e; }
+.sounds { display: flex; align-items: center; padding-left: 10px; }
+.sounds svg { margin-right: 6px; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.sounds .horn { fill: currentColor; }
+.sounds[aria-pressed=false] .on, .sounds[aria-pressed=true] .off { display: none; }
+.sounds[aria-pressed=false] { color: #ffb02e; }
 #info, #career { width: min(1040px, 94vw); height: min(820px, 90vh); padding: 0; color: #e9edef; background: #161d23; border: 1px solid #ffffff26; border-radius: 12px; }
 #info[open], #career[open] { display: flex; flex-direction: column; }
 #info::backdrop, #career::backdrop { background: #000a; }
@@ -212,10 +213,10 @@ dialog button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 /* Help tightens to fit between the right-hand panels, and opens beside them where it cannot. */
 @media (max-height: 1000px) { .keys p { margin-bottom: 1px; } .keys kbd { padding-block: 2px; } .keys h2 { margin: 6px 0 4px; } }
 @media (max-height: 910px) { .keys { top: 20px; right: 396px; width: 290px; } }
-/* Not enough width for alarms between the top panels, so they go below.
-   The buttons move to the middle of the gap between the bottom panels. */
+/* The buttons stay in the gap between the bottom panels, in two rows if need be. */
+@media (max-width: 1480px) { .menu { left: 463px; right: 388px; transform: none; flex-wrap: wrap; justify-content: center; } }
+/* Not enough width for alarms between the top panels, so they go below. */
 @media (max-width: 1220px) {
-  .menu { left: calc(50% + 40px); }
   .menu kbd { display: none; }
   .menu button { padding: 7px 10px; }
   .alerts { top: 256px; z-index: 2; max-width: calc(100vw - 40px); }

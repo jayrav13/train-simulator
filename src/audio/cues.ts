@@ -4,7 +4,7 @@ import type { Simulation } from '../sim/simulation';
 
 /** Every sound there is. All are short; nothing plays in the background. */
 export type Cue =
-  | 'notch' | 'end' | 'switch' | 'emergency'
+  | 'notch' | 'end' | 'switch' | 'emergency' | 'vent'
   | 'drop' | 'clear' | 'over' | 'attention' | 'tick' | 'hurry' | 'answered' | 'penalty'
   | 'arrive';
 
@@ -40,7 +40,7 @@ const look = ({ train, safety, score }: Heard) => {
   };
 };
 
-/** Listens to one trip and says which sounds are due. At most one alert and one click at a time. */
+/** Listens to one trip and says which sounds are due. At most one system and one train sound at a time. */
 export class Cues {
   private was: ReturnType<typeof look>;
   private warned = -Infinity;
@@ -51,10 +51,10 @@ export class Cues {
   next(): Cue[] {
     const { was, sim } = this;
     const is = this.was = look(sim);
-    return [this.alert(was, is), this.click(was, is)].filter((c) => c !== null);
+    return [this.system(was, is), this.vehicle(was, is)].filter((c) => c !== null);
   }
 
-  private alert(was: typeof this.was, is: typeof this.was): Cue | null {
+  private system(was: typeof this.was, is: typeof this.was): Cue | null {
     const { time, train: { controls: c } } = this.sim;
     if (is.done) return was.done ? null : 'arrive';
     if (is.penalty) return was.penalty ? null : 'penalty';
@@ -74,8 +74,9 @@ export class Cues {
     return (was.waiting && !is.waiting) || was.penalty ? 'answered' : null;
   }
 
-  private click(was: typeof this.was, is: typeof this.was): Cue | null {
+  private vehicle(was: typeof this.was, is: typeof this.was): Cue | null {
     if (is.emergency && !was.emergency) return 'emergency';
+    if (is.penalty && !was.penalty) return 'vent';
     if (is.reverser !== was.reverser || is.rail !== was.rail || is.emergency !== was.emergency) return 'switch';
     // The scripted driver moves the levers all the time.
     if (this.sim.autopilot || is.penalty || was.penalty) return null;

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Cues, type Cue, type Heard } from '../src/audio/cues';
-import { Sounds } from '../src/audio/sounds';
+import { groupOf, Sounds } from '../src/audio/sounds';
 import { REGIONS } from '../src/regions';
 import { directionOf, routeFor } from '../src/route-file';
 import { Driver } from '../src/sim/driver';
@@ -52,7 +52,7 @@ it('announces a dropped signal, ticks, hurries, and ends with the penalty brake'
     Object.assign(sim.safety, { cab: CAB.approach, alarm: 'signal', pending: left > 0 ? { left, total: 8 } : null, penalty: left > 0 ? null : 'signal' });
   });
   expect(out[0]).toBe('drop');
-  expect(out.at(-1)).toBe('penalty');
+  expect(out.slice(-2)).toEqual(['penalty', 'vent']);
   expect([count(out, 'tick'), count(out, 'hurry'), count(out, 'penalty'), count(out, 'answered')]).toEqual([6, 3, 1, 0]);
 });
 
@@ -94,14 +94,40 @@ describe('on a whole trip', () => {
   });
 });
 
-it('remembers being muted, and works without storage', () => {
-  const kept = new Map<string, string>();
-  const storage = () => ({ getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
-  const first = new Sounds(storage);
-  expect(first.muted).toBe(false);
-  first.muted = true;
-  expect(new Sounds(storage).muted).toBe(true);
-  const blocked = new Sounds(() => { throw new Error('blocked'); });
-  blocked.muted = true;
-  expect(blocked.muted).toBe(true);
+describe('muting', () => {
+  const memory = (kept: Record<string, string> = {}) => () => ({
+    getItem: (k: string) => kept[k] ?? null, setItem: (k: string, v: string) => { kept[k] = v; },
+  });
+  const state = (s: Sounds) => [s.muted('system'), s.muted('train')];
+
+  it('is separate for each group, and remembered', () => {
+    const storage = memory();
+    const first = new Sounds(storage);
+    expect(state(first)).toEqual([false, false]);
+    first.toggle('train');
+    expect(state(first)).toEqual([false, true]);
+    expect(state(new Sounds(storage))).toEqual([false, true]);
+    first.toggle('train');
+    first.toggle('system');
+    expect(state(new Sounds(storage))).toEqual([true, false]);
+  });
+
+  it('keeps an earlier choice to mute everything, until changed', () => {
+    const storage = memory({ 'train-simulator.sound.v1': 'off' });
+    const sounds = new Sounds(storage);
+    expect(state(sounds)).toEqual([true, true]);
+    sounds.toggle('system');
+    expect(state(new Sounds(storage))).toEqual([false, true]);
+  });
+
+  it('works without storage', () => {
+    const sounds = new Sounds(() => { throw new Error('blocked'); });
+    sounds.toggle('system');
+    expect(state(sounds)).toEqual([true, false]);
+  });
+
+  it('puts warnings and the train apart', () => {
+    expect((['drop', 'over', 'penalty', 'arrive'] as const).map(groupOf)).toEqual(Array(4).fill('system'));
+    expect((['notch', 'emergency', 'vent'] as const).map(groupOf)).toEqual(Array(3).fill('train'));
+  });
 });

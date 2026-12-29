@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Cues } from './audio/cues';
-import { Sounds } from './audio/sounds';
+import { GROUPS, Sounds } from './audio/sounds';
 import { Keyboard } from './input/keyboard';
 import { Cameras, type CameraMode } from './render/cameras';
 import { installHaze } from './render/haze';
@@ -179,14 +179,17 @@ async function main() {
     const b = document.querySelector<HTMLButtonElement>(selector)!;
     b.addEventListener('click', () => { b.blur(); action(); });
   };
-  const muteButton = document.querySelector<HTMLButtonElement>('#mute-button')!;
-  const showMuted = () => {
-    muteButton.setAttribute('aria-pressed', String(sounds.muted));
-    muteButton.title = sounds.muted ? 'Turn sound on' : 'Mute';
-  };
-  const mute = () => { sounds.muted = !sounds.muted; showMuted(); };
-  showMuted();
-  button('#mute-button', mute);
+  const [muteSystem, muteTrain] = GROUPS.map((group) => {
+    const b = document.querySelector<HTMLButtonElement>(`#${group}-sounds`)!;
+    const show = () => {
+      b.setAttribute('aria-pressed', String(!sounds.muted(group)));
+      b.title = `${sounds.muted(group) ? 'Turn on' : 'Mute'} ${group} sounds`;
+    };
+    const toggle = () => { sounds.toggle(group); show(); };
+    show();
+    button(`#${group}-sounds`, toggle);
+    return toggle;
+  });
   button('#rail-button', changeRail);
   button('#direction-button', changeDirection);
   button('#trips-button', () => chooser.change());
@@ -206,7 +209,8 @@ async function main() {
   // Nothing to act on until the first trip has begun.
   const keyboard = new Keyboard({
     ...Object.fromEntries(Object.entries(actions).map(([key, act]) => [key, () => { if (run && !loading.open) act(); }])),
-    KeyM: mute,
+    KeyM: muteSystem,
+    KeyK: muteTrain,
   });
 
   // ?from=Hamilton&to=Trenton skips the launch screen, and ?auto drives.

@@ -1,6 +1,16 @@
 import type { Cue } from './cues';
 
-const KEY = 'train-simulator.sound.v1';
+/** System sounds tell the driver something; train sounds come from the train and its controls. Each can be muted. */
+export const GROUPS = ['system', 'train'] as const;
+export type Group = (typeof GROUPS)[number];
+const TRAIN: Cue[] = ['notch', 'end', 'switch', 'emergency', 'vent'];
+export const groupOf = (cue: Cue): Group => (TRAIN.includes(cue) ? 'train' : 'system');
+/** Played on turning a group on */
+const SAMPLE: Record<Group, Cue> = { system: 'tick', train: 'notch' };
+
+const key = (group: Group) => `train-simulator.sound.${group}.v1`;
+/** Where one choice for all sounds was kept at first */
+const OLD_KEY = 'train-simulator.sound.v1';
 
 /** Builds sounds out of short tones and noise; nothing is recorded. `at` is in seconds from the start. */
 class Maker {
@@ -69,7 +79,8 @@ const SOUNDS: Record<Cue, (m: Maker) => void> = {
   tick: (m) => m.knock(880, 0, 0.42, 0.05),
   hurry: (m) => m.knock(1250, 0, 0.5, 0.06),
   answered: (m) => { m.knock(600, 0, 0.32, 0.05); m.note(880, 0.03, 0.16, 0.16); },
-  penalty: (m) => { m.note(523, 0, 0.45, 0.2); m.note(415, 0.14, 0.45, 0.2); m.note(311, 0.28, 0.5, 0.42); m.air(0.3, 0.45, 0.25, 1500); },
+  penalty: (m) => { m.note(523, 0, 0.45, 0.2); m.note(415, 0.14, 0.45, 0.2); m.note(311, 0.28, 0.5, 0.42); },
+  vent: (m) => m.air(0.3, 0.45, 0.25, 1500),
   arrive: (m) => { [523, 659, 784, 1047].forEach((hz, i) => m.note(hz, i * 0.09, 0.32, i === 3 ? 0.6 : 0.3)); },
 };
 
@@ -78,28 +89,33 @@ export const CUES = Object.keys(SOUNDS) as Cue[];
 /** Add one sound to an audio graph. */
 export const make = (cue: Cue, ctx: BaseAudioContext, out: AudioNode, start: number) => SOUNDS[cue](new Maker(ctx, out, start));
 
-/** Plays sounds, unless muted. The choice is kept in the browser's local storage. */
+/** Plays sounds, unless their group is muted. The choices are kept in the browser's local storage. */
 export class Sounds {
   private ctx: AudioContext | null = null;
   private out: GainNode | null = null;
-  private quiet = false;
+  private readonly quiet = new Set<Group>();
 
   constructor(private readonly storage: () => Pick<Storage, 'getItem' | 'setItem'> = () => localStorage) {
-    try { this.quiet = storage().getItem(KEY) === 'off'; } catch { /* Not remembered then */ }
+    try {
+      for (const g of GROUPS) if ((storage().getItem(key(g)) ?? storage().getItem(OLD_KEY)) === 'off') this.quiet.add(g);
+    } catch { /* Not remembered then */ }
   }
 
-  get muted() { return this.quiet; }
+  muted(group: Group) { return this.quiet.has(group); }
 
-  set muted(on: boolean) {
-    this.quiet = on;
-    try { this.storage().setItem(KEY, on ? 'off' : 'on'); } catch { /* Lasts until the page closes */ }
-    if (on) void this.ctx?.suspend();
-    else void this.wake().then(() => this.play('notch'));
+  private get silent() { return this.quiet.size === GROUPS.length; }
+
+  toggle(group: Group) {
+    const mute = !this.quiet.delete(group);
+    if (mute) this.quiet.add(group);
+    try { this.storage().setItem(key(group), mute ? 'off' : 'on'); } catch { /* Lasts until the page closes */ }
+    if (this.silent) void this.ctx?.suspend();
+    if (!mute) void this.wake().then(() => this.play(SAMPLE[group]));
   }
 
   /** Browsers allow sound only after a click or key press, so call this on each one. */
   async wake() {
-    if (this.quiet) return;
+    if (this.silent) return;
     try {
       if (!this.ctx) {
         this.ctx = new AudioContext({ latencyHint: 'interactive' });
@@ -113,7 +129,7 @@ export class Sounds {
 
   play(cue: Cue) {
     // Sounds added while it is not running would all come out together later.
-    if (this.quiet || !this.out || this.ctx?.state !== 'running') return;
+    if (this.quiet.has(groupOf(cue)) || !this.out || this.ctx?.state !== 'running') return;
     make(cue, this.ctx, this.out, this.ctx.currentTime);
   }
 }

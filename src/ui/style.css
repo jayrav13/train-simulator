@@ -3,7 +3,7 @@ body { margin: 0; overflow: hidden; background: #b9cfe0; color: #f2f4f5; font: 1
 #view canvas { display: block; touch-action: none; }
 #status { position: fixed; inset: 40% 0 auto; text-align: center; font-size: 22px; text-shadow: 0 1px 6px #000a; pointer-events: none; }
 .panel { position: fixed; padding: 14px 16px; border-radius: 10px; background: #11171ce0; }
-#train { top: 72px; right: 20px; width: 360px; }
+#train { top: 20px; right: 20px; width: 360px; }
 .speed { display: flex; align-items: baseline; gap: 6px; margin-bottom: 8px; }
 .speed b { font-size: 84px; line-height: .95; letter-spacing: -.03em; }
 .speed span { font-size: 18px; color: #cfd6da; }
@@ -43,7 +43,7 @@ dt { color: #aeb8bf; }
 dd { margin: 0; text-align: right; }
 footer { position: fixed; right: 0; bottom: 0; padding: 4px 12px; background: #11171c99; font-size: 12px; }
 footer a { color: inherit; }
-.menu { position: fixed; top: 20px; right: 20px; display: flex; gap: 8px; }
+.menu { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
 button { padding: 7px 8px 7px 14px; font: 600 14px system-ui, sans-serif; color: inherit; background: #11171ccc; border: 1px solid #ffffff33; border-radius: 8px; cursor: pointer; }
 button:hover, button[aria-expanded=true] { background: #2b3741; }
 button kbd { margin: 0 0 0 6px; }
@@ -68,7 +68,7 @@ button kbd { margin: 0 0 0 6px; }
 .content td:first-child { font-weight: 600; }
 .content a { color: #8cc4ff; }
 @media (max-width: 720px) { .columns { grid-template-columns: 1fr; } .columns nav { display: none; } .content { padding-inline: 20px; } }
-.keys { position: fixed; top: 20px; right: 396px; width: 290px; padding: 18px 20px 14px; border-radius: 10px; background: #11171ce0; }
+.keys { position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%); width: 290px; padding: 18px 20px 14px; border-radius: 10px; background: #11171ce0; }
 .keys[hidden] { display: none; }
 .keys h2 { margin: 16px 0 8px; font-size: 12px; font-weight: 600; color: #aeb8bf; }
 .keys h2:first-child { margin-top: 0; }
@@ -118,7 +118,9 @@ kbd { display: inline-block; min-width: 24px; padding: 3px 6px; margin-right: 4p
 .strip .green { fill: #2fe07c; }
 .strip text { font: 600 10px system-ui; fill: #cfd6da; text-anchor: middle; }
 .keys { z-index: 1; }
-/* Not enough width for alarms between the top panels, so they go below. */
+/* Not enough width for alarms between the top panels, so they go below.
+   The buttons move to the middle of the gap between the bottom panels. */
 @media (max-width: 1220px) {
-  .alerts { top: 236px; z-index: 2; max-width: calc(100vw - 40px); }
+  .menu { left: calc(50% + 40px); }
+  .alerts { top: 206px; z-index: 2; max-width: calc(100vw - 40px); }
 }

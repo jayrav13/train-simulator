@@ -16,7 +16,7 @@ const kN = (x: number) => `${n(x / 1000)} kN`;
 const MW = (x: number) => `${n(x / 1e6, 1)} MW`;
 const rows = (list: string[][]) => list.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('');
 
-export const SECTIONS = ['run', 'score', 'driving', 'panel', 'signals', 'protection', 'brakes', 'power', 'grip', 'route', 'accuracy', 'credits'] as const;
+export const SECTIONS = ['run', 'score', 'driving', 'panel', 'signals', 'protection', 'sound', 'brakes', 'power', 'grip', 'route', 'accuracy', 'credits'] as const;
 
 export function infoHtml({ route, train, trip, origin, destination }: Pick<Simulation, 'route' | 'train' | 'trip' | 'origin' | 'destination'>): string {
   const { stations, speedLimits, signals } = route.data;
@@ -104,6 +104,21 @@ ${about.invented ? `<p>${about.invented}</p>
   ])}</table>
 <p>This automatic stop is called a penalty brake. It lasts until the train is stationary; then press <kbd>Z</kbd> to reset and release the brakes as usual. Automatic block signals enforce speed through the cab signal, but only controlled signals enforce a complete stop.</p></section>
 
+<section id="sound"><h2>Sounds</h2>
+<p>Sounds are short, and nothing plays in the background, so anything you hear means something. Press <kbd>M</kbd> or the speaker button to mute; the choice is remembered. Everything you can hear is also shown on screen.</p>
+<table>${rows([
+    ['Two notes falling', 'The cab signal dropped: press <kbd>Z</kbd>'],
+    ['Two notes rising', 'The cab signal improved'],
+    ['Ticks', 'A countdown is running. They get faster and higher in the last 2 seconds'],
+    ['Two quick notes the same', 'Too fast: brake. Repeats until you brake to at least ' + n(SAFETY.suppression * 100) + '%. Over the signal limit, ticks follow instead'],
+    ['High, low, high', 'The alerter wants <kbd>Z</kbd> or any control'],
+    ['Click with a soft note', 'Alarm answered'],
+    ['Three notes falling, with air', 'Penalty brake: the train is stopping itself'],
+    ['Thump and air', 'Emergency brake'],
+    ['Small clicks', 'A lever leaving 0%, passing each 10%, or reaching its end, which sounds deeper'],
+    ['Four notes rising', 'You have arrived'],
+  ])}</table></section>
+
 <section id="brakes"><h2>Air brakes</h2>
 <p>A pipe charged to ${AIR.pipe} psi runs the length of the train. Lowering its pressure applies the brakes, so a broken pipe stops the train. Full service lowers it by ${AIR.fullReduction} psi and puts ${AIR.fullCylinder} psi in the cylinders; emergency empties it and gives ${AIR.emergencyCylinder} psi. Each change travels from car to car, and the brakes can be released in steps.</p>
 <p>The locomotive's motors take over its share of normal braking above walking pace and return energy to the wire. They do not help in emergency. Each application uses air: the compressor starts below ${AIR.mainMin} psi and stops at ${AIR.mainMax} psi. The separate locomotive brake (<kbd>E</kbd> / <kbd>Q</kbd>) holds only the locomotive.</p></section>
@@ -141,7 +156,8 @@ ${about.invented ? `<p>${about.invented}</p>
 <p><b>Sky and light:</b> the sky is calculated from how air scatters sunlight, with clouds made by rule. The sun always stands where it would on a summer morning, about ${n(SUN_HEIGHT)}° up in the south-east, and does not move. The aerial photos were taken in sunlight, so some shadows in them do not match the ones drawn here.</p>
 <p><b>Overhead wires:</b> the contact wire runs at the height of the raised pantograph. ${about.wires}</p>
 <p><b>Trains:</b> the models are the work of hobbyists, adjusted here to the real length, width and height. The wheels turn at the simulated wheel speed, so you can see them slip or slide. The spacing of the trucks follows the models and differs slightly from the physics.</p>
-<p><b>Not there yet:</b> ${about.missing}, accurate station buildings, water, falling rain, night, a driver's cab, sound, and stops on the way: a through trip is not asked to stop in between.</p></section>
+<p><b>Sounds:</b> made up for this simulator, to be quick and friendly. Real cab alarms are different, and harsher.</p>
+<p><b>Not there yet:</b> ${about.missing}, accurate station buildings, water, falling rain, night, a driver's cab, a horn and bell, motor and wheel sounds, and stops on the way: a through trip is not asked to stop in between.</p></section>
 
 <section id="credits"><h2>Credits</h2>
 <p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors, ODbL. Elevation: USGS 3DEP. Aerial photos: USDA National Agriculture Imagery Program, through USGS The National Map. Cab signal codes: Wikipedia. Locomotive figures: Siemens and Wikipedia.</p>

@@ -125,6 +125,14 @@ describe('enforcement', () => {
     expect(s.safety.pending).not.toBeNull();
   });
 
+  it('warns about the track limit even while a signal waits to be acknowledged', () => {
+    const t = setup(2000, 40 + SAFETY.alarmOver + 1, line(-1, [{ s: 0, mph: 40 }]));
+    t.signals.update([{ front: 6550, rear: 6500 }]);
+    t.safety.step(24 * DT);
+    expect(t.safety).toMatchObject({ alarm: 'track-speed', penalty: null });
+    expect(t.safety.pending).not.toBeNull();
+  });
+
   it('holds the countdown while stationary', () => {
     const s = setup(2000, 0);
     s.train.controls.brake = 1;

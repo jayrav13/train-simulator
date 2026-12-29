@@ -11,6 +11,7 @@
 - `route.json` stores tracks from south to north, and `directions.north` and `.south` for what depends on the way you run. Use `routeFor(file, direction)`: chainage `s` always increases in the direction of travel. Scenery chainages are northbound; convert with `route.locate`.
 - A run is a `Trip` from `data/<region>/trips.json`. `begin` in `src/main.ts` replaces everything that belongs to one trip; the world is built once per region.
 - `sim.score` scores each trip from the rules in `SCORE`. Saved trips keep the points they were given, so if the rules change enough to make old scores unfair, change the storage key's version in `src/ui/career.ts`.
+- Sounds are short cues, friendly and quick like a chess.com move, never background noise. `Cues` (`src/audio/cues.ts`) decides when, `src/audio/sounds.ts` how; a new one also goes in the Sounds table in Info.
 - Vehicle constants live in `src/sim/config.ts`, each tagged `[sourced]` with the source, or `[estimated]`.
 - Every third-party asset goes in `assets/CREDITS.md`.
 

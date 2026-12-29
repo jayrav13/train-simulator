@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { Cues } from './audio/cues';
+import { Sounds } from './audio/sounds';
 import { Keyboard } from './input/keyboard';
 import { Cameras, type CameraMode } from './render/cameras';
 import { installHaze } from './render/haze';
@@ -55,6 +57,8 @@ async function main() {
   const signalPanel = new SignalPanel();
   const menus = new Menus();
   const career = new Career();
+  const sounds = new Sounds();
+  for (const event of ['keydown', 'click']) addEventListener(event, () => void sounds.wake(), true);
   const careerPage = new CareerPage(career, REGIONS);
 
   /** The region in memory. */
@@ -112,7 +116,7 @@ async function main() {
     menus.describe(sim);
     if (auto) sim.autopilot = new Driver(sim.train, sim.destination);
     owed = 0;
-    run = { sim, view, leader, signals, group, choice, reported: false };
+    run = { sim, view, leader, signals, group, choice, cues: new Cues(sim), reported: false };
     pause(false);
     if (loading.open) {
       // Draw it unseen until the ground photos around the train have arrived.
@@ -126,7 +130,7 @@ async function main() {
   const begin = (choice: Choice) => { start(choice).catch(failed); };
   type Run = {
     sim: Simulation; view: TrainView; leader: TrainView | null; signals: SignalsView; group: THREE.Group;
-    choice: Choice;
+    choice: Choice; cues: Cues;
     /** Whether the score has been shown and saved */
     reported: boolean;
   };
@@ -175,6 +179,14 @@ async function main() {
     const b = document.querySelector<HTMLButtonElement>(selector)!;
     b.addEventListener('click', () => { b.blur(); action(); });
   };
+  const muteButton = document.querySelector<HTMLButtonElement>('#mute-button')!;
+  const showMuted = () => {
+    muteButton.setAttribute('aria-pressed', String(sounds.muted));
+    muteButton.title = sounds.muted ? 'Turn sound on' : 'Mute';
+  };
+  const mute = () => { sounds.muted = !sounds.muted; showMuted(); };
+  showMuted();
+  button('#mute-button', mute);
   button('#rail-button', changeRail);
   button('#direction-button', changeDirection);
   button('#trips-button', () => chooser.change());
@@ -192,8 +204,10 @@ async function main() {
     KeyP: () => pause(!paused),
   };
   // Nothing to act on until the first trip has begun.
-  const keyboard = new Keyboard(Object.fromEntries(
-    Object.entries(actions).map(([key, act]) => [key, () => { if (run && !loading.open) act(); }])));
+  const keyboard = new Keyboard({
+    ...Object.fromEntries(Object.entries(actions).map(([key, act]) => [key, () => { if (run && !loading.open) act(); }])),
+    KeyM: mute,
+  });
 
   // ?from=Hamilton&to=Trenton skips the launch screen, and ?auto drives.
   const query = new URLSearchParams(location.search);
@@ -253,6 +267,7 @@ async function main() {
     place.world.update(camera.position, cameras.subject);
     hud.update(sim, fps);
     signalPanel.update(sim);
+    for (const cue of run.cues.next()) sounds.play(cue);
     picture.render(scene, camera);
   };
   renderer.setAnimationLoop(frame);
@@ -265,7 +280,7 @@ async function main() {
       sim: {
         get world() { return run!.sim; },
         get train() { return run!.sim.train; },
-        cameras, renderer, camera, scene, picture, sky,
+        cameras, sounds, renderer, camera, scene, picture, sky,
         /**
          * Let the scripted driver finish the trip while timing every frame, including the graphics
          * card's work, which the browser's own frame rate hides. Runs `rate` times faster than life,

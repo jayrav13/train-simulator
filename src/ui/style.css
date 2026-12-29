@@ -55,6 +55,11 @@ footer a { color: inherit; }
 button { padding: 7px 8px 7px 14px; font: 600 14px system-ui, sans-serif; color: inherit; background: #11171ccc; border: 1px solid #ffffff33; border-radius: 8px; cursor: pointer; }
 button:hover, button[aria-expanded=true] { background: #2b3741; }
 button kbd { margin: 0 0 0 6px; }
+#mute-button { display: flex; align-items: center; padding-left: 10px; }
+#mute-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#mute-button .horn { fill: currentColor; }
+#mute-button[aria-pressed=true] .on, #mute-button[aria-pressed=false] .off { display: none; }
+#mute-button[aria-pressed=true] { color: #ffb02e; }
 #info, #career { width: min(1040px, 94vw); height: min(820px, 90vh); padding: 0; color: #e9edef; background: #161d23; border: 1px solid #ffffff26; border-radius: 12px; }
 #info[open], #career[open] { display: flex; flex-direction: column; }
 #info::backdrop, #career::backdrop { background: #000a; }

@@ -84,18 +84,22 @@ export class Safety {
     if (this.speeding > SAFETY.brakeWithin) penalty ??= 'cab-speed';
 
     // Civil speed: the limit under the train, and braking curves to lower ones ahead.
+    // These come before the cab signal's alarms, which have countdowns of their own on screen.
     const civil = route.limitOver(rear, front);
+    let speed: Alarm | null = null;
     this.track = civil;
     this.limit = Math.min(civil, cab.mph);
     this.limitedBy = cab.mph < civil ? 'signal' : 'track';
-    if (v > (civil + SAFETY.alarmOver) * MPH) alarm ??= 'track-speed';
+    if (v > (civil + SAFETY.alarmOver) * MPH) speed = 'track-speed';
     if (v > (civil + SAFETY.penaltyOver) * MPH) penalty ??= 'track-speed';
     for (const l of route.data.speedLimits) {
       if (l.s <= front || l.mph >= civil) continue;
       const target = l.mph * MPH;
-      if (v > curveSpeed(target, l.s - front, SAFETY.alarmDelay) + SAFETY.alarmOver * MPH) alarm ??= 'curve';
+      if (v > curveSpeed(target, l.s - front, SAFETY.alarmDelay) + SAFETY.alarmOver * MPH) speed ??= 'curve';
       if (v > curveSpeed(target, l.s - front, SAFETY.penaltyDelay) + SAFETY.alarmOver * MPH) penalty ??= 'curve';
     }
+
+    alarm = speed ?? alarm;
 
     // Positive stop at home signals.
     const stop = signals.nextStop(front, true);

@@ -11,6 +11,10 @@ export class Keyboard {
   constructor(actions: Record<string, () => void>) {
     window.addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.code === 'KeyM') {
+        if (!e.repeat) actions.KeyM?.();
+        return;
+      }
       // While a page is open, only its own key works; the rest scroll or type as normal.
       if (document.querySelector('dialog[open]')) {
         const own = document.querySelector('#info[open]') ? 'KeyI' : document.querySelector('#career[open]') ? 'KeyC' : null;

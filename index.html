@@ -24,15 +24,12 @@
     </div>
   </div>
   <section class="panel" id="trip" aria-labelledby="trip-title">
-    <header><h2 id="trip-title">Navigation</h2><button id="trips-button" type="button" aria-haspopup="dialog">Change trip <kbd>N</kbd></button></header>
+    <header><h2 id="trip-title" data-hud="trip"></h2><button id="trips-button" type="button" aria-haspopup="dialog">Change trip <kbd>N</kbd></button></header>
+    <p class="away"><b data-hud="away"></b> <span data-hud="place"></span></p>
+    <p class="hint" data-hud="hint" role="status"></p>
     <dl class="details">
-      <dt>Trip</dt><dd data-hud="trip"></dd>
       <dt>Next limit</dt><dd data-hud="next"></dd>
-      <dt>Station</dt><dd data-hud="station"></dd>
-      <dt>Grade</dt><dd data-hud="grade"></dd>
-      <dt>Motors</dt><dd data-hud="effort"></dd>
-      <dt>Rail</dt><dd data-hud="rail"></dd>
-      <dt>Direction</dt><dd data-hud="direction"></dd>
+      <dt data-hud="viaLabel">Passing</dt><dd data-hud="via"></dd>
     </dl>
     <div class="score" role="group" aria-label="Score">
       <p><b data-hud="score"></b><small data-hud="scoreLabel"></small></p>
@@ -56,6 +53,21 @@
       <div class="brake"><h2>Brake</h2><svg data-dial="brake"></svg><output data-hud="brakeValue"></output></div>
       <div class="brake"><h2>Loco brake</h2><svg data-dial="independent"></svg><output data-hud="independentValue"></output></div>
     </div>
+    <div class="row settings">
+      <p title="Pull of the motors, or their braking"><small>Motors</small><span data-hud="effort"></span></p>
+      <button id="rail-button" type="button" title="Change the rail and weather" data-hud="railButton">
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <g class="dry"><circle cx="10" cy="10" r="3.6"/><path d="M10 1.5v2.6M10 15.9v2.6M1.5 10h2.6M15.9 10h2.6M4 4l1.8 1.8M14.2 14.2L16 16M16 4l-1.8 1.8M5.8 14.2L4 16"/></g>
+          <path class="wet" d="M10 2.5C7 7 5 9.3 5 12.2a5 5 0 0 0 10 0C15 9.3 13 7 10 2.5Z"/>
+          <path class="leaves" d="M3.5 16.5C3 8 8 3.5 16.5 3.5 17 12 12 16.5 6 14M3.5 16.5L11 9"/>
+        </svg>
+        <span><small>Rail</small><span data-hud="rail"></span></span><kbd>O</kbd>
+      </button>
+      <button id="direction-button" type="button" data-hud="directionButton">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17V3.5M4.5 9L10 3.5 15.5 9"/></svg>
+        <span><small>Direction</small><span data-hud="direction"></span></span><kbd>R</kbd>
+      </button>
+    </div>
     <dl class="gauges" aria-label="Air pressures in psi">
       <div><dt>Equal.</dt><dd data-hud="equalizing"></dd></div>
       <div><dt>Pipe</dt><dd data-hud="pipe"></dd></div>
@@ -69,7 +81,7 @@
   <section class="panel" id="signal" aria-label="Next signal">
     <div class="head" role="img"><s class="green"></s><s class="yellow"></s><s class="red"></s></div>
     <div class="about">
-      <h2>Next signal</h2>
+      <h2>Next signal<span title="Slope under the train">Grade <span data-hud="grade"></span></span></h2>
       <p><b data-signal="name"></b> <span data-signal="away"></span></p>
       <p data-signal="reason"></p>
     </div>

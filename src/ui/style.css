@@ -100,7 +100,7 @@ kbd { display: inline-block; min-width: 24px; padding: 3px 6px; margin-right: 4p
 #signal[data-lamp=red] .head .red { background: #ff3b2b; box-shadow: 0 0 12px #ff3b2b; }
 #signal:is([data-lamp=yellow], [data-lamp=yellow-green]) .head .yellow { background: #ffc02e; box-shadow: 0 0 12px #ffc02e; }
 #signal:is([data-lamp=green], [data-lamp=yellow-green]) .head .green { background: #2fe07c; box-shadow: 0 0 12px #2fe07c; }
-#signal h2 { margin: 0 0 2px; font-size: 12px; font-weight: 600; color: #aeb8bf; }
+#signal h2 { display: flex; justify-content: space-between; margin: 0 0 2px; font-size: 12px; font-weight: 600; color: #aeb8bf; }
 #signal .about p { margin: 0; }
 #signal .about b { font-size: 18px; }
 #signal [data-signal=reason] { margin-top: 4px; min-height: 2.8em; }
@@ -138,6 +138,29 @@ kbd { display: inline-block; min-width: 24px; padding: 3px 6px; margin-right: 4p
 button.main { color: #10202b; background: #8fd0fb; border-color: transparent; }
 button.main:hover { background: #b5e0fd; }
 dialog button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+/* The Navigation panel */
+#trip h2 { font-size: 14px; }
+.away { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 18px; color: #cfd6da; }
+.away b { font-size: 48px; line-height: 1; letter-spacing: -.02em; color: #fff; white-space: nowrap; }
+.hint { margin: 6px 0 0; font-weight: 600; color: #ffb02e; }
+.hint:empty { display: none; }
+.details [hidden] { display: none; }
+/* Motors, rail and direction, below the dials */
+#dials .settings { margin-top: 12px; }
+#dials .settings > * { display: flex; align-items: center; gap: 7px; width: 124px; min-width: 0; height: 42px; margin: 0; padding: 4px 8px; border-radius: 6px; font-size: 13px; line-height: 1.25; text-align: left; }
+#dials .settings > p { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; background: #0009; font-weight: 600; white-space: nowrap; }
+#dials .settings small { display: block; font-size: 11px; font-weight: 400; color: #aeb8bf; }
+#dials .settings button { background: #ffffff14; }
+#dials .settings button:hover { background: #ffffff2b; }
+#dials .settings svg { flex: none; width: 18px; fill: none; stroke: #fff; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#dials .settings circle { fill: none; }
+#dials .settings kbd { margin: 0 0 0 auto; min-width: 20px; padding: 2px 4px; font-size: 11px; }
+#rail-button:not([data-rail=dry]) .dry, #rail-button:not([data-rail=wet]) .wet, #rail-button:not([data-rail=leaves]) .leaves { display: none; }
+#direction-button[aria-disabled=true] { cursor: default; }
+#direction-button[aria-disabled=true]:hover { background: #ffffff14; }
+#direction-button[aria-disabled=true] :is(svg, kbd) { opacity: .35; }
+#direction-button[data-reverse=true] { background: #ffb02e33; border-color: #ffb02e; }
+#direction-button[data-reverse=true] svg { transform: rotate(180deg); }
 /* The score, in the Navigation panel */
 .score { display: grid; grid-template-columns: 78px repeat(3, 1fr); gap: 12px; align-items: end; margin-top: 10px; padding-top: 10px; border-top: 1px solid #ffffff26; font-size: 12px; }
 .score p { margin: 0; }
@@ -180,5 +203,5 @@ dialog button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   .menu { left: calc(50% + 40px); }
   .menu kbd { display: none; }
   .menu button { padding: 7px 10px; }
-  .alerts { top: 308px; z-index: 2; max-width: calc(100vw - 40px); }
+  .alerts { top: 256px; z-index: 2; max-width: calc(100vw - 40px); }
 }

@@ -1,0 +1,32 @@
+import { expect, it } from 'vitest';
+import { Train } from '../src/sim/train';
+import { heading, reverserLock } from '../src/ui/navigation';
+import { CONSIST, setSpeed, straightRoute } from './helpers';
+
+const destination = { name: 'Hamilton', s: 5000, mark: 5000, platform: [4700, 5020] as [number, number] };
+const at = (front: number, mph = 0) => {
+  const train = new Train(straightRoute(), CONSIST, front);
+  if (mph) setSpeed(train, mph);
+  return train;
+};
+
+it('shows the distance to the destination, finely when standing near it', () => {
+  expect(heading({ destination, train: at(1000, 60) })).toEqual({ away: '2.5 mi', place: 'to Hamilton', hint: '' });
+  expect(heading({ destination, train: at(4996.4) })).toMatchObject({ away: '3.6 m', place: 'to Hamilton', hint: '' });
+});
+
+it('says how to get back after running past', () => {
+  expect(heading({ destination, train: at(5300, 40) })).toMatchObject({ away: '300 m', place: 'past Hamilton', hint: 'Stop, then reverse to the mark' });
+  const train = at(5300);
+  expect(heading({ destination, train }).hint).toContain('Press R');
+  train.controls.reverser = -1;
+  expect(heading({ destination, train }).hint).toContain('In reverse');
+});
+
+it('says why the direction cannot be changed', () => {
+  expect(reverserLock(at(1000))).toBeNull();
+  expect(reverserLock(at(1000, 20))).toContain('Stop');
+  const train = at(1000);
+  train.controls.throttle = 0.2;
+  expect(reverserLock(train)).toContain('power');
+});

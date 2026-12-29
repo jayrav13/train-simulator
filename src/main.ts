@@ -20,6 +20,7 @@ import { CareerPage } from './ui/career-page';
 import { DoneScreen } from './ui/done';
 import { Hud } from './ui/hud';
 import { Menus } from './ui/menus';
+import { reverserLock } from './ui/navigation';
 import { SignalPanel } from './ui/signal-panel';
 import { TripChooser, type Choice } from './ui/trip-chooser';
 
@@ -108,21 +109,34 @@ async function start() {
     done.show(choice, result, best, !sim.assisted);
   };
   const openCareer = () => careerPage.toggle(run!.choice);
-  const careerButton = document.querySelector<HTMLButtonElement>('#career-button')!;
-  careerButton.addEventListener('click', () => { careerButton.blur(); openCareer(); });
-  const tripsButton = document.querySelector<HTMLButtonElement>('#trips-button')!;
-  tripsButton.addEventListener('click', () => { tripsButton.blur(); chooser.change(); });
 
   let paused = false;
   const pause = (on: boolean) => { paused = on; status.textContent = on ? 'Paused' : ''; };
   const look = (m: CameraMode) => () => { cameras.mode = m; };
+  const changeRail = () => {
+    const order = ['dry', 'wet', 'leaves'] as const;
+    const { train } = run!.sim;
+    train.rail = order[(order.indexOf(train.rail) + 1) % order.length];
+  };
+  const changeDirection = () => {
+    const { train } = run!.sim;
+    const lock = reverserLock(train);
+    if (lock) hud.say(lock);
+    else train.controls.reverser = train.controls.reverser === 1 ? -1 : 1;
+  };
+  /** Give focus back to the page after a click, so Space brakes instead of pressing the button again. */
+  const button = (selector: string, action: () => void) => {
+    const b = document.querySelector<HTMLButtonElement>(selector)!;
+    b.addEventListener('click', () => { b.blur(); action(); });
+  };
+  button('#rail-button', changeRail);
+  button('#direction-button', changeDirection);
+  button('#trips-button', () => chooser.change());
+  button('#career-button', openCareer);
   const keyboard = new Keyboard({
     Digit1: look('chase'), Digit2: look('front'), Digit3: look('trackside'),
-    KeyO: () => {
-      const order = ['dry', 'wet', 'leaves'] as const;
-      const { train } = run!.sim;
-      train.rail = order[(order.indexOf(train.rail) + 1) % order.length];
-    },
+    KeyO: changeRail,
+    KeyR: changeDirection,
     KeyZ: () => run!.sim.safety.acknowledge(),
     KeyT: () => signalPanel.toggleStrip(),
     KeyH: () => menus.toggleHelp(),

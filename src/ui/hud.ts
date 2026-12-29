@@ -4,6 +4,7 @@ import type { Simulation } from '../sim/simulation';
 import { total } from '../sim/score';
 import { MPH } from '../sim/units';
 import { Dial } from './dial';
+import { heading, reverserLock } from './navigation';
 import { distance, duration, offMark } from './units';
 
 /** `cab` and `track` are the limits in force, mph. */
@@ -29,6 +30,8 @@ export class Hud {
   private readonly dials: Record<string, Dial> = {};
   private slipUntil = 0;
   private roughUntil = 0;
+  private message = '';
+  private messageUntil = 0;
 
   constructor(root: HTMLElement) {
     root.querySelectorAll<HTMLElement>('[data-hud]').forEach((e) => { this.out[e.dataset.hud!] = e; });
@@ -38,6 +41,12 @@ export class Hud {
   private set(key: string, text: string) {
     const e = this.out[key];
     if (e.textContent !== text) e.textContent = text;
+  }
+
+  /** Show a short message for a moment, unless something more urgent is up. */
+  say(text: string) {
+    this.message = text;
+    this.messageUntil = performance.now() + 2500;
   }
 
   private countdown(key: 'ack' | 'slow', time: Countdown | null) {
@@ -83,7 +92,8 @@ export class Hud {
     this.set('alarm', safety.penalty
       ? `Penalty brake: ${PENALTY[safety.penalty]}. ${halted ? 'Press Z to reset' : 'Wait for the train to stop'}`
       : safety.alarm ? alarmText(safety.alarm, safety)
-        : wait ? 'Signal at stop: wait for it to clear' : '');
+        : performance.now() < this.messageUntil ? this.message
+          : wait ? 'Signal at stop: wait for it to clear' : '');
     this.out.alarm.dataset.kind = safety.penalty ? 'penalty' : safety.alarm ? 'alarm' : 'info';
 
     this.countdown('ack', safety.pending);
@@ -94,22 +104,22 @@ export class Hud {
     const next = route.nextLimitChange(front);
     this.set('next', next ? `${next.mph} mph in ${distance(next.s - front)}` : 'no change ahead');
 
-    const stopped = Math.abs(speed) < 0.01;
-    this.set('trip', `${sim.origin.name} to ${sim.destination.name}`);
-    const { destination } = sim;
-    const st = front > destination.mark ? destination : route.nextStation(front, stopped ? 30 : 0) ?? destination;
-    const left = st.mark - front;
-    if (stopped && Math.abs(left) < 30) {
-      const off = Math.abs(left).toFixed(1);
-      this.set('station', `At ${st.name}, ${off} m ${left >= 0 ? 'short' : 'past'}`);
-    } else if (left < 0) this.set('station', `${distance(-left)} past ${st.name}`);
-    else this.set('station', `${st.name} in ${distance(left)}${st === destination ? '' : ', no stop'}`);
+    const { origin, destination } = sim;
+    this.set('trip', `${origin.name} to ${destination.name}`);
+    const { away, place, hint } = heading(sim);
+    this.set('away', away);
+    this.set('place', place);
+    this.set('hint', hint);
+    const via = route.data.stations.find((st) => st.mark > front && st.mark > origin.mark && st.mark < destination.mark);
+    this.out.via.hidden = this.out.viaLabel.hidden = !via;
+    if (via) this.set('via', `${via.name} in ${distance(via.mark - front)}, no stop`);
 
-    this.set('grade', `${(route.grade((front + rear) / 2) * 100).toFixed(2)}%`);
+    const slope = route.grade((front + rear) / 2) * 100;
+    this.set('grade', Math.abs(slope) < 0.005 ? 'level' : `${Math.abs(slope).toFixed(2)}% ${slope > 0 ? 'up' : 'down'}`);
     const { brakes } = train;
     this.set('effort', train.electricBrake > 500
-      ? `${Math.round(train.electricBrake / 1000)} kN electric brake`
-      : `${Math.round(train.deliveredEffort / 1000)} kN`);
+      ? `${Math.round(train.electricBrake / 1000)} kN braking`
+      : `${Math.round(Math.abs(train.deliveredEffort) / 1000)} kN`);
     this.set('equalizing', brakes.equalizing.toFixed(0));
     this.set('pipe', brakes.pipe[0].toFixed(0));
     this.set('last', brakes.pipe[brakes.count - 1].toFixed(0));
@@ -121,8 +131,15 @@ export class Hud {
     this.out.slip.classList.toggle('on', train.time < this.slipUntil);
     this.out.sand.classList.toggle('on', c.sand);
     this.out.compressor.classList.toggle('on', brakes.compressor);
-    this.set('rail', train.rail === 'leaves' ? 'Leaves on rail' : train.rail === 'wet' ? 'Wet' : 'Dry');
+    this.out.railButton.dataset.rail = train.rail;
+    this.set('rail', train.rail === 'leaves' ? 'Leaves' : train.rail === 'wet' ? 'Wet' : 'Dry');
     this.set('direction', c.reverser === 1 ? 'Forward' : 'Reverse');
+    const lock = reverserLock(train);
+    const direction = this.out.directionButton;
+    direction.dataset.reverse = String(c.reverser === -1);
+    direction.setAttribute('aria-disabled', String(lock !== null));
+    const title = lock ?? 'Change direction';
+    if (direction.title !== title) direction.title = title;
     this.set('throttleValue', `${Math.round(c.throttle * 100)}%`);
     this.set('brakeValue', c.emergency ? 'EMERGENCY' : train.penalty ? 'PENALTY' : `${Math.round(c.brake * 100)}%`);
     this.set('independentValue', `${Math.round(c.independent * 100)}%`);

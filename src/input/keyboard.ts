@@ -26,7 +26,6 @@ export class Keyboard {
         if (!c.emergency) Object.assign(c, { emergency: true, throttle: 0 });
         else if (Math.abs(train.speed) < 0.01) Object.assign(c, { emergency: false, brake: 1 });
       }
-      if (e.code === 'KeyR' && Math.abs(train.speed) < 0.01 && c.throttle === 0) c.reverser = c.reverser === 1 ? -1 : 1;
       actions[e.code]?.();
     });
     window.addEventListener('keyup', (e) => this.held.delete(e.code));

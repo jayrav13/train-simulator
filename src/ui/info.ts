@@ -31,7 +31,7 @@ export function infoHtml({ route, train, trip, origin, destination }: Pick<Simul
   return `
 <section id="run"><h2>The run</h2>
 <p>You drive an Amtrak ACS-64 electric locomotive with ${coaches} Amfleet I coaches ${way} from ${origin.name} to ${destination.name} on the Northeast Corridor, ${n(km, 1)} km (${n(km / 1.609344, 1)} miles). The train is ${n(train.length)} m long and weighs about ${n(tonnes)} tonnes.</p>
-<p>${trip.held.length ? `The signal at the end of the ${origin.name} platform is red at first. Wait for it to clear. ` : ''}${traffic ? `Another train ${traffic.departAt < 0 ? 'has just left' : 'leaves'} ${traffic.station} ahead of you and calls at ${traffic.callsAt}, so expect to slow down behind it. ` : ''}Stop with the front of the train within ${ON_MARK} m of the station mark to arrive; the panel shows how far off you are.</p>
+<p>${trip.held.length ? `The signal at the end of the ${origin.name} platform is red at first. Wait for it to clear. ` : ''}${traffic ? `Another train ${traffic.departAt < 0 ? 'has just left' : 'leaves'} ${traffic.station} ahead of you and calls at ${traffic.callsAt}, so expect to slow down behind it. ` : ''}Stop with the front of the train within ${ON_MARK} m of the station mark to arrive; the panel shows how far off you are. If you run past, stop, press <kbd>R</kbd> and back up.</p>
 <p>You can run between any two of Trenton, Hamilton and Princeton Junction, either way. Choose at launch, after arriving, or at any time with <kbd>N</kbd>. Each trip starts with a new train at the platform. To skip the choice, add for example <code>?from=Hamilton&amp;to=Trenton</code> to the address.</p></section>
 
 <section id="score"><h2>Your score</h2>
@@ -52,11 +52,11 @@ export function infoHtml({ route, train, trip, origin, destination }: Pick<Simul
 <li>Brake early with <kbd>D</kbd>. A full service stop from 100 mph takes roughly 1.2 km on dry rail. 30 to 60% is a comfortable stop.</li>
 <li>Ease the brake off as you slow, so the train stops gently at the mark.</li>
 </ol>
-<p><b>Emergency</b> (<kbd>Space</kbd>) empties the brake pipe and cannot be undone until you stop. Press <kbd>Space</kbd> again, release the brakes, then wait for the pipe to refill. Reversing (<kbd>R</kbd>) works only when stopped with power off. Press <kbd>H</kbd> for every key.</p>
+<p><b>Emergency</b> (<kbd>Space</kbd>) empties the brake pipe and cannot be undone until you stop. Press <kbd>Space</kbd> again, release the brakes, then wait for the pipe to refill. Reversing (<kbd>R</kbd>, or the Direction button) works only when stopped with power off. Press <kbd>H</kbd> for every key.</p>
 <p>Add <code>?auto</code> to the address to watch a scripted driver, or open <a href="/profile.html" target="_blank">the route profile</a> for a map, grades and curves.</p></section>
 
 <section id="panel"><h2>Reading the panel</h2>
-<p>Your speed and limits are at the top right, and the Navigation panel at the top left covers what is ahead and your score. The three dials at the bottom left show how much power, train brake and locomotive brake you are asking for, with the pressures and warning lamps below them.</p>
+<p>Your speed and limits are at the top right, and the Navigation panel at the top left shows how far it is to your destination, the next change of limit and your score. The three dials at the bottom left show how much power, train brake and locomotive brake you are asking for, with the motors, rail, direction, pressures and warning lamps below them. Click Rail or Direction to change it.</p>
 <table>${rows([
     ['Speed', 'Turns red when you are over the limit that applies.'],
     ['Signal / Track', 'Your two speed limits. The lower one applies, and is shown larger. The track limit rises only once the whole train has passed into the faster section.'],
@@ -66,7 +66,8 @@ export function infoHtml({ route, train, trip, origin, destination }: Pick<Simul
     ['Car cyl. / Loco cyl.', 'Brake cylinder pressure, which presses the brakes on. The locomotive shows less while its motors do the braking.'],
     ['Main', 'Air supply for all of it, refilled by the compressor.'],
     ['Motors', 'Pulling force at the wheels, or electric braking force.'],
-    ['Grade', 'Slope under the train; positive is uphill.'],
+    ['Direction', 'Forward or reverse. Dimmed when it cannot be changed: stop and set power to 0% first.'],
+    ['Grade', 'Slope under the train, shown with the next signal.'],
   ])}</table><p>Pressures are in psi.</p>
 <p>At the bottom right is the next signal, how far away it is and why it shows what it does. The strip in it covers the next 3 miles: you are the white arrow, the orange block is the train ahead, and the lights are the next three signals (R red, Y yellow, YG yellow and green, G green). Real drivers cannot see the train ahead, so press <kbd>T</kbd> to hide the strip.</p></section>
 

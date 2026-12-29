@@ -15,10 +15,12 @@ body { margin: 0; overflow: hidden; background: #b9cfe0; color: #f2f4f5; font: 1
 .by-signal i { color: #fff; background: #11171c; outline: 1px solid #ffffffb0; }
 .limits[data-by=signal] .by-signal, .limits[data-by=track] .by-track { color: #fff; font-weight: 600; }
 .limits[data-by=signal] .by-signal i, .limits[data-by=track] .by-track i { font-size: 32px; padding: 7px 8px; opacity: 1; outline-width: 2px; }
-#dials { left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; gap: 14px; padding: 12px 18px; }
-#dials > div { width: 124px; text-align: center; --ink: #f0a04b; }
-#dials > .power { --ink: #5cc489; }
-#dials h2 { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: #cfd6da; }
+#dials { left: 50%; bottom: 20px; transform: translateX(-50%); padding: 12px 18px; }
+#dials .row { display: flex; gap: 14px; }
+#trip { top: 20px; left: 20px; width: 360px; }
+#dials .row > div { width: 124px; text-align: center; --ink: #f0a04b; }
+#dials .row > .power { --ink: #5cc489; }
+#dials h2, #trip h2 { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: #cfd6da; }
 #dials svg { display: block; width: 100%; }
 #dials path { fill: none; }
 #dials .scale { stroke: #ffffff2b; stroke-width: 8; }
@@ -28,15 +30,15 @@ body { margin: 0; overflow: hidden; background: #b9cfe0; color: #f2f4f5; font: 1
 #dials text { font: 600 10px system-ui; fill: #aeb8bf; text-anchor: middle; }
 #dials output { display: block; margin-top: 2px; padding: 3px 0; border-radius: 5px; font: 600 20px/26px ui-monospace, monospace; color: var(--ink); background: #0009; }
 #dials output.forced { font-size: 16px; color: #fff; background: #d6281e; }
-.gauges { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0; }
+.gauges { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 14px; margin: 12px 0 0; }
 .gauges div { display: flex; align-items: baseline; justify-content: space-between; padding: 3px 8px; border-radius: 5px; background: #0009; }
 .gauges dt { font-size: 11px; }
 .gauges dd { font: 600 18px/1.4 ui-monospace, monospace; color: #a9e3c1; }
-.lamps { display: flex; gap: 6px; margin-top: 8px; }
+.lamps { display: flex; gap: 14px; margin-top: 8px; }
 .lamps span { flex: 1; text-align: center; font-size: 11px; padding: 2px 0; border-radius: 4px; background: #ffffff14; color: #8d979e; }
 .lamps .on { background: #cfe3f1; color: #111; }
 .lamps .warn.on { background: #ffb02e; }
-.details { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 10px 0 0; }
+.details { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 6px 0 0; }
 dt { color: #aeb8bf; }
 dd { margin: 0; text-align: right; }
 footer { position: fixed; right: 0; bottom: 0; padding: 4px 12px; background: #11171c99; font-size: 12px; }
@@ -74,7 +76,7 @@ button kbd { margin: 0 0 0 6px; }
 kbd { display: inline-block; min-width: 24px; padding: 3px 6px; margin-right: 4px; font: 600 12px/1.2 ui-monospace, monospace; text-align: center; border: 1px solid #ffffff59; border-radius: 4px; background: #ffffff14; }
 @media (max-height: 640px) { .keys { padding-block: 10px 6px; } .keys p { margin-bottom: 4px; } .keys h2 { margin: 8px 0 4px; } }
 
-.cab { margin-bottom: 10px; padding: 5px 10px; border-radius: 5px; font-weight: 600; color: #111; background: #5cc489; }
+.cab { padding: 5px 10px; border-radius: 5px; font-weight: 600; color: #111; background: #5cc489; }
 .cab[data-level=caution] { background: linear-gradient(90deg, #ffc93c 50%, #5cc489 50%); }
 .cab[data-level=approach] { background: #ffc93c; }
 .cab[data-level=restricting] { background: #ff7d70; }
@@ -116,8 +118,8 @@ kbd { display: inline-block; min-width: 24px; padding: 3px 6px; margin-right: 4p
 .strip .green { fill: #2fe07c; }
 .strip text { font: 600 10px system-ui; fill: #cfd6da; text-anchor: middle; }
 .keys { z-index: 1; }
-/* Not enough height for both right-hand panels: the next signal moves to the top left. */
-@media (max-height: 780px) { #signal { right: auto; bottom: auto; left: 20px; top: 20px; width: 300px; } }
-/* Not enough width to keep the dials in the middle. */
-@media (max-width: 1220px) { #dials { left: 20px; transform: none; } .alerts { left: calc((100% - 380px) / 2); max-width: calc(100vw - 420px); } }
-@media (max-width: 1220px) and (max-height: 780px) { .alerts { top: 262px; z-index: 1; } }
+/* Not enough width to keep the dials in the middle, or alarms between the top panels. */
+@media (max-width: 1220px) {
+  #dials { left: 20px; transform: none; }
+  .alerts { top: 236px; z-index: 1; max-width: calc(100vw - 40px); }
+}

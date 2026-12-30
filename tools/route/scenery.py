@@ -6,7 +6,9 @@ from PIL import Image
 from scipy.ndimage import distance_transform_edt, gaussian_filter
 from shapely import LineString, Point, Polygon, STRtree, box, points, unary_union
 from shapely.affinity import rotate, translate
+from shapely.ops import substring
 
+import streets
 from config import CACHE, CONF
 
 ROAD_DEPTH = 1.1  # road deck thickness
@@ -120,7 +122,53 @@ def road_width(t):
     return lanes * LANE + (4.0 if kind.startswith("motorway") else 4.6), lanes
 
 
-def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses):
+def onward(node, start, out, length, ways, geometry):
+    """Where a road goes on from the end of a bridge: points every 5 m, straight on once the map has no more, and the
+    width of the road there, or None if there is none."""
+    at, p, width, used, slip = 0.0, [start], None, set(), False
+    while at < length:
+        if slip:
+            # The map takes a slip road to the middle of the road it joins. It ends beside that road.
+            path, others = LineString(p), [w for w in ways.get(node, []) if not w["tags"]["highway"].endswith("_link")]
+            if others:
+                room = max(streets.shape(w["tags"])[1] for w in others) / 2 + width / 2
+                p = [np.array(c) for c in substring(path, 0, max(path.length - room, 1)).coords]
+                out = unit(p[-1] - np.array(path.interpolate(max(path.length - room - 15, 0)).coords[0]))
+        best = None
+        for w in ways.get(node, []):
+            g = np.array(geometry(w))
+            for k in [k for k, n in enumerate(w["nodes"]) if n == node]:
+                for rest, nodes, back in ((g[k:], w["nodes"][k:], False), (g[k::-1], w["nodes"][k::-1], True)):
+                    if len(rest) > 1 and (w["id"], back) not in used and (w["id"], not back) not in used:
+                        fit = float(unit(rest[1] - rest[0]) @ out)
+                        if fit > 0.6 and (best is None or fit > best[0]):
+                            best = (fit, w, rest, nodes, back)
+        if best is None:
+            break
+        _, w, rest, nodes, back = best
+        link = w["tags"]["highway"].endswith("_link")
+        if slip and not link:
+            out = unit(rest[1] - rest[0])
+            break
+        used.add((w["id"], back))
+        if width is None:
+            width, slip = streets.shape(w["tags"])[1], link
+        p += list(rest[1:])
+        at += float(np.hypot(*np.diff(rest, axis=0).T).sum())
+        out, node = unit(rest[-1] - rest[-2]), nodes[-1]
+    line = LineString([*p, p[-1] + out * length])
+    q = np.array([line.interpolate(v).coords[0] for v in np.arange(0, length, 5.0)])
+    # Round the corners of the map a little, and still begin at the bridge.
+    return np.vstack([q[:1], gaussian_filter(q, (1, 0), mode="nearest")[1:]]), width
+
+
+def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses, ways):
+    grounded = {}
+    for w in ways:
+        if w["type"] == "way" and (s := streets.shape(w["tags"])) and s[0] != streets.PATH:
+            for n in set(w["nodes"]):
+                grounded.setdefault(n, []).append(w)
+
     decks, blocks, taken = [], [], []
     tracks = unary_union(lines)
     ways = [e for e in osm if e["type"] == "way" and "highway" in e["tags"] and e["tags"].get("bridge", "no") != "no"]
@@ -164,11 +212,15 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses):
             blocks.append(wall)
             if gap > 0.3 and kind == "road":
                 # Bring the raised road back down to the ground on a filled ramp.
-                p = xy[k] + out[k] * far[:, None]
+                p, wide = onward(w["nodes"][k], xy[k], out[k], far[-1] + 5, grounded, geometry)
+                if LineString(p).distance(tracks) < width / 2 + 5:
+                    print(f"{name}: a straight ramp, as the road goes on beside or below the track")
+                    p, wide = xy[k] + out[k] * far[:, None], None
                 h = tops[k] - RAMP * far
                 on = np.nonzero(h <= dem(*p.T) + 0.05)[0]
                 n = int(on[0]) + 1 if len(on) else len(far)
-                decks.append(slab(p[:n], h[:n], width / 2, "ramp", 9.0, lanes=lanes, oneway=t.get("oneway") == "yes"))
+                half = np.interp(far[:n], [0, max(far[n - 1], 1)], [width / 2, (wide or width) / 2])[:, None]
+                decks.append(slab(p[:n], h[:n], half, "ramp", 9.0, lanes=lanes, oneway=t.get("oneway") == "yes"))
         last, v = 0.0, 0.0
         choice = None
         while v < at[-1] - 8:

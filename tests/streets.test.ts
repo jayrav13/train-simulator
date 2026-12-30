@@ -75,6 +75,20 @@ describe.each(REGIONS.map((r) => r.id))('streets of %s', (id) => {
     expect(bays).toBeGreaterThan(5000);
   });
 
+  it('has room for cars along streets, clear of the tracks', () => {
+    let metres = 0;
+    for (const { at, square } of all) {
+      for (const line of square.kerbs) {
+        expect(line.length % 2).toBe(0);
+        const points = line.flatMap((v, i): [number, number][] => (i % 2 ? [] : [[v / 10, line[i + 1] / 10]]));
+        const p = walk(points);
+        metres += p[p.length - 1].s;
+        for (const { x, y } of p) expect(toTrack(at[0] * size + x, at[1] * size + y)).toBeGreaterThan(6);
+      }
+    }
+    expect(metres).toBeGreaterThan(10_000);
+  });
+
   it('keeps lines and crosswalks off the tracks, unless they pass below', () => {
     let close = 0;
     for (const { at, square } of all) {

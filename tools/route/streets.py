@@ -17,6 +17,8 @@ SHORTEST = 8.0  # of a marked stretch
 BAY = 2.7  # width of a parking bay, m
 DEEP = 5.5  # and its depth
 FROM_LANE = NARROW["parking_aisle"] / 2 + DEEP / 2  # middle of the lane to the middle of a bay
+PARKING = {"residential", "unclassified", "tertiary", "living_street"}  # streets with cars along them
+FROM_KERB = 1.2  # to the middle of a parked car, m
 ROW = 10  # bays kept together at most, so that each row lies in one square, more or less
 
 
@@ -157,10 +159,37 @@ def bays(ways, geometry, near, solid, trees):
     return [LineString([middle[r[0]] - along[r[0]] * BAY / 2, middle[r[-1]] + along[r[-1]] * BAY / 2]) for r in rows if len(r) > 1]
 
 
-def by_square(painted, marks, walks, rows, size, wanted):
+def kerbs(ways, geometry, near, solid, walks):
+    """Where cars stand along ordinary streets: lines through the middle of the cars, in the direction they face. The map
+    seldom says where parking is allowed, so it is taken to be, unless it says no."""
+    known = [(w, LineString(geometry(w)), *s) for w in ways
+             if w["type"] == "way" and (s := shape(w["tags"])) and s[0] != PATH and len(w["geometry"]) > 1]
+    # A street keeps its corners clear, a driveway only its own width.
+    clear = [line.buffer(width / 2 + (6 if kind == ROAD else 1), cap_style="flat") for _, line, kind, width, _ in known]
+    clear += [g.buffer(0.5) for g in solid] + [p.buffer(7, cap_style="flat") for p in walks]
+    tree, found = STRtree(clear), []
+    for i, (w, line, kind, width, lanes) in enumerate(known):
+        t = w["tags"]
+        if kind != ROAD or t["highway"] not in PARKING or lanes > 2 or not line.intersects(near):
+            continue
+        both = t.get("oneway") != "yes" or lanes > 1
+        for side in ("right", "left") if both else ("right",):
+            if t.get(f"parking:{side}", t.get("parking:both")) == "no":
+                continue
+            p = line.simplify(0.3).offset_curve((width / 2 - FROM_KERB) * (1 if side == "left" else -1))
+            if side == "left" and t.get("oneway") != "yes":
+                p = p.reverse()
+            if p.is_empty or not p.intersects(near):
+                continue
+            taken = [clear[j] for j in tree.query(p, predicate="intersects") if j != i]
+            found += [q for q in parts(p.intersection(near).difference(unary_union(taken))) if q.length > 7]
+    return found
+
+
+def by_square(painted, marks, walks, rows, kerbs, size, wanted):
     """The part of each that a square needs. Painted ways reach a little past its edge, so that the paint
     joins up. In whole decimetres from the south-west corner of the square."""
-    out = {k: {"streets": [], "marks": [], "walks": [], "rows": []} for k in wanted}
+    out = {k: {"streets": [], "marks": [], "walks": [], "rows": [], "kerbs": []} for k in wanted}
 
     def share(kind, line, about, margin):
         a = np.floor((np.array(line.bounds) + [-margin, -margin, margin, margin]) / size).astype(int)
@@ -180,6 +209,8 @@ def by_square(painted, marks, walks, rows, size, wanted):
         share("marks", p, [n, one, edge], 0)
     for p in walks:
         share("walks", p, [], 0)
+    for p in kerbs:
+        share("kerbs", p, [], 0)
     for p in rows:
         k = tuple(np.floor(np.array(p.interpolate(0.5, normalized=True).coords[0]) / size).astype(int).tolist())
         if k in out:

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { RouteFile } from '../route-file';
 import { share } from './free';
 import { Builder, type Making } from './geometry';
-import { BAY, bayRow, surface } from './streets';
+import { BAY, bayRow, surface, walk } from './streets';
 import { random } from './textures';
 import type { Square } from './world-file';
 
@@ -10,6 +10,9 @@ import type { Square } from './world-file';
 const SEEN = 350;
 /** The fullest and the emptiest rows, as a share of their bays */
 const FULL = [0.9, 0.35];
+/** The same along a street, and the room each car has there, m */
+const ALONG = [0.5, 0.2];
+const ROOM = 6.8;
 
 /** How common each paint is on the road in the United States. Source: iSeeCars, 22 million used cars. */
 const PAINT: [share: number, color: number][] = [
@@ -99,11 +102,24 @@ export function cars(file: RouteFile): (square: Square, at: [number, number]) =>
   };
   return function* (square, at) {
     const height = surface(square, at, file);
-    const r = random((at[0] * 7919 + at[1] * 104729) % 1000003 + 1);
+    // Squares count from the origin of the region, so either can be negative, but the seed must not be.
+    const r = random(THREE.MathUtils.euclideanModulo(at[0] * 7919 + at[1] * 104729, 1000003) + 1);
     const [half, up] = [size / 2, new THREE.Vector3(0, 1, 0)];
     // In four parts, so that those far away can be hidden.
     const parts = new Map<string, { at: THREE.Matrix4; color: THREE.Color }[]>();
     let count = 0;
+    /** A car at x, y that faces fx, fy */
+    const park = (x: number, y: number, fx: number, fy: number, which: number, paint: number, turn: number) => {
+      const [front, rear, middle] = [height(x + fx * 1.4, y + fy * 1.4), height(x - fx * 1.4, y - fy * 1.4), height(x, y)];
+      if (front === null || rear === null || middle === null) return;
+      const forward = new THREE.Vector3(fx * 2.8, front - rear, -fy * 2.8).normalize().applyAxisAngle(up, (turn - 0.5) * 0.08);
+      const right = new THREE.Vector3().crossVectors(forward, up).normalize();
+      const m = new THREE.Matrix4().makeBasis(forward, new THREE.Vector3().crossVectors(right, forward), right)
+        .setPosition(at[0] * size + x, (front + rear) / 2, -(at[1] * size + y));
+      const key = `${Math.floor(x / half)},${Math.floor(y / half)},${pick(which, SHAPES.map((q) => q.share))}`;
+      if (!parts.has(key)) parts.set(key, []);
+      parts.get(key)!.push({ at: m, color: new THREE.Color(PAINT[pick(paint, PAINT.map((q) => q[0]))][1]) });
+    };
     for (const row of square.rows) {
       if (++count % 40 === 0) yield;
       const [x0, y0, dx, dy, n] = bayRow(row);
@@ -115,16 +131,21 @@ export function cars(file: RouteFile): (square: Square, at: [number, number]) =>
         const [x, y] = [x0 + dx * a + dy * o, y0 + dy * a - dx * o];
         // Most drive in forwards: the nose points away from the lane, to the right of the row.
         const s = way < 0.8 ? 1 : -1;
-        const [fx, fy] = [dy * s, -dx * s];
-        const [front, rear, middle] = [height(x + fx * 1.4, y + fy * 1.4), height(x - fx * 1.4, y - fy * 1.4), height(x, y)];
-        if (front === null || rear === null || middle === null) continue;
-        const forward = new THREE.Vector3(fx * 2.8, front - rear, -fy * 2.8).normalize().applyAxisAngle(up, (turn - 0.5) * 0.08);
-        const right = new THREE.Vector3().crossVectors(forward, up).normalize();
-        const m = new THREE.Matrix4().makeBasis(forward, new THREE.Vector3().crossVectors(right, forward), right)
-          .setPosition(at[0] * size + x, (front + rear) / 2, -(at[1] * size + y));
-        const key = `${Math.floor(x / half)},${Math.floor(y / half)},${pick(which, SHAPES.map((q) => q.share))}`;
-        if (!parts.has(key)) parts.set(key, []);
-        parts.get(key)!.push({ at: m, color: new THREE.Color(PAINT[pick(paint, PAINT.map((q) => q[0]))][1]) });
+        park(x, y, dy * s, -dx * s, which, paint, turn);
+      }
+    }
+    for (const line of square.kerbs) {
+      if (++count % 40 === 0) yield;
+      const points = line.flatMap((v, i): Point[] => (i % 2 ? [] : [[v / 10, line[i + 1] / 10]]));
+      const share = ALONG[1] + (ALONG[0] - ALONG[1]) * r();
+      // Every other point is the middle of a place.
+      const places = walk(points, ROOM / 2);
+      if (places[places.length - 1].s < ROOM - 1) continue;
+      for (let k = 1; k < places.length - 1; k += 2) {
+        const [here, which, paint, turn, across] = [r(), r(), r(), r(), r()];
+        if (here > share) continue;
+        const { x, y, dx, dy } = places[k];
+        park(x + dy * (across - 0.5) * 0.3, y - dx * (across - 0.5) * 0.3, dx, dy, which, paint, turn / 2 + 0.25);
       }
     }
     for (const [key, list] of parts) {

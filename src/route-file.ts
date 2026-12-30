@@ -78,6 +78,8 @@ export interface SquareFile {
   walks: number[][];
   /** Rows of parking bays: from x, y to x, y through the middle of the bays, with the lane on the left, as above */
   rows: [number, number, number, number][];
+  /** Lines along streets that cars stand on, in the direction they face, as above */
+  kerbs: number[][];
   /** Ground points along each fence */
   fences: [number, number, number][][];
   /** Chunk x, chunk y and first height of each terrain chunk */

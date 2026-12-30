@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Building } from '../route-file';
 import { Builder, type Making } from './geometry';
 import type { Ground } from './ground';
-import { facade, random, type Facade } from './textures';
+import { concrete, facade, random, type Facade } from './textures';
 import type { Square } from './world-file';
 
 const FLOOR = 3.1;
@@ -20,8 +20,10 @@ const PAINT: Record<Facade, number[]> = {
 export function buildings(ground: Ground): (square: Square) => Making {
   const kinds: Facade[] = ['house', 'commercial', 'industrial', 'shed'];
   const materials = Object.fromEntries(kinds.map((k) => [k, new THREE.MeshStandardMaterial({ map: facade(k), vertexColors: true, roughness: 0.9 })]));
+  const ceiling = new THREE.MeshStandardMaterial({ map: concrete(), color: 0xa8a59e, roughness: 0.95 });
   return function* make(square) {
     const walls = new Map<Facade, Builder>();
+    const under = new Builder();
     const roofs: THREE.Vector3[] = [];
     for (const [n, b] of square.buildings.entries()) {
       if (n % 25 === 24) yield;
@@ -48,13 +50,14 @@ export function buildings(ground: Ground): (square: Square) => Making {
       else {
         for (const f of THREE.ShapeUtils.triangulateShape(pts, [])) {
           roofs.push(...f.map((i) => new THREE.Vector3(pts[i].x, b.top, -pts[i].y)));
-          // Undersides show on overpasses.
+          if (!b.over) continue;
           const [p, q, s] = f.toReversed().map((i) => new THREE.Vector3(pts[i].x, b.z, -pts[i].y));
-          w.tri(p, q, s);
+          under.tri(p, q, s, f.toReversed().flatMap((i) => [pts[i].x / 4, pts[i].y / 4]));
         }
       }
     }
     for (const [kind, w] of walls) yield w.mesh(materials[kind]);
+    if (!under.empty) yield under.mesh(ceiling);
     yield* ground.roofs(roofs);
   };
 }

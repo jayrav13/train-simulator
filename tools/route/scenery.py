@@ -412,8 +412,24 @@ def platform_areas(outlines, lines):
     return areas + [g for g in getattr(whole, "geoms", [whole]) if not g.is_empty]
 
 
-def platform(shape, lines, stations, ref):
-    """Trim a platform to clear the trains, and describe it for the scenery."""
+def slices(shape, line, step=12):
+    """Cut an area across a track every few metres, so that its surface can follow the track up and down."""
+    at = [line.project(Point(c)) for c in shape.exterior.coords]
+    cuts = []
+    for v in np.arange(min(at), max(at) + step, step):
+        p, p2 = (np.array(line.interpolate(min(v, line.length - 1) + k).coords[0]) for k in (0, 1))
+        n = left(unit(p2 - p))
+        cuts.append((p - n * 60, p + n * 60))
+    # The ends reach past the area, whatever its shape.
+    along = unit(np.sum(cuts[-1], 0) - np.sum(cuts[0], 0)) * 60
+    cuts = [tuple(c - along for c in cuts[0]), *cuts[1:-1], tuple(c + along for c in cuts[-1])]
+    for (a, b), (c, d) in zip(cuts, cuts[1:]):
+        piece = shape.intersection(Polygon([a, b, d, c]).buffer(0))
+        yield from (g for g in getattr(piece, "geoms", [piece]) if g.geom_type == "Polygon" and g.area > 0.05)
+
+
+def platform(shape, lines, stations, ref, height):
+    """Trim a platform to clear the trains, and describe it for the scenery. `height` gives that of the rails beside a point."""
     beside = [x.intersection(shape.buffer(50)) for x in lines if x.distance(shape) < 45]
     shape = shape.difference(unary_union([x.buffer(PLATFORM_GAP) for x in beside])).buffer(0)
     shape = max(getattr(shape, "geoms", [shape]), key=lambda g: g.area)
@@ -435,7 +451,7 @@ def platform(shape, lines, stations, ref):
             edge = min((np.array(e) for e in (cut.coords[0], cut.coords[-1])), key=lambda e: np.hypot(*(e - p)))
             c, wide = edge + unit(c - edge) * WIDEST / 2, WIDEST
         # Positive when the nearest track is on the left of the direction of travel along the axis.
-        axis.append([*c.round(2).tolist(), round(wide, 2), 1 if (p - c) @ n > 0 else -1])
+        axis.append([*c.round(2).tolist(), round(wide, 2), 1 if (p - c) @ n > 0 else -1, round(float(height(c[None])[0]), 2)])
     where = np.mean([ref.project(Point(c)) for c in shape.exterior.coords])
     name = min(stations, key=lambda st: abs(st["s"] - where))["name"]
     parts = [g for g in getattr(strip, "geoms", [strip]) if g.geom_type == "Polygon" and g.area > 0.5]
@@ -449,8 +465,13 @@ def platform(shape, lines, stations, ref):
         for half in (box(x0, y0, (x0 + x1) / 2, y1), box((x0 + x1) / 2, y0, x1, y1)):
             cut = g.intersection(half)
             simple += [c for c in getattr(cut, "geoms", [cut]) if c.geom_type == "Polygon"]
-    return shape, {"name": name, "axis": axis,
-                   "strip": [np.array(g.exterior.coords)[:-1].round(2).tolist() for g in simple if g.area > 0.3]}
+
+    def level(g):
+        p = np.array(g.exterior.coords)[:-1]
+        return np.column_stack([p, height(p)]).round(2).tolist()
+
+    return shape, {"name": name, "axis": axis, "top": [level(g) for g in slices(shape, line)],
+                   "strip": [level(g) for whole in simple if whole.area > 0.3 for g in slices(whole, line)]}
 
 
 def clear(band, black=30):

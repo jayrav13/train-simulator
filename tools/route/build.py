@@ -747,9 +747,8 @@ def main():
         areas.append(pick((beside.buffer(side * w["width"], single_sided=True) for side in (1, -1)), key=lambda a: a.centroid.distance(others)))
     standing = unary_union(areas)
     for a in areas:
-        d, i = tree.query(np.array(a.exterior.coords))
-        if d.min() < 10:
-            slabs.append((a, round(float(all_z[i[d.argmin()]]), 2)))
+        if tree.query(np.array(a.exterior.coords))[0].min() < 6:
+            slabs.append(a)
     for e in osm:
         if e["type"] != "way" or "geometry" not in e:
             continue
@@ -780,17 +779,23 @@ def main():
         top = round(max(deck + 4, ground_z + height(t, area)), 1)
         overpasses.append(shape)
         for p in polygons(shape.intersection(corridor)):
-            buildings.append({"p": r(p[:-1], 1), "z": round(deck, 1), "top": top, "kind": "commercial"})
+            buildings.append({"p": r(p[:-1], 1), "z": round(deck, 1), "top": top, "kind": "commercial", "over": 1})
         for p in polygons(shape.difference(corridor)):
             buildings.append({"p": r(p[:-1], 1), "z": ground_z - 1, "top": top, "kind": "commercial"})
         print(f"overpass: {t.get('name', e['id'])}")
 
     platforms, shapes = [], []
     named = stations + [{"name": n, "s": round(float(nearest_s(q, project([a], [b]))[0, 0]), 1)} for n, (a, b) in conf["passing"].items()]
-    for g, z in slabs:
-        shape, more = scenery.platform(g, lines, named, LineString(q))
+    for g in slabs:
+        beside = [t for t in laid.values() if LineString(t["q"]).distance(g) < 6]
+        rails, z = cKDTree(np.vstack([t["q"] for t in beside])), np.concatenate([t["z"] for t in beside])
+        shape, more = scenery.platform(g, lines, named, LineString(q), lambda p: z[rails.query(p)[1]])
         shapes.append(shape)
-        platforms.append({"p": r(np.array(shape.exterior.coords)[:-1], 2), "z": z, **more})
+        edge = np.array(shape.segmentize(4).exterior.coords)[:-1]
+        # Its walls go down to the ground, but not into a road that the line crosses.
+        level = z[rails.query(edge)[1]]
+        low = np.where(all_bridge[tree.query(edge)[1]], level - 1, np.minimum(level - 1, ground(edge[:, 0], edge[:, 1]) - 0.3))
+        platforms.append({"p": r(edge, 2), "wall": r(np.column_stack([level, low]), 2), **more})
 
     over = unary_union(overpasses)
     rail_decks, rail_blocks = scenery.rail_bridges(laid, dem, STEP, conf["directions"])

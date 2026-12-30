@@ -98,8 +98,8 @@ export class Sky {
     fog.color.copy(horizon);
     fog.near = w.glow;
     fog.far = w.haze;
-    // Grass and gravel lit by the sun and sky.
-    ground.color.setRGB(0.1, 0.11, 0.07).multiplyScalar(w.sun * SUN.y + horizon.g * 2);
+    // Gravel, concrete and dry grass lit by the sun and sky.
+    ground.color.setRGB(0.1, 0.1, 0.08).multiplyScalar(w.sun * SUN.y + horizon.g * 2);
     // Shade is less blue to the eye than to a camera.
     this.look.grey.value = Math.min(w.grey + 0.35, 1);
     const pmrem = new THREE.PMREMGenerator(renderer);

@@ -89,17 +89,21 @@ export interface Building {
   z: number;
   top: number;
   kind: 'house' | 'commercial' | 'industrial' | 'shed';
+  /** Set on what stands over the line, so that its underside shows */
+  over?: 1;
   /** Pitched roof: centre x and y, ridge direction x and y, length, width */
   ridge?: [number, number, number, number, number, number];
 }
 export interface Platform {
   p: [number, number][];
-  z: number;
+  /** At each point of the outline: height of the rails beside it, and of the foot of the platform's wall */
+  wall: [number, number][];
   name: string;
-  /** Centre line every 4 m: x, y, width, and 1 if the nearest track is on the left */
-  axis: [number, number, number, number][];
-  /** Outlines of the warning strips */
-  strip: [number, number][][];
+  /** Centre line every 4 m: x, y, width, 1 if the nearest track is on the left, and the height of its rails */
+  axis: [number, number, number, number, number][];
+  /** The surface and the warning strips, cut into short pieces as they follow the track up and down: x, y and height of the rails */
+  top: [number, number, number][][];
+  strip: [number, number, number][][];
 }
 export interface Deck {
   kind: 'road' | 'foot' | 'ramp' | 'rail';

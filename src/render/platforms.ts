@@ -32,24 +32,26 @@ export function platforms(file: RouteFile): (square: Square) => Making {
     const signs = new Map<string, Builder>();
     const lamps: THREE.Matrix4[] = [];
 
-    const flat = (b: Builder, p: [number, number][], z: number, under?: number) => {
+    const flat = (b: Builder, p: [number, number, number][], above: number) => {
       const pts = p.map(([x, y]) => new THREE.Vector2(x, y));
-      if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse();
-      const at = (q: THREE.Vector2, h: number) => toScene(q.x, q.y, h);
+      const at = (i: number) => toScene(p[i][0], p[i][1], p[i][2] + above);
       for (const f of THREE.ShapeUtils.triangulateShape(pts, [])) {
-        b.tri(at(pts[f[0]], z), at(pts[f[1]], z), at(pts[f[2]], z), f.flatMap((i) => [pts[i].x / 3, pts[i].y / 3]));
+        if (THREE.ShapeUtils.isClockWise(f.map((i) => pts[i]))) f.reverse();
+        b.tri(at(f[0]), at(f[1]), at(f[2]), f.flatMap((i) => [pts[i].x / 3, pts[i].y / 3]));
       }
-      if (under === undefined) return;
-      pts.forEach((a, i) => {
-        const c = pts[(i + 1) % pts.length];
-        b.quad(at(a, under), at(c, under), at(c, z), at(a, z), [0, 0, a.distanceTo(c) / 3, (z - under) / 3]);
-      });
     };
 
     for (const p of square.platforms) {
-      const top = p.z + file.look.platformHeight;
-      flat(slab, p.p, top, p.z - 1);
-      for (const s of p.strip) flat(strip, s, top + 0.012);
+      const high = file.look.platformHeight;
+      for (const piece of p.top) flat(slab, piece, high);
+      for (const piece of p.strip) flat(strip, piece, high + 0.012);
+      const edge = p.p.map(([x, y], i) => ({ x, y, top: p.wall[i][0] + high, foot: p.wall[i][1] }));
+      if (THREE.ShapeUtils.isClockWise(edge.map((e) => new THREE.Vector2(e.x, e.y)))) edge.reverse();
+      edge.forEach((a, i) => {
+        const c = edge[(i + 1) % edge.length];
+        slab.quad(toScene(a.x, a.y, a.foot), toScene(c.x, c.y, c.foot), toScene(c.x, c.y, c.top), toScene(a.x, a.y, a.top),
+          [0, 0, Math.hypot(c.x - a.x, c.y - a.y) / 3, (a.top - a.foot) / 3]);
+      });
       const n = p.axis.length;
       if (n < 10) continue;
       if (!signs.has(p.name)) signs.set(p.name, new Builder());
@@ -58,13 +60,15 @@ export function platforms(file: RouteFile): (square: Square) => Making {
         const [a, b] = [p.axis[Math.max(i - 1, 0)], p.axis[Math.min(i + 1, n - 1)]];
         const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
         const [dx, dy] = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
-        const [x, y, width, side] = p.axis[i];
-        return { x, y, width, side, dx, dy, angle: Math.atan2(dy, dx), at: (o: number, h: number) => toScene(x - dy * o, y + dx * o, top + h) };
+        const [x, y, width, side, rail] = p.axis[i];
+        const top = rail + high;
+        return { x, y, top, width, side, dx, dy, angle: Math.atan2(dy, dx), at: (o: number, h: number) => toScene(x - dy * o, y + dx * o, top + h) };
       };
       yield;
       const [from, to] = [Math.round(n * 0.25), Math.round(n * 0.75)];
       for (let i = 1; i < n - 1; i++) {
         const s = step(i);
+        const { top } = s;
         const covered = i >= from && i <= to;
         if (covered && i < to) {
           // Keep the canopy back from the edge, clear of the trains.
@@ -73,7 +77,7 @@ export function platforms(file: RouteFile): (square: Square) => Making {
           const low = [s.at(-w0, CANOPY), e.at(-w1, CANOPY), e.at(w1, CANOPY), s.at(w0, CANOPY)];
           roof.box(low, low.map((q) => q.clone().setY(q.y + 0.28)), 3);
         }
-        if (covered && (i - from) % 3 === 0) frame.post(s.x, s.y, s.angle, 0.24, 0.24, top, top + CANOPY + 0.02);
+        if (covered && ((i - from) % 3 === 0 || i === to)) frame.post(s.x, s.y, s.angle, 0.24, 0.24, top, top + CANOPY + 0.02);
         if (covered && (i - from) % 6 === 3 && s.width > 3) {
           bench.post(s.x, s.y, s.angle, 1.8, 0.5, top + 0.4, top + 0.47);
           bench.post(s.x, s.y, s.angle, 1.7, 0.08, top, top + 0.9);

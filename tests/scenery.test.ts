@@ -116,6 +116,15 @@ describe.each(REGIONS)('$name', ({ id }) => {
       for (const f of scenery.fences) for (const [x, y] of f) expect(nearest(x, y).distance).toBeGreaterThan(10);
     });
 
+    it('platforms follow their track up and down', () => {
+      for (const p of scenery.platforms) {
+        for (const [x, y, z] of [...p.p.map(([x, y], i) => [x, y, p.wall[i][0]]), ...p.top.flat()]) {
+          const { distance, rail } = nearest(x, y);
+          if (distance < 2.5) expect(Math.abs(z - rail), `${p.name} at ${x}, ${y}`).toBeLessThan(0.1);
+        }
+      }
+    });
+
     it('bridge supports stand clear, except those under the rails', () => {
       for (const [x, y, angle, along, across, , top] of scenery.blocks) {
         const [c, s] = [Math.cos(angle), Math.sin(angle)];

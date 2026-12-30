@@ -8,11 +8,16 @@ type Solid = Pick<Building, 'p' | 'z' | 'top'>;
 /** Height of the walls and fences along a bridge, m */
 const PARAPET = 1.5;
 
+interface Obstacles { buildings: Solid[]; decks: Pick<Deck, 'depth' | 'sections'>[] }
+
 /** Finds whether buildings or bridges stand between two places. */
 export class Sight {
-  private readonly solids: { b: Solid; x0: number; x1: number; y0: number; y1: number }[];
+  private readonly solids = new Map<Obstacles, { b: Solid; x0: number; x1: number; y0: number; y1: number }[]>();
 
-  constructor(buildings: Solid[], decks: Pick<Deck, 'depth' | 'sections'>[] = []) {
+  remove(square: Obstacles) { this.solids.delete(square); }
+
+  add(square: Obstacles) {
+    const { buildings, decks } = square;
     const spans = decks.flatMap(({ depth, sections }) => sections.slice(1).map((b, i): Solid => {
       const a = sections[i];
       return {
@@ -20,16 +25,19 @@ export class Sight {
         z: Math.min(a[4], b[4]) - depth, top: Math.max(a[4], b[4]) + PARAPET,
       };
     }));
-    this.solids = [...buildings, ...spans].map((b) => {
+    this.solids.set(square, [...buildings, ...spans].map((b) => {
       const [x, y] = [b.p.map((q) => q[0]), b.p.map((q) => q[1])];
       return { b, x0: Math.min(...x), x1: Math.max(...x), y0: Math.min(...y), y1: Math.max(...y) };
-    });
+    }));
   }
 
   clear(from: Place, to: Place): boolean {
     const [x0, x1] = [Math.min(from[0], to[0]), Math.max(from[0], to[0])];
     const [y0, y1] = [Math.min(from[1], to[1]), Math.max(from[1], to[1])];
-    return !this.solids.some((s) => s.x0 <= x1 && s.x1 >= x0 && s.y0 <= y1 && s.y1 >= y0 && crosses(s.b, from, to));
+    for (const solids of this.solids.values()) {
+      if (solids.some((s) => s.x0 <= x1 && s.x1 >= x0 && s.y0 <= y1 && s.y1 >= y0 && crosses(s.b, from, to))) return false;
+    }
+    return true;
   }
 }
 

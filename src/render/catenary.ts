@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { along, toScene } from './geometry';
+import { share } from './free';
+import { along, toScene, type Making, type Stretch } from './geometry';
 import type { WorldData } from './load';
 import { Wires, wireMaterial } from './wires';
 
@@ -41,9 +42,8 @@ const discs = () => mergeGeometries([0, 1, 2].map((i) => new THREE.CylinderGeome
  * Poles and running wires. In New Jersey, cross wires between tall poles as the Pennsylvania
  * Railroad built them; elsewhere, plain poles with an arm for each track.
  */
-export function catenary({ file, scenery }: WorldData) {
-  const group = new THREE.Group();
-  const { supports, under } = scenery;
+export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>): { stretches: Stretch[]; resize: (height: number) => void } {
+  const { supports, under } = line;
   const tracks = Object.values(file.tracks);
   const { step } = file;
   const modern = file.look.wires === 'modern';
@@ -52,7 +52,9 @@ export function catenary({ file, scenery }: WorldData) {
   const wire = wireMaterial();
   const up = new THREE.Vector3(0, 1, 0);
   const one = new THREE.Vector3(1, 1, 1);
-  const [poles, insulators]: THREE.Matrix4[][] = [[], []];
+  const [pole, disc] = [share(modern ? mastShape() : poleShape()), share(discs())];
+  /** Those of the stretch being made */
+  let [poles, insulators]: THREE.Matrix4[][] = [[], []];
   const hang = (p: THREE.Vector3) => insulators.push(new THREE.Matrix4().setPosition(p));
 
   const sites = supports.map(([s, x, y, dx, dy, z, right, left, ...offsets], n) => {
@@ -69,8 +71,7 @@ export function catenary({ file, scenery }: WorldData) {
       }
       return found * step;
     });
-    for (const o of [right, left]) poles.push(new THREE.Matrix4().compose(at(o, 0), turn, one));
-    return { s, right, left, offsets, own, at, stagger: n % 2 ? STAGGER : -STAGGER };
+    return { s, right, left, offsets, own, at, turn, stagger: n % 2 ? STAGGER : -STAGGER };
   });
 
   type Site = (typeof sites)[number];
@@ -114,12 +115,17 @@ export function catenary({ file, scenery }: WorldData) {
     return Math.min(h, 0.5 + away * 0.05);
   }, MESSENGER);
 
-  for (let first = 0; first < sites.length - 1; first += PER_MESH) {
+  function* make(first: number): Making {
+    [poles, insulators] = [[], []];
     const origin = sites[first].at(0, 0).round();
     const w = new Wires(origin);
     const last = Math.min(first + PER_MESH, sites.length - 1);
     for (let i = first; i < last || (i === last && last === sites.length - 1); i++) {
       const a = sites[i];
+      for (const o of [a.right, a.left]) {
+        poles.push(new THREE.Matrix4().compose(a.at(o, 0), a.turn, one));
+        if (!modern) for (const h of ARMS) for (const e of [-1.45, 1.45]) hang(a.at(o + e, h + 0.4));
+      }
       if (modern) arms(w, a);
       else crossWires(w, a);
       if (i === sites.length - 1) break;
@@ -145,21 +151,19 @@ export function catenary({ file, scenery }: WorldData) {
         else for (const h of ARMS) for (const e of [-1.45, 1.45]) w.hanging(a.at(a[o] + e, h + 0.35), b.at(b[o] + e, h + 0.35), 1.3, 0.012, 10);
       }
     }
-    group.add(w.mesh(wire));
-  }
-  if (!modern) for (const a of sites) for (const o of [a.right, a.left]) for (const h of ARMS) for (const e of [-1.45, 1.45]) hang(a.at(o + e, h + 0.4));
-
-  for (const [shape, material, list] of [[modern ? mastShape() : poleShape(), steel, poles], [discs(), glaze, insulators]] as const) {
-    // Split along the line so that what is out of sight is skipped.
-    const size = Math.ceil(list.length / 8);
-    for (let from = 0; from < list.length; from += size) {
-      const part = list.slice(from, from + size);
-      const m = new THREE.InstancedMesh(shape, material, part.length);
-      part.forEach((x, i) => m.setMatrixAt(i, x));
+    yield w.mesh(wire);
+    for (const [shape, material, list] of [[pole, steel, poles], [disc, glaze, insulators]] as const) {
+      const m = new THREE.InstancedMesh(shape, material, list.length);
+      list.forEach((x, i) => m.setMatrixAt(i, x));
       m.computeBoundingSphere();
       m.castShadow = material === steel;
-      group.add(m);
+      yield m;
     }
   }
-  return { group, resize: (height: number) => { wire.uniforms.height.value = height; } };
+
+  const stretches: Stretch[] = [];
+  for (let first = 0; first < sites.length - 1; first += PER_MESH) {
+    stretches.push({ centre: sites[Math.min(first + PER_MESH / 2, sites.length - 1)].at(0, 0), make: () => make(first) });
+  }
+  return { stretches, resize: (height) => { wire.uniforms.height.value = height; } };
 }

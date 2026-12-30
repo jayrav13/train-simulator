@@ -1,25 +1,29 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { clearOrbit, orbitPlace, Sight, type Place } from '../src/render/sight';
 import { REGIONS } from '../src/regions';
-import { routeFor, type Building, type Direction, type RouteFile, type SceneryFile } from '../src/route-file';
+import { routeFor, type Building, type Direction } from '../src/route-file';
+import { readRegion } from './world';
 
 const box: Building = { p: [[0, 0], [10, 0], [10, 10], [0, 10]], z: 5, top: 10, kind: 'commercial' };
 
 it('sees over, under and past a building, but not through it', () => {
-  const sight = new Sight([box]);
+  const sight = new Sight();
+  const square = { buildings: [box], decks: [] };
+  sight.add(square);
   expect(sight.clear([-5, 5, 7], [15, 5, 7])).toBe(false);
   expect(sight.clear([-5, 5, 2], [15, 5, 2])).toBe(true);
   expect(sight.clear([-5, 5, 12], [15, 5, 12])).toBe(true);
   expect(sight.clear([-5, 12, 7], [15, 12, 7])).toBe(true);
   expect(sight.clear([5, 5, 7], [5, 5, 20])).toBe(false);
   expect(sight.clear([5, 5, 2], [5, 5, 20])).toBe(false);
+  sight.remove(square);
+  expect(sight.clear([-5, 5, 7], [15, 5, 7])).toBe(true);
 });
 
 describe.each(REGIONS)('chase view in $name', ({ id }) => {
-  const file: RouteFile = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
-  const scenery: SceneryFile = JSON.parse(readFileSync(`public/route/${id}/scenery.json`, 'utf8'));
-  const sight = new Sight(scenery.buildings, scenery.decks);
+  const { file, squares } = readRegion(id);
+  const sight = new Sight();
+  for (const s of squares) sight.add(s);
   const wanted = { yaw: 0.35, pitch: 0.22, distance: 38 };
   it.each(['north', 'south'] as Direction[])('shows the locomotive wherever a trip can end, going %s', (way) => {
     const route = routeFor(file, way);

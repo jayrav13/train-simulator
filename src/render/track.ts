@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Rails } from '../route-file';
-import { along, toScene } from './geometry';
+import { share } from './free';
+import { along, toScene, type Making, type Stretch } from './geometry';
 import type { WorldData } from './load';
 import { concrete, stones } from './textures';
 
@@ -66,12 +67,11 @@ function tieShapes() {
   tie.computeVertexNormals();
   const clips = [-1, 1].flatMap((rail) => [-1, 1].map((side) =>
     new THREE.BoxGeometry(0.1, 0.05, 0.12).translate(rail * (GAUGE / 2 + 0.036) + side * 0.105, 0.115, 0)));
-  return { tie, clips: mergeGeometries(clips) };
+  return { tie: share(tie), clips: share(mergeGeometries(clips)) };
 }
 
-/** Rails, ties and ballast for every track, in pieces that share materials. */
-export function track({ file, scenery }: WorldData): THREE.Group {
-  const group = new THREE.Group();
+/** Rails, ties and ballast for every track, in stretches that share materials. */
+export function track({ file, line }: Pick<WorldData, 'file' | 'line'>): Stretch[] {
   const stone = stones();
   const ballast = new THREE.MeshStandardMaterial({ ...stone, vertexColors: true, roughness: 1, normalScale: new THREE.Vector2(1.2, 1.2) });
   const rust = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.2 });
@@ -93,7 +93,7 @@ export function track({ file, scenery }: WorldData): THREE.Group {
   }
   // Side tracks are short and scattered, so they are gathered by area.
   const areas = new Map<string, (typeof groups)[number]>();
-  for (const t of scenery.sides) {
+  for (const t of line.sides) {
     for (let from = 0; from < t.x.length - 1; from += piece) {
       const key = `${Math.floor(t.x[from] / PIECE)},${Math.floor(t.y[from] / PIECE)}`;
       if (!areas.has(key)) areas.set(key, []);
@@ -101,7 +101,7 @@ export function track({ file, scenery }: WorldData): THREE.Group {
     }
   }
 
-  for (const parts of [...groups, ...areas.values()]) {
+  return [...groups, ...areas.values()].map((parts): Stretch => {
     const { t: first, from: start, to: end } = parts[0];
     const origin = toScene(first.x[start], first.y[start], first.z[start]);
     const middle = Math.min(start + piece / 2, end);
@@ -110,33 +110,35 @@ export function track({ file, scenery }: WorldData): THREE.Group {
       o.position.copy(origin);
       o.receiveShadow = true;
       if (reach) Object.assign(o.userData, { reach, centre });
-      group.add(o);
+      return o;
     };
     const swept = (sections: Point[][], material: THREE.Material) => {
       const all = parts.flatMap(({ t, from, to }) => sections.map((s) => sweep(t, from, to, file.step, s, origin)));
-      add(new THREE.Mesh(mergeGeometries(all), material));
+      return add(new THREE.Mesh(mergeGeometries(all), material));
     };
     const rails = [1, -1].map((k) => k * (GAUGE / 2 + 0.036));
-    swept([BALLAST], ballast);
-    swept(rails.flatMap((r) => [shift(SIDES, r), shift(mirrored(SIDES), r)]), rust);
-    swept(rails.map((r) => shift(HEAD, r)), shine);
+    function* make(): Making {
+      yield swept([BALLAST], ballast);
+      yield swept(rails.flatMap((r) => [shift(SIDES, r), shift(mirrored(SIDES), r)]), rust);
+      yield swept(rails.map((r) => shift(HEAD, r)), shine);
 
-    const places = parts.flatMap(({ t, from, to }) => {
-      const count = Math.floor(((to - from) * file.step) / TIE_SPACING);
-      return Array.from({ length: count }, (_, k) => {
-        const p = along(t, from * file.step + k * TIE_SPACING, file.step);
-        const q = new THREE.Quaternion().setFromAxisAngle(up, Math.atan2(p.dy, p.dx) - Math.PI / 2);
-        return new THREE.Matrix4().compose(toScene(p.x, p.y, p.z - 0.274).sub(origin), q, one);
+      const places = parts.flatMap(({ t, from, to }) => {
+        const count = Math.floor(((to - from) * file.step) / TIE_SPACING);
+        return Array.from({ length: count }, (_, k) => {
+          const p = along(t, from * file.step + k * TIE_SPACING, file.step);
+          const q = new THREE.Quaternion().setFromAxisAngle(up, Math.atan2(p.dy, p.dx) - Math.PI / 2);
+          return new THREE.Matrix4().compose(toScene(p.x, p.y, p.z - 0.274).sub(origin), q, one);
+        });
       });
-    });
-    const ties = new THREE.InstancedMesh(shapes.tie, cast, places.length);
-    places.forEach((m, k) => ties.setMatrixAt(k, m));
-    ties.computeBoundingSphere();
-    add(ties, 1300);
-    const clips = new THREE.InstancedMesh(shapes.clips, steel, places.length);
-    clips.instanceMatrix = ties.instanceMatrix;
-    clips.boundingSphere = ties.boundingSphere;
-    add(clips, 330);
-  }
-  return group;
+      const ties = new THREE.InstancedMesh(shapes.tie, cast, places.length);
+      places.forEach((m, k) => ties.setMatrixAt(k, m));
+      ties.computeBoundingSphere();
+      yield add(ties, 1300);
+      const clips = new THREE.InstancedMesh(shapes.clips, steel, places.length);
+      clips.instanceMatrix = ties.instanceMatrix;
+      clips.boundingSphere = ties.boundingSphere;
+      yield add(clips, 330);
+    }
+    return { centre, make };
+  });
 }

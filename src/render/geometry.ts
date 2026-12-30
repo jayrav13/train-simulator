@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import type { Rails } from '../route-file';
 
+/** Builds part of the world a little at a time: gives each thing as it is done, or nothing for a pause. */
+export type Making = Generator<THREE.Object3D | undefined, void>;
+/** A piece of the line, made from what is known of the whole line. */
+export interface Stretch { centre: THREE.Vector3; make: () => Making }
+
 /** Route coordinates (x east, y north, z up) to three.js. */
 export const toScene = (x: number, y: number, z: number) => new THREE.Vector3(x, z, -y);
 

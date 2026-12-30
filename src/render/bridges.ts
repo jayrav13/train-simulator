@@ -1,21 +1,33 @@
 import * as THREE from 'three';
-import type { Deck, SceneryFile } from '../route-file';
-import { Builder, toScene } from './geometry';
-import type { WorldData } from './load';
+import type { Deck, SquareFile } from '../route-file';
+import { Builder, toScene, type Making } from './geometry';
+import type { Square } from './world-file';
 import { asphalt, chainLink, concrete } from './textures';
 
 const PARAPET = 0.9;
 const SCREEN = 1.7;
 
+const materials = () => ({
+  stone: new THREE.MeshStandardMaterial({ map: concrete(), color: 0xc2bcae, roughness: 0.95 }),
+  road: new THREE.MeshStandardMaterial({ map: asphalt(), color: 0xc8c8c8, roughness: 0.95 }),
+  paint: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+  plate: new THREE.MeshStandardMaterial({ color: 0x5b554c, roughness: 0.8, metalness: 0.2 }),
+  gate: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }),
+});
+
 /** Road and rail bridges with their walls, supports and road markings, and level crossings. */
-export function bridges({ scenery }: WorldData): THREE.Group {
-  const group = new THREE.Group();
+export function bridges(): (square: Square) => Making {
+  const m = materials();
+  return (square) => build(square, m);
+}
+
+function* build(square: Square, m: ReturnType<typeof materials>): Making {
   const [stone, road, paint, plate, mesh, gate] = Array.from({ length: 6 }, () => new Builder());
   const yellow = new THREE.Color(0xd9a41c);
   const white = new THREE.Color(0xe8e6de);
   const red = new THREE.Color(0xb3201a);
 
-  for (const d of scenery.decks) {
+  for (const d of square.decks) {
     const at = d.sections.map(([lx, ly, rx, ry, z]) => ({ l: toScene(lx, ly, z), r: toScene(rx, ry, z) }));
     let run = 0;
     for (let i = 1; i < at.length; i++) {
@@ -46,6 +58,7 @@ export function bridges({ scenery }: WorldData): THREE.Group {
       if ((d.kind === 'road' || d.kind === 'ramp') && d.lanes) markings(d, a, b, width, i);
       run += length;
     }
+    yield;
   }
 
   function markings(d: Deck, a: Edge, b: Edge, width: number, i: number) {
@@ -65,10 +78,10 @@ export function bridges({ scenery }: WorldData): THREE.Group {
     }
   }
 
-  for (const c of scenery.crossings) crossing(c);
+  for (const c of square.crossings) crossing(c);
 
   /** A road over the rails, with gates that are always lowered, as there are no cars. */
-  function crossing(c: SceneryFile['crossings'][number]) {
+  function crossing(c: SquareFile['crossings'][number]) {
     const at = c.sections.map(([lx, ly, rx, ry, z]) => ({ l: toScene(lx, ly, z), r: toScene(rx, ry, z) }));
     let run = 0;
     for (let i = 1; i < at.length; i++) {
@@ -106,17 +119,12 @@ export function bridges({ scenery }: WorldData): THREE.Group {
     });
   }
 
-  for (const [x, y, angle, thick, across, z0, z1] of scenery.blocks) stone.post(x, y, angle, thick, across, z0, z1, 4);
+  for (const [x, y, angle, thick, across, z0, z1] of square.blocks) stone.post(x, y, angle, thick, across, z0, z1, 4);
 
-  const cast = concrete();
-  const add = (b: Builder, m: THREE.Material, shadows = true) => { if (!b.empty) group.add(b.mesh(m, shadows)); };
-  add(stone, new THREE.MeshStandardMaterial({ map: cast, color: 0xc2bcae, roughness: 0.95 }));
-  add(road, new THREE.MeshStandardMaterial({ map: asphalt(), color: 0xc8c8c8, roughness: 0.95 }));
-  add(paint, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), false);
-  add(plate, new THREE.MeshStandardMaterial({ color: 0x5b554c, roughness: 0.8, metalness: 0.2 }));
-  add(mesh, screenMaterial(), false);
-  add(gate, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }));
-  return group;
+  for (const [b, material, shadows] of [
+    [stone, m.stone, true], [road, m.road, true], [paint, m.paint, false],
+    [plate, m.plate, true], [mesh, screenMaterial(), false], [gate, m.gate, true],
+  ] as const) if (!b.empty) yield b.mesh(material, shadows);
 }
 type Four = [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
 interface Edge { l: THREE.Vector3; r: THREE.Vector3 }
@@ -127,24 +135,19 @@ const screenMaterial = () => (screen ??= new THREE.MeshStandardMaterial({
 }));
 
 /** Chain-link fences along both edges of the railway. */
-export function fences({ scenery }: WorldData): THREE.Group {
-  const group = new THREE.Group();
-  // By area, so that those out of sight are skipped.
-  const areas = new Map<string, Builder>();
-  for (const f of scenery.fences) {
+export function* fences(square: Square): Making {
+  const w = new Builder();
+  for (const f of square.fences) {
     let run = 0;
     for (let i = 1; i < f.length; i++) {
       const [a, b] = [toScene(...f[i - 1]), toScene(...f[i])];
-      const key = `${Math.floor(a.x / 600)},${Math.floor(a.z / 600)}`;
-      if (!areas.has(key)) areas.set(key, new Builder());
       const u = run / 3;
       run += a.distanceTo(b);
       const [c, d] = [b.clone(), a.clone()];
       c.y += 2.1; d.y += 2.1;
       a.y -= 0.1; b.y -= 0.1;
-      areas.get(key)!.quad(a, b, c, d, [u, 0, run / 3, 1]);
+      w.quad(a, b, c, d, [u, 0, run / 3, 1]);
     }
   }
-  for (const b of areas.values()) group.add(b.mesh(screenMaterial(), false));
-  return group;
+  if (!w.empty) yield w.mesh(screenMaterial(), false);
 }

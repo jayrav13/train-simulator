@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import type { Building } from '../route-file';
-import { Builder } from './geometry';
+import { Builder, type Making } from './geometry';
 import type { Ground } from './ground';
-import type { WorldData } from './load';
 import { facade, random, type Facade } from './textures';
+import type { Square } from './world-file';
 
 const FLOOR = 3.1;
 const BAY = 3.2;
@@ -17,46 +17,46 @@ const PAINT: Record<Facade, number[]> = {
 };
 
 /** Walls with windows, and roofs that wear the aerial photo of the real roof. */
-export function buildings({ scenery }: WorldData, ground: Ground): THREE.Group {
-  const group = new THREE.Group();
-  const walls = new Map<string, Builder>();
-  const roofs: THREE.Vector3[] = [];
+export function buildings(ground: Ground): (square: Square) => Making {
   const kinds: Facade[] = ['house', 'commercial', 'industrial', 'shed'];
   const materials = Object.fromEntries(kinds.map((k) => [k, new THREE.MeshStandardMaterial({ map: facade(k), vertexColors: true, roughness: 0.9 })]));
-  scenery.buildings.forEach((b, n) => {
-    const pts = b.p.map(([x, y]) => new THREE.Vector2(x, y));
-    if (pts.length > 1 && pts[0].equals(pts[pts.length - 1])) pts.pop();
-    if (pts.length < 3) return;
-    if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse();
-    const key = `${b.kind}:${Math.floor(pts[0].x / 1000)},${Math.floor(pts[0].y / 1000)}`;
-    if (!walls.has(key)) walls.set(key, new Builder());
-    const w = walls.get(key)!;
-    const r = random(n + 1);
-    r();
-    const paint = PAINT[b.kind];
-    w.tint = new THREE.Color(paint[Math.floor(r() * paint.length)]).multiplyScalar(0.85 + 0.25 * r());
-    // The base is sunk 1 m into the ground.
-    const floors = Math.max(Math.round((b.top - b.z - 1) / FLOOR), 1);
-    const v = (h: number) => ((h - b.z - 1) / (b.top - b.z - 1)) * floors;
-    pts.forEach((p, i) => {
-      const q = pts[(i + 1) % pts.length];
-      const bays = Math.round(p.distanceTo(q) / BAY);
-      const at = (o: THREE.Vector2, h: number) => new THREE.Vector3(o.x, h, -o.y);
-      w.quad(at(p, b.z), at(q, b.z), at(q, b.top), at(p, b.top), bays ? [0, v(b.z), bays, v(b.top)] : [0, v(b.z), 0.05, v(b.top)]);
-    });
-    if (b.ridge) gable(b, w, roofs);
-    else {
-      for (const f of THREE.ShapeUtils.triangulateShape(pts, [])) {
-        roofs.push(...f.map((i) => new THREE.Vector3(pts[i].x, b.top, -pts[i].y)));
-        // Undersides show on overpasses.
-        const [p, q, s] = f.toReversed().map((i) => new THREE.Vector3(pts[i].x, b.z, -pts[i].y));
-        w.tri(p, q, s);
+  return function* make(square) {
+    const walls = new Map<Facade, Builder>();
+    const roofs: THREE.Vector3[] = [];
+    for (const [n, b] of square.buildings.entries()) {
+      if (n % 25 === 24) yield;
+      const pts = b.p.map(([x, y]) => new THREE.Vector2(x, y));
+      if (pts.length > 1 && pts[0].equals(pts[pts.length - 1])) pts.pop();
+      if (pts.length < 3) continue;
+      if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse();
+      if (!walls.has(b.kind)) walls.set(b.kind, new Builder());
+      const w = walls.get(b.kind)!;
+      const r = random(n + 1);
+      r();
+      const paint = PAINT[b.kind];
+      w.tint = new THREE.Color(paint[Math.floor(r() * paint.length)]).multiplyScalar(0.85 + 0.25 * r());
+      // The base is sunk 1 m into the ground.
+      const floors = Math.max(Math.round((b.top - b.z - 1) / FLOOR), 1);
+      const v = (h: number) => ((h - b.z - 1) / (b.top - b.z - 1)) * floors;
+      pts.forEach((p, i) => {
+        const q = pts[(i + 1) % pts.length];
+        const bays = Math.round(p.distanceTo(q) / BAY);
+        const at = (o: THREE.Vector2, h: number) => new THREE.Vector3(o.x, h, -o.y);
+        w.quad(at(p, b.z), at(q, b.z), at(q, b.top), at(p, b.top), bays ? [0, v(b.z), bays, v(b.top)] : [0, v(b.z), 0.05, v(b.top)]);
+      });
+      if (b.ridge) gable(b, w, roofs);
+      else {
+        for (const f of THREE.ShapeUtils.triangulateShape(pts, [])) {
+          roofs.push(...f.map((i) => new THREE.Vector3(pts[i].x, b.top, -pts[i].y)));
+          // Undersides show on overpasses.
+          const [p, q, s] = f.toReversed().map((i) => new THREE.Vector3(pts[i].x, b.z, -pts[i].y));
+          w.tri(p, q, s);
+        }
       }
     }
-  });
-  for (const [key, w] of walls) group.add(w.mesh(materials[key.split(':')[0]]));
-  ground.addRoofs(roofs);
-  return group;
+    for (const [kind, w] of walls) yield w.mesh(materials[kind]);
+    yield* ground.roofs(roofs);
+  };
 }
 
 /** Pitched roof with its end walls, on the rectangle around a house. */

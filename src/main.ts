@@ -3,11 +3,11 @@ import { Cues } from './audio/cues';
 import { GROUPS, Sounds } from './audio/sounds';
 import { Keyboard } from './input/keyboard';
 import { Cameras, type CameraMode } from './render/cameras';
+import { toScene } from './render/geometry';
 import { installHaze } from './render/haze';
 import { loadRouteFile, loadWorld } from './render/load';
 import { loadModels, type TrainModels } from './render/models';
 import { Picture } from './render/picture';
-import { Sight } from './render/sight';
 import { SignalsView } from './render/signals-view';
 import { Sky } from './render/sky';
 import { TrainView } from './render/train-view';
@@ -61,16 +61,19 @@ async function main() {
   for (const event of ['keydown', 'click']) addEventListener(event, () => void sounds.wake(), true);
   const careerPage = new CareerPage(career, REGIONS);
 
-  /** The region in memory. */
-  interface Place { region: Region; file: RouteFile; world: World; sight: Sight; supports: [number, number][]; rails: Rails[] }
+  /** The region in use. */
+  interface Place { region: Region; file: RouteFile; world: World; supports: [number, number][]; rails: Rails[] }
   let place = null as Place | null;
   let models = null as TrainModels | null;
 
   /** Load a region, after freeing the one before it. */
-  const enter = async (region: Region): Promise<Place> => {
-    if (place?.region === region) return place;
+  const wait = (region: Region) => {
     loading.show(region.name);
     document.body.classList.add('waiting');
+  };
+  const enter = async (region: Region): Promise<Place> => {
+    if (place?.region === region) return place;
+    wait(region);
     if (run) {
       rail = run.sim.train.rail;
       scene.remove(run.group);
@@ -80,25 +83,30 @@ async function main() {
     place = null;
     const file = files.get(region)!;
     const [data, trains] = await Promise.all([
-      loadWorld(region.id, file, (share) => void loading.step('Downloading', share * 0.6)),
+      loadWorld(region.id, file, (share) => void loading.step('Downloading', share * 0.5)),
       models ?? loadModels(),
     ]);
     models = trains;
-    const world = await World.create(data, renderer, (share) => loading.step('Building the world', 0.6 + share * 0.3));
-    soak(world.group);
+    const world = await World.create(data, renderer);
     scene.add(world.group);
     world.resize(renderer.domElement.height);
-    const { buildings, decks, supports, sides } = data.scenery;
+    const { supports, sides } = data.line;
     const rails = [...Object.values(file.tracks), ...sides];
-    return place = { region, file, world, sight: new Sight(buildings, decks), supports: supports.map(([, x, y]) => [x, y]), rails };
+    return place = { region, file, world, supports: supports.map(([, x, y]) => [x, y]), rails };
   };
 
   /** Everything that belongs to one trip. */
   const start = async (choice: Choice) => {
     const { region, trip } = findTrip(choice);
-    const { file, world, sight, supports, rails } = await enter(region);
+    const { file, world, supports, rails } = await enter(region);
     const route = routeFor(file, directionOf(file, choice));
     const sim = new Simulation(route, trip);
+    const { x, y, z } = route.position(sim.train.front);
+    const from = toScene(x, y, z);
+    if (loading.open || !world.ready(from)) {
+      if (!loading.open) wait(region);
+      await world.settle(from, (share) => loading.step('Building the world', 0.5 + share * 0.4));
+    }
     const view = new TrainView(sim.train, models!);
     const leader = sim.traffic ? new TrainView(sim.traffic, models!) : null;
     const signals = new SignalsView(route, rails, sim.signals);
@@ -111,7 +119,7 @@ async function main() {
     }
     sim.train.rail = rail;
     scene.add(group);
-    cameras.begin(route.locate(supports), sight);
+    cameras.begin(route.locate(supports), world.sight);
     keyboard.train = sim.train;
     menus.describe(sim);
     if (auto) sim.autopilot = new Driver(sim.train, sim.destination);
@@ -161,7 +169,7 @@ async function main() {
   const openCareer = () => careerPage.toggle(run!.choice);
 
   let paused = false;
-  const pause = (on: boolean) => { paused = on; status.textContent = on ? 'Paused' : ''; };
+  const pause = (on: boolean) => { paused = on; };
   const look = (m: CameraMode) => () => { cameras.mode = m; };
   const changeRail = () => {
     const order = ['dry', 'wet', 'leaves'] as const;
@@ -252,7 +260,11 @@ async function main() {
     if (!run || !place) return;
     const { sim, view, leader, signals } = run;
     const { train } = sim;
-    if (!paused && !loading.open && !menus.reading && !chooser.open && !done.open && !careerPage.open) {
+    // On a slow connection, wait rather than run into a world that is not there yet.
+    const held = !loading.open && !place.world.ready(camera.position);
+    const note = paused ? 'Paused' : held ? 'Loading the line ahead' : '';
+    if (status.textContent !== note) status.textContent = note;
+    if (!paused && !held && !loading.open && !menus.reading && !chooser.open && !done.open && !careerPage.open) {
       if (!sim.autopilot) keyboard.update(dt);
       advance(dt);
     }

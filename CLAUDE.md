@@ -2,6 +2,8 @@
 
 - `npm run check` runs typecheck, lint and tests in parallel. Run it before committing.
 - A region is a folder under `data` and `public/route`, listed in `src/regions.ts`. Its world loads when a trip in it is chosen (`enter` in `src/main.ts`), and the one before is freed. Anything new that holds graphics memory outside the scene must be freed in `World.dispose`.
+- Only the world near the camera is in memory. `src/render/sections.ts` decides what comes and goes, and `src/render/world.ts` builds it: track and wires in stretches from `line.json` and `route.json`, everything else from one file per 1 km square. New scenery goes in the square files (`put` in `tools/route/build.py`) and is built by a generator that yields often, as only about 2 ms per frame is spent on it. Mark shapes used in more than one place with `share`, or leaving one place deletes them everywhere.
+- `tools/route/pack.py` writes the packed files and `src/render/world-file.ts` reads them. Change both together.
 - `npm run route` rebuilds `public/route` (git-ignored) for every region, side by side, from OSM, USGS and USDA photo data cached in `.cache/route/<region>`. Add `-- <region>` for one. Tests need it to have run once.
 - After `npm run route` changes anything, run `npm run route:upload` and commit `data/published.json` with the code that needs it: the published site and its checks use the uploaded copy. Never delete old files from the `route-data` release, as older commits use them.
 - The site is served from a folder, not the root of its domain. Address files through `import.meta.env.BASE_URL`, never with a leading `/`.
@@ -38,6 +40,6 @@
 - Vite reloads the page while `npm run route` is rebuilding, which can log errors about missing or NaN data. Reload before believing them.
 - To look around freely, replace `sim.cameras.update` with a function that places `sim.camera`.
 - Weather settings are in `sim.sky.weather`; change them in the console, then set `sim.sky.rail = null` to apply. Colours reach the screen only through `src/render/picture.ts`, so materials work in linear light and lamps use values above 1 to glow.
-- Vsync hides slow frames, and Chrome stops drawing covered windows. `await sim.measure()` steps through the trip for up to 45 s and reports true frame times, draw calls and where the slowest frames were. `await sim.reload()` frees and reloads the region: `sim.renderer.info.memory` must come back the same.
+- Vsync hides slow frames, and Chrome stops drawing covered windows. `await sim.measure()` steps through the trip for up to 45 s and reports true frame times, draw calls and where the slowest frames were. `await sim.reload()` frees and reloads the region: `sim.renderer.info.memory` must come back the same. After `sim.skip`, the train waits a moment while the world there loads.
 - Copying a photo to the graphics card as sRGB takes ten times longer than plain RGBA. Ground photos are decoded in the shader.
 - OSM often tags station overpasses as `building`. The route build raises them over the tracks and fails if anything blocks the line.

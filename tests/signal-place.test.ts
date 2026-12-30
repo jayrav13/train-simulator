@@ -1,14 +1,14 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { beside, CLEAR, placeSignal, toTracks } from '../src/render/signal-place';
 import { REGIONS } from '../src/regions';
-import { routeFor, type Direction, type RouteFile, type SceneryFile } from '../src/route-file';
+import { routeFor, type Direction } from '../src/route-file';
 import { spread } from '../src/ui/signal-panel';
+import { readRegion } from './world';
 
 describe.each(REGIONS)('signals in $name', ({ id }) => {
-  const file: RouteFile = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
-  const scenery: SceneryFile = JSON.parse(readFileSync(`public/route/${id}/scenery.json`, 'utf8'));
-  const rails = [...Object.values(file.tracks), ...scenery.sides];
+  const { file, line, squares } = readRegion(id);
+  const decks = squares.flatMap((s) => s.decks);
+  const rails = [...Object.values(file.tracks), ...line.sides];
   it.each(['north', 'south'] as Direction[])('stand clear of every track, going %s', (way) => {
     const route = routeFor(file, way);
     let hanging = 0;
@@ -20,7 +20,7 @@ describe.each(REGIONS)('signals in $name', ({ id }) => {
       hanging++;
       // The arm is lower than a bridge might be.
       const p = route.position(s);
-      for (const { sections } of scenery.decks) for (const [ax, ay, bx, by, top] of sections) {
+      for (const { sections } of decks) for (const [ax, ay, bx, by, top] of sections) {
         if (top < p.z + 3) continue; // carries the tracks
         expect(Math.hypot((ax + bx) / 2 - p.x, (ay + by) / 2 - p.y), `bridge at ${s}`).toBeGreaterThan(8);
       }

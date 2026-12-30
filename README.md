@@ -13,7 +13,7 @@ Needs Node 22+, and [uv](https://docs.astral.sh/uv/) to build route data.
 
 ```sh
 npm install
-npm run route:download   # ready-made route data, about 180 MB; needs the GitHub CLI
+npm run route:download   # ready-made route data, about 95 MB; needs the GitHub CLI
 npm run dev
 ```
 
@@ -26,7 +26,7 @@ npm run route   # downloads and builds every region; several minutes and about 7
 - `/` is the simulator. Choose a region, where to start and where to go. `/?from=Hamilton&to=Trenton` skips the choice, and adding `auto` lets the scripted driver take the train.
 - `/profile.html` shows the route map, grade, curvature and speed limits. Add `?region=caltrain-sj-mv` for the Bay Area.
 
-A region's world (about 20 MB, then aerial photos as you go) loads when you choose a trip in it. `src/regions.ts` lists the regions; each has a folder under `data` and `public/route`. `region.json` there tells the route build which line, stations and tracks to use. To build one region, name it: `npm run route -- caltrain-sj-mv`.
+A region's world loads around the train as it runs: about 4 km each way, in squares of 1 km, with sharp aerial photos close by. Only one region is in memory at a time. `src/regions.ts` lists the regions; each has a folder under `data` and `public/route`. `region.json` there tells the route build which line, stations and tracks to use. To build one region, name it: `npm run route -- caltrain-sj-mv`.
 
 ## Controls
 

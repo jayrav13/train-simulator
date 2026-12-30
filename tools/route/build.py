@@ -22,6 +22,7 @@ from scipy.spatial import cKDTree
 from shapely import LineString, Point, Polygon, make_valid, unary_union
 
 import fetch
+import pack
 import scenery
 from config import CACHE, COARSE_BOUNDS, COARSE_RES, CONF, CRS, OUT, REGIONS
 
@@ -30,6 +31,8 @@ MAX_GRADE = 0.025
 SIDE_REACH = 120.0  # side tracks are drawn this far from the main ones
 MAX_SHIFT = 1.5  # furthest the smoothed track may move from the OSM line
 CHUNK, CELL, FAR_CELL = 500, 5, 50  # terrain chunk size, near and far grid spacing
+SQUARE = 1000  # everything beside the track is stored, and loaded, in squares of this size
+QUALITY = 75  # of the aerial photos
 FINE_CELL = 2.5  # grid spacing in chunks the line passes through
 FINE_REACH = 60.0  # chunks this close to a track are fine
 OVERPASS = 6.6  # underside of structures over the track, above the rail
@@ -504,12 +507,12 @@ def photos(tmp, keys, fine, rails):
             im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
             if k not in fine:
                 im = im.resize((size // 2,) * 2, Image.LANCZOS)
-            im.save(out / f"{k[0]}_{k[1]}.jpg", quality=82)
+            im.save(out / f"{k[0]}_{k[1]}.webp", quality=QUALITY, method=5)
 
     with ThreadPoolExecutor(6) as ex:
         list(ex.map(block, sorted({(k[0] // 2, k[1] // 2) for k in keys})))
     far = Image.fromarray(tone(Image.open(CACHE / "photo_far.jpg")).astype(np.uint8))
-    far.save(tmp / "photo" / "far.jpg", quality=82)
+    far.save(tmp / "photo" / "far.webp", quality=60, method=5)
 
 
 def main():
@@ -636,7 +639,7 @@ def main():
         level = np.where(all_bridge[i], np.minimum(z, level), level)
         return z * (1 - w) + level * w
 
-    # Near terrain: 500 m chunks of float32 heights, concatenated in key order.
+    # Near terrain, in chunks of 500 m.
     around = np.array([[a, b] for a in (-NEAR, 0, NEAR) for b in (-NEAR, 0, NEAR)])
     keys = sorted(set(map(tuple, np.floor((every[::10, None] + around) / CHUNK).astype(int).reshape(-1, 2).tolist())))
 
@@ -650,14 +653,15 @@ def main():
         gx, gy = np.meshgrid(k[0] * CHUNK + np.arange(n) * cell, k[1] * CHUNK + np.arange(n) * cell)
         z = ground(gx.ravel(), gy.ravel()).reshape(n, n)
         if k in fine:
-            # Where a coarser chunk adjoins, match its straight edges so no gaps show.
+            # Where a coarser chunk adjoins, match its straight edges so no gaps show. The browser
+            # does so again, since stored heights are rounded.
             for (dx, dy), edge in {(-1, 0): z[:, 0], (1, 0): z[:, -1], (0, -1): z[0], (0, 1): z[-1]}.items():
                 if (k[0] + dx, k[1] + dy) not in fine:
                     edge[1::2] = (edge[:-1:2] + edge[2::2]) / 2
-        return z.astype("<f4")
+        return z
 
     with ThreadPoolExecutor() as ex:
-        (tmp / "terrain.bin").write_bytes(b"".join(c.tobytes() for c in ex.map(chunk, keys)))
+        heights = dict(zip(keys, ex.map(chunk, keys)))
 
     dense = np.vstack([
         np.column_stack([np.interp(np.arange(0, len(t["q"]) - 1, 0.04), np.arange(len(t["q"])), t["q"][:, i]) for i in (0, 1)])
@@ -668,8 +672,8 @@ def main():
     fx1, fy1 = np.floor((np.array(COARSE_BOUNDS[2:]) - 50 - [OX, OY]) / FAR_CELL) * FAR_CELL
     xs, ys = np.arange(fx0, fx1 + 1, FAR_CELL), np.arange(fy0, fy1 + 1, FAR_CELL)
     gx, gy = np.meshgrid(xs, ys)
-    far = dem(gx.ravel(), gy.ravel()).astype("<f4")
-    (tmp / "far.bin").write_bytes(far.tobytes())
+    first, data = pack.grid(dem(gx.ravel(), gy.ravel()).reshape(gx.shape))
+    (tmp / "far.bin").write_bytes(pack.bundle({"first": first}, [data]))
 
     buildings, slabs, overpasses = [], [], []
     lines = [LineString(t["q"]) for t in tracks.values()]
@@ -758,25 +762,63 @@ def main():
     if len(plants) and tree.query(plants[:, :2])[0].min() < scenery.TREE_CLEAR - 0.01:
         raise SystemExit("ROUTE INVALID\na tree stands too close to the track")
 
-    # Trees are stored chunk by chunk, so that they can be drawn chunk by chunk.
-    home = np.floor(plants[:, :2] / CHUNK).astype(int)
-    order = np.lexsort((home[:, 1], home[:, 0]))
-    plants, home = plants[order], home[order]
-    (tmp / "trees.bin").write_bytes(plants.astype("<f4").tobytes())
-    spots, counts = np.unique(home, axis=0, return_counts=True)
     print(f"{len(plants)} trees, {len(masts)} overhead line supports, {len(fences)} fences, "
           f"longest wire span {np.diff([m[0] for m in masts]).max():.0f} m")
+
+    # What stands beside the track, by the square its middle is in.
+    squares = {}
+
+    def put(kind, thing, points):
+        middle = (np.min(points, 0) + np.max(points, 0)) / 2
+        k = tuple(np.floor(middle / SQUARE).astype(int).tolist())
+        squares.setdefault(k, {}).setdefault(kind, []).append(thing)
+
+    def edges(d):
+        return np.vstack([np.array(d["sections"])[:, i:i + 2] for i in (0, 2)])
+
+    for b in buildings:
+        put("buildings", b, b["p"])
+    for p in platforms:
+        put("platforms", p, p["p"])
+    for d in rail_decks + road_decks:
+        put("decks", d, edges(d))
+    for c in crossings:
+        put("crossings", c, edges(c))
+    for b in rail_blocks + road_blocks:
+        put("blocks", b, [b[:2]])
+    for f in fences:
+        # Fences run for kilometres, so they are cut where they pass from one square to the next.
+        home = np.floor(np.array(f)[:-1, :2] / SQUARE).astype(int)
+        cuts = [0, *(np.flatnonzero((np.diff(home, axis=0) != 0).any(1)) + 1).tolist(), len(home)]
+        for i, j in zip(cuts, cuts[1:]):
+            put("fences", f[i:j + 1], [f[i][:2]])
+    home = np.floor(plants[:, :2] / SQUARE).astype(int)
+    (tmp / "world").mkdir()
+    index = []
+    for k in sorted({(a // 2, b // 2) for a, b in keys} | set(squares)):
+        own = [c for c in keys if (c[0] // 2, c[1] // 2) == k]
+        stored = [pack.grid(heights[c]) for c in own]
+        # Trees are drawn chunk by chunk.
+        mine = plants[(home == k).all(1)]
+        spot = np.floor(mine[:, :2] / CHUNK).astype(int)
+        order = np.lexsort((spot[:, 1], spot[:, 0]))
+        mine, spot = mine[order], spot[order]
+        spots, counts = np.unique(spot, axis=0, return_counts=True)
+        low, data = pack.trees(mine, k[0] * SQUARE, k[1] * SQUARE)
+        body = pack.bundle({
+            **{n: squares.get(k, {}).get(n, []) for n in ("buildings", "platforms", "decks", "blocks", "crossings", "fences")},
+            "ground": [[*c, first] for c, (first, _) in zip(own, stored)],
+            "trees": {"low": low, "chunks": [[*c, n] for c, n in zip(spots.tolist(), counts.tolist())]},
+        }, [*[d for _, d in stored], data])
+        (tmp / "world" / f"{k[0]}_{k[1]}.bin").write_bytes(body)
+        index.append([*k, len(body)])
 
     points = [{"mile": m["mile"], "at": [np.interp(m["s"], np.arange(len(q)) * STEP, q[:, i]) for i in (0, 1)]} for m in mileposts]
     directions = {k: direction(k, tracks[v], k == "north", stops, stop_xy, points, platforms, osm, v, conf)
                   for k, v in conf["directions"].items()}
-    (tmp / "scenery.json").write_text(json.dumps({
-        "buildings": buildings, "platforms": platforms,
-        "decks": rail_decks + road_decks, "blocks": rail_blocks + road_blocks,
+    (tmp / "line.json").write_text(json.dumps({
         "sides": [{"x": r(t["q"][:, 0]), "y": r(t["q"][:, 1]), "z": r(t["z"])} for t in sides],
-        "crossings": crossings,
-        "supports": masts, "under": scenery.under(ref, structures, STEP), "fences": fences,
-        "trees": [[*k, n] for k, n in zip(spots.tolist(), counts.tolist())],
+        "supports": masts, "under": scenery.under(ref, structures, STEP),
     }, separators=(",", ":")))
 
     (tmp / "route.json").write_text(json.dumps({
@@ -784,7 +826,8 @@ def main():
         "attribution": "Track, stations and buildings © OpenStreetMap contributors (ODbL). Elevation: USGS 3DEP. Aerial photos: USDA NAIP.",
         "step": STEP,
         "look": conf["look"],
-        "files": {n: (tmp / n).stat().st_size for n in ("scenery.json", "terrain.bin", "far.bin", "trees.bin", "photo/far.jpg")},
+        "files": {n: (tmp / n).stat().st_size for n in ("line.json", "far.bin", "photo/far.webp")},
+        "world": {"square": SQUARE, "squares": index},
         "directions": directions,
         "tracks": {k: {"x": r(t["q"][:, 0]), "y": r(t["q"][:, 1]), "z": r(t["z"]), "grade": r(t["grade"], 6),
                        "curvature": r(t["curv"], 7)} for k, t in tracks.items()},
@@ -797,8 +840,9 @@ def main():
     shutil.rmtree(OUT, ignore_errors=True)
     tmp.rename(OUT)
     print(f"{len(keys)} terrain chunks, {len(buildings)} buildings, {len(platforms)} platforms")
-    for f in sorted(p for p in OUT.rglob("*") if p.suffix != ".jpg" and p.is_file()):
+    for f in sorted(p for p in OUT.rglob("*") if p.parent == OUT and p.is_file()):
         print(f"  {f.name} {f.stat().st_size / 1e6:.2f} MB")
+    print(f"  world {sum(n for *_, n in index) / 1e6:.2f} MB in {len(index)} squares")
 
 
 if __name__ == "__main__":

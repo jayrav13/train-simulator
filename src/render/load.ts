@@ -1,4 +1,5 @@
-import type { RouteFile, SceneryFile } from '../route-file';
+import type { LineFile, RouteFile } from '../route-file';
+import { readFar, readSquare } from './world-file';
 
 async function get(region: string, path: string): Promise<Response> {
   const r = await fetch(`${import.meta.env.BASE_URL}route/${region}/${path}`);
@@ -11,7 +12,7 @@ async function get(region: string, path: string): Promise<Response> {
 /** Small enough to fetch before a region is chosen. */
 export const loadRouteFile = (region: string) => get(region, 'route.json').then((r) => r.json() as Promise<RouteFile>);
 
-/** The large files of one region. `progress` is told the share downloaded, 0 to 1. */
+/** What a region needs all the time. `progress` is told the share downloaded, 0 to 1. */
 export async function loadWorld(region: string, file: RouteFile, progress: (share: number) => void) {
   const total = Object.values(file.files).reduce((a, b) => a + b, 0);
   let sum = 0;
@@ -31,13 +32,17 @@ export async function loadWorld(region: string, file: RouteFile, progress: (shar
     if (at !== bytes.length) throw new Error(`Route data does not match (${region}/${name}). Run: npm run route`);
     return bytes;
   };
-  const [scenery, near, far, trees, photo] = await Promise.all([
-    load('scenery.json'), load('terrain.bin'), load('far.bin'), load('trees.bin'), load('photo/far.jpg'),
-  ]);
+  const [line, far, photo] = await Promise.all([load('line.json'), load('far.bin'), load('photo/far.webp')]);
   return {
-    region, file, scenery: JSON.parse(new TextDecoder().decode(scenery)) as SceneryFile,
-    near: new Float32Array(near.buffer), far: new Float32Array(far.buffer), trees: new Float32Array(trees.buffer),
-    photo: new Blob([photo], { type: 'image/jpeg' }),
+    region, file, line: JSON.parse(new TextDecoder().decode(line)) as LineFile,
+    far: readFar(file, far), photo: new Blob([photo], { type: 'image/webp' }),
   };
 }
 export type WorldData = Awaited<ReturnType<typeof loadWorld>>;
+
+/** What stands in one square of the world. */
+export async function loadSquare(region: string, file: RouteFile, [kx, ky, size]: RouteFile['world']['squares'][number]) {
+  const bytes = new Uint8Array(await (await get(region, `world/${kx}_${ky}.bin`)).arrayBuffer());
+  if (bytes.length !== size) throw new Error(`Route data does not match (${region}, square ${kx}_${ky}). Run: npm run route`);
+  return readSquare(file, kx, ky, bytes);
+}

@@ -2,59 +2,165 @@ import * as THREE from 'three';
 import { bridges, fences } from './bridges';
 import { buildings } from './buildings';
 import { catenary } from './catenary';
-import { free, keepOnCard } from './free';
+import { free, freeMaterial, freeShapes, isShared, keepOnCard } from './free';
+import type { Making } from './geometry';
 import { Ground } from './ground';
-import type { WorldData } from './load';
+import { loadSquare, type WorldData } from './load';
 import { platforms } from './platforms';
+import { Sections, type Part } from './sections';
+import { Sight } from './sight';
 import { track } from './track';
 import { Trees } from './trees';
+import { soak } from './wet';
+import type { Square } from './world-file';
 
-/** Everything that does not move: land, track, wires, bridges, buildings, stations and trees. */
+/** Track and wires are there within this distance of the camera, m. */
+const LINE_REACH = 5000;
+/** Everything beside the track is there within this distance, m. */
+const SQUARE_REACH = 4000;
+/** The train does not run on unless all is there within this distance, m. */
+const NEEDED = 1200;
+/** Time to spend on new parts in each frame, ms */
+const PER_FRAME = 2;
+
+/**
+ * Everything that does not move: land, track, wires, bridges, buildings, stations and trees.
+ * Only the part around the camera is in memory. Track and wires are made from what is known of
+ * the whole line, so they never wait for a download; the rest arrives in squares.
+ */
 export class World {
   readonly group = new THREE.Group();
-  private readonly detail: THREE.Object3D[] = [];
+  /** What hides the train from the camera, as far as it has been loaded */
+  readonly sight = new Sight();
+  private readonly detail = new Set<THREE.Object3D>();
+  private readonly materials = new Set<THREE.Material>();
+  /** Shapes used in many places, which outlast each of them */
+  private readonly shapes = new Set<THREE.BufferGeometry>();
+  private readonly sections: Sections;
+  private settling = false;
 
-  /** Built in parts, with a pause after each so that the page can show `progress`, 0 to 1. */
-  static async create(data: WorldData, renderer: THREE.WebGLRenderer, progress: (share: number) => Promise<void>) {
-    const ground = await Ground.create(data, renderer);
-    await progress(0.25);
-    const rails = track(data);
-    await progress(0.5);
-    const wires = catenary(data);
-    await progress(0.65);
-    const trees = new Trees(data, renderer);
-    await progress(0.8);
-    const parts = [rails, wires.group, bridges(data), fences(data), buildings(data, ground), platforms(data), ground.group];
-    return new World(parts, ground, trees, wires.resize);
+  static async create(data: WorldData, renderer: THREE.WebGLRenderer) {
+    return new World(data, await Ground.create(data, renderer), new Trees(renderer));
   }
 
-  private constructor(
-    parts: THREE.Object3D[], private readonly ground: Ground, private readonly trees: Trees,
-    readonly resize: (height: number) => void,
-  ) {
-    const still = new THREE.Group().add(...parts);
-    keepOnCard(still);
-    still.updateMatrixWorld(true);
-    still.traverse((o) => {
+  readonly resize: (height: number) => void;
+
+  private constructor({ region, file, line }: WorldData, private readonly ground: Ground, private readonly trees: Trees) {
+    this.group.add(ground.far, trees.group);
+    this.prepare(this.group);
+    for (const m of [...ground.materials, ...trees.materials]) this.materials.add(m);
+    const wires = catenary({ file, line });
+    this.resize = wires.resize;
+
+    const { square: size, squares } = file.world;
+    const makers = [
+      (s: Square) => ground.make(s), bridges(), platforms(file), fences, buildings(ground), (s: Square) => trees.make(s),
+    ];
+    this.sections = new Sections([
+      ...[...track({ file, line }), ...wires.stretches].map(({ centre, make }) => this.part(
+        LINE_REACH, (x, z) => Math.hypot(centre.x - x, centre.z - z), make)),
+      ...squares.map((entry): Part => {
+        const [kx, ky] = entry;
+        let square: Square | null = null;
+        const away = (v: number, k: number) => Math.max(k * size - v, v - (k + 1) * size, 0);
+        const { ground: land, trees: woods, sight } = { ground, trees, sight: this.sight };
+        const part = this.part(SQUARE_REACH, (x, z) => Math.hypot(away(x, kx), away(-z, ky)), function* () {
+          sight.add(square!);
+          for (const make of makers) yield* make(square!);
+        });
+        return {
+          ...part,
+          load: async () => { square = await loadSquare(region, file, entry); },
+          leave: () => {
+            part.leave();
+            if (!square) return;
+            sight.remove(square);
+            land.leave(square);
+            woods.leave(square);
+            square = null;
+          },
+        };
+      }),
+    ]);
+  }
+
+  /** Something that comes and goes as one. */
+  private part(reach: number, distance: Part['distance'], making: () => Making): Part {
+    const group = new THREE.Group();
+    const [world, prepare, detail] = [this.group, this.prepare.bind(this), this.detail];
+    return {
+      reach, distance,
+      *make() {
+        world.add(group);
+        for (const o of making()) {
+          if (o) {
+            keepOnCard(o);
+            prepare(o);
+            group.add(o);
+            o.updateMatrixWorld(true);
+          }
+          yield;
+        }
+      },
+      leave() {
+        group.removeFromParent();
+        for (const o of group.children) detail.delete(o);
+        freeShapes(group);
+        group.clear();
+      },
+    };
+  }
+
+  private prepare(root: THREE.Object3D) {
+    soak(root);
+    root.traverse((o) => {
       o.matrixAutoUpdate = false;
-      if (o.userData.reach) this.detail.push(o);
+      o.updateMatrix();
+      if (o.userData.reach) this.detail.add(o);
+      if (!(o instanceof THREE.Mesh)) return;
+      if (isShared(o.geometry)) this.shapes.add(o.geometry);
+      for (const m of [o.material, o.customDepthMaterial ?? []].flat() as THREE.Material[]) this.materials.add(m);
     });
-    this.group.add(still, this.trees.group);
   }
 
   /** Whether the ground around the last camera position is as sharp as it gets. */
   get sharp() { return this.ground.sharp; }
 
+  /** Whether everything is there that a train passing here needs. */
+  ready({ x, z }: THREE.Vector3) { return this.sections.share(x, z, NEEDED) === 1; }
+
+  /** Load everything around a place, where the camera is about to be. */
+  async settle({ x, z }: THREE.Vector3, progress: (share: number) => Promise<void>) {
+    this.settling = true;
+    for (;;) {
+      this.sections.plan(x, z);
+      this.sections.work(25);
+      if (this.sections.failures > 10) throw this.sections.error;
+      const share = this.sections.share(x, z);
+      await progress(share);
+      if (share === 1) break;
+    }
+    this.settling = false;
+  }
+
   /** Free all memory. The world cannot be used again. */
   dispose() {
     this.group.removeFromParent();
+    // While everything is still in place, so that shared parts of shapes go too.
     free(this.group);
+    this.sections.close();
+    this.shapes.forEach((g) => g.dispose());
     this.ground.dispose();
     this.trees.dispose();
+    this.materials.forEach(freeMaterial);
   }
 
   /** `subject` is the distance to what the camera must not lose behind trees, or 0. */
   update(eye: THREE.Vector3, subject: number) {
+    if (!this.settling) {
+      this.sections.plan(eye.x, eye.z);
+      this.sections.work(PER_FRAME);
+    }
     // Hide fine detail that is too far away to see.
     for (const o of this.detail) o.visible = (o.userData.centre as THREE.Vector3).distanceTo(eye) < o.userData.reach + 250;
     this.ground.update(eye);

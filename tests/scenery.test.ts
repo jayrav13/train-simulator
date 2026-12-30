@@ -2,23 +2,25 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CONTACT } from '../src/render/catenary';
 import { REGIONS } from '../src/regions';
-import type { RouteFile, SceneryFile } from '../src/route-file';
+import { TREE_FIELDS, type Square } from '../src/render/world-file';
+import { readRegion } from './world';
 
 describe.each(REGIONS)('$name', ({ id }) => {
-  const file: RouteFile = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
-  const scenery: SceneryFile = JSON.parse(readFileSync(`public/route/${id}/scenery.json`, 'utf8'));
-  const raw = readFileSync(`public/route/${id}/trees.bin`);
-  const trees = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+  const { file, line, squares } = readRegion(id);
+  const all = <K extends 'decks' | 'crossings' | 'platforms' | 'fences' | 'blocks'>(kind: K) => squares.flatMap((s) => s[kind] as Square[K][number][]);
+  const scenery = {
+    ...line, decks: all('decks'), crossings: all('crossings'), platforms: all('platforms'), fences: all('fences'), blocks: all('blocks'),
+  };
 
   /** Track points by 20 m square, for quick lookups. */
-  const squares = new Map<string, [number, number, number][]>();
+  const patches = new Map<string, [number, number, number][]>();
   for (const t of [...Object.values(file.tracks), ...scenery.sides]) {
     for (let i = 1; i < t.x.length; i++) {
       for (let w = 0; w < 1; w += 0.1) {
         const p: [number, number, number] = [t.x[i - 1] + (t.x[i] - t.x[i - 1]) * w, t.y[i - 1] + (t.y[i] - t.y[i - 1]) * w, t.z[i]];
         const key = `${Math.floor(p[0] / 20)},${Math.floor(p[1] / 20)}`;
-        if (!squares.has(key)) squares.set(key, []);
-        squares.get(key)!.push(p);
+        if (!patches.has(key)) patches.set(key, []);
+        patches.get(key)!.push(p);
       }
     }
   }
@@ -27,7 +29,7 @@ describe.each(REGIONS)('$name', ({ id }) => {
     let [distance, rail] = [Infinity, 0];
     for (let a = -1; a <= 1; a++) {
       for (let b = -1; b <= 1; b++) {
-        for (const p of squares.get(`${Math.floor(x / 20) + a},${Math.floor(y / 20) + b}`) ?? []) {
+        for (const p of patches.get(`${Math.floor(x / 20) + a},${Math.floor(y / 20) + b}`) ?? []) {
           const d = Math.hypot(p[0] - x, p[1] - y);
           if (d < distance) [distance, rail] = [d, p[2]];
         }
@@ -125,9 +127,13 @@ describe.each(REGIONS)('$name', ({ id }) => {
   });
 
   it('trees stand back from the line', () => {
-      expect(trees.length / 5).toBe(scenery.trees.reduce((n, t) => n + t[2], 0));
-      let closest = Infinity;
-      for (let i = 0; i < trees.length; i += 5) closest = Math.min(closest, nearest(trees[i], trees[i + 1]).distance);
+      let [closest, count] = [Infinity, 0];
+      for (const { trees, woods } of squares) {
+        expect(trees.length / TREE_FIELDS).toBe(woods.reduce((n, w) => n + w, 0));
+        count += trees.length / TREE_FIELDS;
+        for (let i = 0; i < trees.length; i += TREE_FIELDS) closest = Math.min(closest, nearest(trees[i], trees[i + 1]).distance);
+      }
+      expect(count).toBeGreaterThan(50_000);
       expect(closest).toBeGreaterThan(13);
     });
   });

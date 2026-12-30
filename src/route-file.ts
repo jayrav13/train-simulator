@@ -29,8 +29,10 @@ export interface RouteFile {
     /** Widest platform canopy, m */
     canopyWidth: number;
   };
-  /** Size of each file the world is built from, bytes */
-  files: Record<'scenery.json' | 'terrain.bin' | 'far.bin' | 'trees.bin' | 'photo/far.jpg', number>;
+  /** Size of each file that a region needs all the time, bytes */
+  files: Record<'line.json' | 'far.bin' | 'photo/far.webp', number>;
+  /** Everything beside the track is in one file per square: its place in squares from the origin, and its size in bytes */
+  world: { square: number; squares: [number, number, number][] };
   directions: Record<Direction, DirectionFile>;
   /** Points of every track, from south to north */
   tracks: Record<string, TrackFile>;
@@ -44,25 +46,31 @@ export interface RouteFile {
     far: { x0: number; y0: number; cell: number; nx: number; ny: number };
   };
 }
-export interface SceneryFile {
-  buildings: Building[];
-  platforms: Platform[];
-  decks: Deck[];
-  /** Abutments and piers: x, y, angle of the thin side, thickness, width, bottom, top */
-  blocks: [number, number, number, number, number, number, number][];
+/** What is needed along the whole line, wherever the train is */
+export interface LineFile {
   /** Other tracks beside the main ones, which no train uses */
   sides: Rails[];
-  /** Roads and paths across the rails. `gates` lists the sections where gates stand. */
-  crossings: (Deck & { gates: number[] })[];
   /** Overhead line supports: chainage, x, y, direction x and y, rail height, then offsets to the left of
    *  the northbound track: right pole, left pole, and each track */
   supports: number[][];
   /** Stretches of the northbound track with something overhead */
   under: [number, number][];
+}
+/** What stands in one square of the world. Heights and trees follow as packed numbers. */
+export interface SquareFile {
+  buildings: Building[];
+  platforms: Platform[];
+  decks: Deck[];
+  /** Abutments and piers: x, y, angle of the thin side, thickness, width, bottom, top */
+  blocks: [number, number, number, number, number, number, number][];
+  /** Roads and paths across the rails. `gates` lists the sections where gates stand. */
+  crossings: (Deck & { gates: number[] })[];
   /** Ground points along each fence */
   fences: [number, number, number][][];
-  /** Chunk x, chunk y and number of trees, in the order of trees.bin */
-  trees: [number, number, number][];
+  /** Chunk x, chunk y and first height of each terrain chunk */
+  ground: [number, number, number][];
+  /** `low` is the lowest ground under a tree. Each chunk: x, y and number of trees. */
+  trees: { low: number; chunks: [number, number, number][] };
 }
 /** Prism from height z to top */
 export interface Building {

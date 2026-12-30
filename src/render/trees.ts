@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import type { WorldData } from './load';
-import { keepOnCard } from './free';
+import { share } from './free';
+import type { Making } from './geometry';
 import { SUN } from './haze';
 import { leaves, random } from './textures';
+import { TREE_FIELDS as FIELDS, type Square } from './world-file';
 
 /** Full trees stand within this distance of the camera, m; beyond it each is a single picture. */
 const NEAR = 130;
@@ -10,7 +11,6 @@ const BLEND = 18;
 const SHAPES = 3;
 const MOST = 2600; // full trees of each shape
 const GRID = 40;
-const FIELDS = 5; // x, y, ground, height, color
 
 /** Crowns `width` across for every metre of height. */
 const FORMS = [{ width: 0.74, base: 0.08 }, { width: 0.6, base: 0.05 }, { width: 0.86, base: 0.12 }];
@@ -97,28 +97,28 @@ function pictures(renderer: THREE.WebGLRenderer, crowns: THREE.BufferGeometry[],
   return target;
 }
 
+/** Trees of one square, with those in each small area listed together so that near ones are found quickly. */
+interface Wood { list: Float32Array; cells: Map<string, number[]> }
+
 export class Trees {
+  /** The full trees, which follow the camera */
   readonly group = new THREE.Group();
-  private readonly cells = new Map<string, number[]>();
+  private readonly woods = new Map<Square, Wood>();
   private readonly crowns: THREE.InstancedMesh[] = [];
   private readonly trunks: THREE.InstancedMesh[] = [];
   private readonly drawn = new THREE.Vector3(Infinity, 0, 0);
-  private readonly list: Float32Array;
+  private readonly quad: THREE.BufferGeometry;
+  private readonly material: THREE.Material;
+  private readonly shadow: THREE.MeshDepthMaterial;
   private readonly pictures: THREE.WebGLRenderTarget;
 
-  constructor({ scenery, trees }: WorldData, renderer: THREE.WebGLRenderer) {
-    this.list = trees;
+  constructor(renderer: THREE.WebGLRenderer) {
     const map = leaves();
     const shapes = Array.from({ length: SHAPES }, (_, i) => crown(i));
     const trunk = new THREE.CylinderGeometry(0.008, 0.02, 0.62, 6).translate(0, 0.27, 0);
     this.near(shapes, trunk, map);
     this.pictures = pictures(renderer, shapes, trunk, map);
-    this.far(scenery.trees, this.pictures.texture);
-    for (let i = 0; i < trees.length; i += FIELDS) {
-      const key = `${Math.floor(trees[i] / GRID)},${Math.floor(trees[i + 1] / GRID)}`;
-      const cell = this.cells.get(key);
-      if (cell) cell.push(i); else this.cells.set(key, [i]);
-    }
+    ({ quad: this.quad, material: this.material, shadow: this.shadow } = this.far(this.pictures.texture));
   }
 
   private near(shapes: THREE.BufferGeometry[], trunk: THREE.BufferGeometry, map: THREE.Texture) {
@@ -153,9 +153,11 @@ export class Trees {
     for (const c of this.crowns) c.setColorAt(0, new THREE.Color());
   }
 
-  private far(chunks: [number, number, number][], map: THREE.Texture) {
+  /** What distant trees are drawn with */
+  private far(map: THREE.Texture) {
     // Lit like a round crown: normals lean out towards the edges.
     const quad = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+    for (const a of [quad.index!, ...Object.values(quad.attributes)]) share(a as THREE.BufferAttribute);
     const material = new THREE.MeshLambertMaterial({ map, alphaTest: 0.4 });
     material.onBeforeCompile = (s) => {
       s.uniforms.subject = subject;
@@ -191,21 +193,36 @@ export class Trees {
           vec3 transformed = spot.xyz + (side * position.x + vec3(0.0, position.y, 0.0)) * spot.w;
           if (distance((modelMatrix * vec4(spot.xyz, 1.0)).xz, viewer.xz) < ${NEAR.toFixed(1)}) transformed = spot.xyz;`);
     };
+    return { quad, material, shadow };
+  }
+
+  *make(square: Square): Making {
+    const { trees: list, woods } = square;
+    const cells = new Map<string, number[]>();
+    for (let i = 0; i < list.length; i += FIELDS) {
+      const key = `${Math.floor(list[i] / GRID)},${Math.floor(list[i + 1] / GRID)}`;
+      const cell = cells.get(key);
+      if (cell) cell.push(i); else cells.set(key, [i]);
+    }
+    this.woods.set(square, { list, cells });
+    this.drawn.x = Infinity;
+    yield;
+    const { quad, material, shadow } = this;
     let start = 0;
     const c = new THREE.Color();
-    for (const [, , count] of chunks) {
+    for (const count of woods) {
       const [spot, tint, shape] = [new Float32Array(count * 4), new Float32Array(count * 3), new Float32Array(count)];
       const box = new THREE.Box3();
-      const origin = new THREE.Vector3(this.list[start], this.list[start + 2], -this.list[start + 1]).round();
+      const origin = new THREE.Vector3(list[start], list[start + 2], -list[start + 1]).round();
       const p = new THREE.Vector3();
       for (let k = 0; k < count; k++) {
         const i = start + k * FIELDS;
-        const h = this.list[i + 3];
-        p.set(this.list[i], this.list[i + 2] - 0.15, -this.list[i + 1]).sub(origin);
+        const h = list[i + 3];
+        p.set(list[i], list[i + 2] - 0.15, -list[i + 1]).sub(origin);
         box.expandByPoint(p);
         spot.set([p.x, p.y, p.z, h], k * 4);
         shape[k] = shapeOf(i);
-        this.colorOf(i, c).toArray(tint, k * 3);
+        colorOf(list[i + 4], c).toArray(tint, k * 3);
       }
       start += count * FIELDS;
       const g = new THREE.InstancedBufferGeometry();
@@ -217,25 +234,22 @@ export class Trees {
       g.instanceCount = count;
       g.boundingSphere = box.expandByScalar(22).getBoundingSphere(new THREE.Sphere());
       const m = new THREE.Mesh(g, material);
-      keepOnCard(m);
       m.castShadow = true;
       m.customDepthMaterial = shadow;
       m.position.copy(origin);
-      m.updateMatrixWorld();
-      this.group.add(m);
+      yield m;
     }
+  }
+
+  leave(square: Square) {
+    this.woods.delete(square);
+    this.drawn.x = Infinity;
   }
 
   dispose() { this.pictures.dispose(); }
 
-  /** Tint from the aerial photo, kept in the range of living leaves. */
-  private colorOf(i: number, c: THREE.Color) {
-    c.setHex(this.list[i + 4], THREE.SRGBColorSpace);
-    const light = c.r + c.g + c.b;
-    const l = THREE.MathUtils.clamp(light * 1.9, 0.42, 0.85) / Math.max(light, 0.01);
-    c.multiplyScalar(l * 1.15);
-    return c.setRGB(c.r * 0.95, c.g * 1.12, c.b * 0.62);
-  }
+  /** Whether in use now or not */
+  get materials() { return [this.material, this.shadow]; }
 
   /** Move the full trees along with the camera, and clear those between it and its subject. */
   update(eye: THREE.Vector3, distance: number) {
@@ -253,14 +267,14 @@ export class Trees {
     const cell = (v: number) => Math.floor(v / GRID);
     for (let a = cell(eye.x - reach); a <= cell(eye.x + reach); a++) {
       for (let b = cell(-eye.z - reach); b <= cell(-eye.z + reach); b++) {
-        for (const i of this.cells.get(`${a},${b}`) ?? []) {
-          const [x, y, z, h] = this.list.subarray(i, i + 4);
+        for (const { list, cells } of this.woods.values()) for (const i of cells.get(`${a},${b}`) ?? []) {
+          const [x, y, z, h] = list.subarray(i, i + 4);
           const k = shapeOf(i);
           if (Math.hypot(x - eye.x, -y - eye.z) > reach || counts[k] === MOST) continue;
           m.compose(p.set(x, z - 0.15, -y), q.setFromAxisAngle(up, i % 6.283), s.setScalar(h));
           this.crowns[k].setMatrixAt(counts[k], m);
           this.trunks[k].setMatrixAt(counts[k], m);
-          this.crowns[k].setColorAt(counts[k], this.colorOf(i, c));
+          this.crowns[k].setColorAt(counts[k], colorOf(list[i + 4], c));
           counts[k]++;
         }
       }
@@ -271,6 +285,15 @@ export class Trees {
       mesh.instanceColor!.needsUpdate = true;
     });
   }
+}
+
+/** Tint from the aerial photo, kept in the range of living leaves. */
+function colorOf(photo: number, c: THREE.Color) {
+  c.setHex(photo, THREE.SRGBColorSpace);
+  const light = c.r + c.g + c.b;
+  const l = THREE.MathUtils.clamp(light * 1.9, 0.42, 0.85) / Math.max(light, 0.01);
+  c.multiplyScalar(l * 1.15);
+  return c.setRGB(c.r * 0.95, c.g * 1.12, c.b * 0.62);
 }
 
 const shapeOf = (i: number) => (i / FIELDS * 7919) % 101 % SHAPES;

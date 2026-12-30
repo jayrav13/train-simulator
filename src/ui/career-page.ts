@@ -123,7 +123,7 @@ export class CareerPage {
     const table = make('table');
     table.createTHead().insertRow().append(...['Finished', 'Score', 'Time', 'Smooth', 'Stop'].map((t) => cell('th', t)));
     const body = table.createTBody();
-    for (const r of [...mine].reverse()) this.row(body, r, r.result.total === best);
+    for (const r of [...mine].reverse()) this.row(body, r, r.result.total === best && career.counts(r));
     this.detail.replaceChildren(title, top, table);
   }
 

@@ -1,4 +1,4 @@
-import { same, stationOf, tidy, type Journey, type Network, type Pattern } from '../network';
+import { callsOf, same, stationOf, tidy, type Journey, type Network, type Pattern } from '../network';
 import { SCORE } from '../sim/config';
 import type { Result } from '../sim/score';
 
@@ -105,9 +105,17 @@ export class Career {
 
   on(journey: Journey): Run[] { return this.runs.filter((r) => same(r, journey)); }
 
-  /** Top score on a line under the present rules, or null if there is none. */
+  /** Whether a run can hold the top score: driven under the present rules, and for a local, with the stops it has now. */
+  counts(run: Run): boolean {
+    if (run.rules !== SCORE.rules) return false;
+    if (run.pattern !== 'local') return true;
+    const n = this.regions.find((x) => x.id === run.region);
+    return !!n && callsOf(n, run).join() === run.result.stops.map((s) => s.station).join();
+  }
+
+  /** Top score on a line, or null if there is none. */
   best(journey: Journey): number | null {
-    const scores = this.on(journey).filter((r) => r.rules === SCORE.rules).map((r) => r.result.total);
+    const scores = this.on(journey).filter((r) => this.counts(r)).map((r) => r.result.total);
     return scores.length ? Math.max(...scores) : null;
   }
 

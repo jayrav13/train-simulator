@@ -119,8 +119,10 @@
         <label><input type="radio" name="mode" value="open"><span>Open<small>Just drive</small></span></label>
       </fieldset>
       <fieldset class="regions" data-trips="region"><legend>Region</legend></fieldset>
-      <div class="heads" aria-hidden="true"><span>Start</span><span data-trips="scores">Top score</span><span data-trips="goal">Go to</span></div>
-      <div class="map" role="group" aria-label="Stations, north at the top" data-trips="map"></div>
+      <div class="line">
+        <div class="heads" aria-hidden="true"><span>Start</span><span data-trips="scores">Top score</span><span data-trips="goal">Go to</span></div>
+        <div class="map" role="group" aria-label="Stations, north at the top" data-trips="map"></div>
+      </div>
       <fieldset class="regions" data-trips="pattern"><legend>Kind of trip</legend>
         <label><input type="radio" name="pattern" value="express"><span>Express<small>Nonstop</small></span></label>
         <label><input type="radio" name="pattern" value="local"><span>Local<small data-trips="local"></small></span></label>

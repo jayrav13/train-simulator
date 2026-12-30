@@ -344,3 +344,22 @@ body > footer a { color: inherit; }
   .station { height: 32px; }
   #trips footer p { font-size: 13px; }
 }
+/* The main menu: choices on the left, the line on the right, which scrolls if it is longer than the window. */
+#trips { width: min(880px, 94vw); }
+#trips[open] { display: flex; flex-direction: column; }
+#trips form {
+  flex: 0 1 auto; min-height: 0; display: grid; column-gap: 26px;
+  grid-template: 'head head' auto 'note note' auto 'mode line' auto 'region line' auto 'pattern line' auto 'foot line' minmax(min-content, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
+}
+#trips header { grid-area: head; }
+#trips .note { grid-area: note; }
+[data-trips=mode] { grid-area: mode; }
+[data-trips=region] { grid-area: region; }
+[data-trips=pattern] { grid-area: pattern; }
+#trips footer { grid-area: foot; align-self: end; flex-wrap: wrap; justify-content: flex-end; }
+#trips footer p { flex: 1 0 100%; }
+#trips .line { grid-area: line; min-height: 0; display: flex; flex-direction: column; }
+#trips .map { flex: 0 1 auto; min-height: 0; max-height: none; }
+.station label { height: min(36px, 100%); }
+/* The buttons stay in view when many stops make the report taller than the window. */
+#done footer { position: sticky; bottom: -22px; margin-inline: -30px; padding: 12px 30px 22px; margin-bottom: -22px; background: #161d23; }

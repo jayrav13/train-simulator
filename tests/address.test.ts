@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { readAddress, writeAddress } from '../src/address';
-import { journeys, openRuns } from '../src/network';
-import { REGIONS } from '../src/regions';
+import { choices, journeys, openRuns } from '../src/network';
+import { REGIONS, regionOf } from '../src/regions';
 
 const read = (search: string) => readAddress(search, REGIONS);
 
@@ -12,16 +12,16 @@ it('reads back every trip it writes', () => {
 it('still understands old addresses, as express trips', () => {
   expect(read('?from=Hamilton&to=Trenton').journey).toEqual({ region: 'new-jersey', from: 'hamilton', to: 'trenton', pattern: 'express' });
   expect(read('?from=San+Jose+Diridon&to=Mountain%20View').journey).toEqual({ region: 'bay-area', from: 'san-jose-diridon', to: 'mountain-view', pattern: 'express' });
-  expect(read('?from=Mountain View').journey).toMatchObject({ region: 'bay-area', from: 'mountain-view', to: 'san-jose-diridon' });
+  expect(read('?from=Mountain View').journey).toMatchObject({ region: 'bay-area', from: 'mountain-view' });
   expect(read('?to=Trenton').journey).toMatchObject({ from: 'princeton-junction', to: 'trenton' });
   expect(read('?auto')).toMatchObject({ auto: true, journey: { region: 'new-jersey', from: 'trenton' } });
   expect(read('?region=caltrain-sj-mv').journey).toMatchObject({ region: 'bay-area' });
 });
 
 it('takes any destination in open mode as the end of the line that way', () => {
-  expect(read('?region=bay-area&from=san-jose-diridon&to=santa-clara&pattern=open').journey).toMatchObject({ to: 'mountain-view', pattern: 'open' });
+  expect(read('?region=bay-area&from=san-jose-diridon&to=santa-clara&pattern=open').journey).toMatchObject({ to: choices(regionOf('bay-area')).at(-1)!.id, pattern: 'open' });
   expect(read('?region=bay-area&from=mountain-view&to=santa-clara&pattern=open').journey).toMatchObject({ to: 'san-jose-diridon' });
-  expect(read('?region=bay-area&from=mountain-view&pattern=open').journey).toMatchObject({ to: 'san-jose-diridon' });
+  expect(read('?region=bay-area&from=mountain-view&pattern=open').journey).toMatchObject({ from: 'mountain-view', pattern: 'open' });
 });
 
 it('explains addresses that lead nowhere', () => {

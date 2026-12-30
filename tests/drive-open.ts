@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { choices, openRuns, type Journey } from '../src/network';
+import { choices, type Journey } from '../src/network';
 import { nextTrip } from '../src/ui/trip-chooser';
 import { prepare, regionOf } from '../src/regions';
 import { directionOf, type Direction, type RouteFile } from '../src/route-file';
@@ -8,14 +8,17 @@ import { PLAN } from '../src/sim/config';
 import { Driver } from '../src/sim/driver';
 import { Simulation } from '../src/sim/simulation';
 import { DT } from '../src/sim/train';
+import { openToDrive } from './sample';
 
 /** Open mode from every station one way, driven in different ways. Slow, so split like `drive-trips.ts`. */
 export function driveOpen(id: string, way: Direction) {
   const file: RouteFile = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
   const region = regionOf(id);
-  const runs = openRuns(region).filter((j) => directionOf(file, j) === way);
+  const runs = openToDrive(region, (j) => directionOf(file, j) === way);
   const ids = choices(region).map((s) => s.id);
   if (way === 'south') ids.reverse();
+  /** The shortest run to the end of the line */
+  const nearest = runs.find((j) => j.from === ids.at(-2))!;
 
   const begin = (j: Journey) => {
     const { route, trip } = prepare(file, j);
@@ -76,13 +79,13 @@ export function driveOpen(id: string, way: Direction) {
       expect(run(600, () => sim.atEnd)).toBe(true);
       expect(last - sim.train.front).toBeLessThan(PLAN.end);
       expect(sim.doors).toBeNull();
-    }, 60_000);
+    }, 120_000);
 
     it('can run through every station without a stop, up to the last signal', () => {
       const { sim, run, ahead } = begin(j);
       const steer = drive(sim, []);
       const met: string[] = [];
-      expect(run(1500, () => {
+      expect(run(4000, () => {
         steer();
         if (met.at(-1) !== sim.next.id) met.push(sim.next.id);
         if (sim.doors !== null) throw new Error('doors opened');
@@ -90,15 +93,15 @@ export function driveOpen(id: string, way: Direction) {
       })).toBe(true);
       expect(met).toEqual([...ahead, 'end']);
       expect(sim.atEnd).toBe(true);
-    }, 60_000);
+    }, 120_000);
 
     it('can stop at only the last station', () => {
       const { sim, run, ahead } = begin(j);
       const steer = drive(sim, [ahead.at(-1)!]);
       const opened: string[] = [];
-      expect(run(1500, () => { steer(); if (sim.doors !== null) opened.push(sim.next.id); return sim.atEnd; })).toBe(true);
+      expect(run(4000, () => { steer(); if (sim.doors !== null) opened.push(sim.next.id); return sim.atEnd; })).toBe(true);
       expect(new Set(opened)).toEqual(new Set([ahead.at(-1)]));
-    }, 60_000);
+    }, 120_000);
 
     it('goes back the other way, from the platform to the other end', () => {
       const back = nextTrip(region, j);
@@ -113,7 +116,7 @@ export function driveOpen(id: string, way: Direction) {
   });
 
   it.each(['dry', 'wet', 'leaves'] as const)('is stopped by the train itself before the last signal if the driver does nothing, rail %s', (rail) => {
-    const { sim, run, last } = begin(runs.at(-1)!);
+    const { sim, run, last } = begin(nearest);
     sim.train.rail = rail;
     // Start near the end, at the speed limit, with power still on.
     // From 125 mph the signals slow a train sooner, so start before they do.
@@ -142,10 +145,10 @@ export function driveOpen(id: string, way: Direction) {
     }
     expect(sim.atEnd).toBe(true);
     expect(last - from).toBeGreaterThan(0);
-  }, 60_000);
+  }, 120_000);
 
   it.each([150, 700, 1300])('cannot slide past the last signal on leaves, setting off %i m before it', (back) => {
-    const { sim, run, last } = begin(runs.at(-1)!);
+    const { sim, run, last } = begin(nearest);
     const { train, safety } = sim;
     const shift = last - back - train.front;
     for (const u of train.vehicles) u.s += shift;
@@ -157,7 +160,7 @@ export function driveOpen(id: string, way: Direction) {
   }, 30_000);
 
   it('the autopilot stops on the mark and before the last signal on leaves', () => {
-    const { sim, run, last } = begin(runs.at(-1)!);
+    const { sim, run, last } = begin(nearest);
     sim.train.rail = 'leaves';
     sim.autopilot = new Driver(sim.train, sim.next);
     expect(run(1500, () => sim.doors !== null)).toBe(true);
@@ -165,5 +168,5 @@ export function driveOpen(id: string, way: Direction) {
     run(PLAN.doors + 60);
     expect(run(900, () => sim.atEnd && sim.next.id === 'end')).toBe(true);
     expect(sim.train.front).toBeLessThan(last);
-  }, 60_000);
+  }, 120_000);
 }

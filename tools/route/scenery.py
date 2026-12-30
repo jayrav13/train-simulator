@@ -217,7 +217,9 @@ def crossings(osm, geometry, mains, lines, tree, rail_z, ground):
         o = sorted((np.array(p.coords[0]) - middle) @ d for p in getattr(cut, "geoms", [cut]) if p.geom_type == "Point")
         if not o:
             continue
-        a, b = o[0] - 3.2, o[-1] + 3.2
+        # Level until well clear of the rails, which takes longer where the road crosses them at a slant.
+        clear = lambda v, way: next((v + way * k for k in np.arange(3.2, 20, 0.4) if everything.distance(Point(middle + d * (v + way * k))) > 3), v + way * 3.2)
+        a, b = clear(o[0], -1), clear(o[-1], 1)
         strip = LineString([middle + d * a, middle + d * b]).buffer(width / 2, cap_style="flat")
         if any(strip.intersection(x).area > 0.3 * strip.area for x in taken):
             continue  # the same road, mapped in pieces, or its pavement

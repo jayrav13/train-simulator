@@ -6,9 +6,19 @@
   "stations": [
     { "id": "san-jose-diridon", "name": "San Jose Diridon", "at": [37.3299203, -121.902496], "service": "regular", "holds": { "signal": "Diridon", "seconds": 20 } },
     { "id": "santa-clara", "name": "Santa Clara", "at": [37.3531034, -121.936229], "service": "regular" },
-    { "id": "mountain-view", "name": "Mountain View", "at": [37.3943403, -122.0758771], "service": "regular" }
+    { "id": "lawrence", "name": "Lawrence", "at": [37.3705793, -121.9970783], "service": "regular" },
+    { "id": "sunnyvale", "name": "Sunnyvale", "at": [37.3784195, -122.0307759], "service": "regular" },
+    { "id": "mountain-view", "name": "Mountain View", "at": [37.3943403, -122.0758771], "service": "regular" },
+    { "id": "san-antonio", "name": "San Antonio", "at": [37.4074107, -122.1072412], "service": "regular" },
+    { "id": "california-avenue", "name": "California Avenue", "at": [37.4291703, -122.141903], "service": "regular" },
+    { "id": "palo-alto", "name": "Palo Alto", "at": [37.4434703, -122.1651998], "service": "regular" },
+    { "id": "menlo-park", "name": "Menlo Park", "at": [37.4548015, -122.182572], "service": "regular" },
+    { "id": "redwood-city", "name": "Redwood City", "at": [37.4858284, -122.2317222], "service": "regular" }
   ],
   "lines": [
-    { "id": "caltrain", "name": "Caltrain", "stops": ["san-jose-diridon", "santa-clara", "mountain-view"] }
+    { "id": "caltrain", "name": "Caltrain", "stops": [
+      "san-jose-diridon", "santa-clara", "lawrence", "sunnyvale", "mountain-view", "san-antonio",
+      "california-avenue", "palo-alto", "menlo-park", "redwood-city"
+    ] }
   ]
 }

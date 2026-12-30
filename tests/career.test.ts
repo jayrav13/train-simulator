@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { Journey as Any, Pattern } from '../src/network';
+import { callsOf, type Journey as Any, type Pattern } from '../src/network';
 import { REGIONS } from '../src/regions';
 import { SCORE } from '../src/sim/config';
 import { Career, type Run } from '../src/ui/career';
@@ -12,7 +12,10 @@ const local: Journey = { ...north, pattern: 'local' };
 const south: Journey = { ...north, from: north.to, to: north.from };
 const run = (j: Journey, total: number, more: Partial<Run> = {}): Omit<Run, 'id'> => ({
   ...j, at: '2026-12-28T12:00:00.000Z', train: 't', rail: 'dry', rules: SCORE.rules,
-  result: { total, time: 40, smooth: 0, stop: 0, seconds: 300, late: -5, off: 0.2, stops: [{ station: j.to, late: -5, off: 0.2 }] }, ...more,
+  result: {
+    total, time: 40, smooth: 0, stop: 0, seconds: 300, late: -5, off: 0.2,
+    stops: callsOf(REGIONS.find((r) => r.id === j.region)!, j).map((station) => ({ station, late: -5, off: 0.2 })),
+  }, ...more,
 });
 const memory = (start: Record<string, unknown> = {}) => {
   const m = new Map(Object.entries(start).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)]));
@@ -39,6 +42,16 @@ it('does not compare scores from other rules', () => {
   career.add(run(north, 70));
   expect(career.best(north)).toBe(70);
   expect(career.on(north)).toHaveLength(2);
+});
+
+it('lists a local driven before a station was added on the way, without its score counting', () => {
+  const career = open(memory());
+  const now = run(local, 70);
+  career.add({ ...now, result: { ...now.result, total: 99, stops: now.result.stops.slice(-1) } });
+  expect(career.best(local)).toBeNull();
+  career.add(now);
+  expect(career.best(local)).toBe(70);
+  expect(career.on(local)).toHaveLength(2);
 });
 
 it('brings along trips saved by the first version, once, and leaves them where they were', () => {

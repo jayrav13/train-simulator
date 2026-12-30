@@ -7,6 +7,9 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
+import numpy as np
+import tifffile
+
 from config import BBOX_LL, CACHE, COARSE_BOUNDS, COARSE_RES, CONF, CRS, DEM_URL, OVERPASS_URL, PHOTO_URL
 
 QUERY = """[out:json][timeout:90];
@@ -94,7 +97,24 @@ def fetch_osm() -> str:
 
 
 def fetch_coarse() -> str:
-    return dem("dem_coarse.tif", COARSE_BOUNDS, COARSE_RES)
+    """The whole area at 10 m, in pieces, as the server takes minutes over a single large one."""
+    name, piece = "dem_coarse.tif", 1200
+    if (CACHE / name).exists():
+        return f"cached {name}"
+    x0, y0, x1, y1 = COARSE_BOUNDS
+    size = piece * COARSE_RES
+    xs, ys = np.arange(x0, x1, size), np.arange(y1, y0, -size)
+
+    def one(at: tuple[float, float]) -> np.ndarray:
+        x, y = at
+        part = f"dem_coarse_{x:.0f}_{y:.0f}.tif"
+        print(dem(part, (x, max(y - size, y0), min(x + size, x1), y), COARSE_RES), flush=True)
+        return tifffile.imread(CACHE / part)
+    with ThreadPoolExecutor(2) as ex:
+        parts = list(ex.map(one, [(x, y) for y in ys for x in xs]))
+    whole = np.vstack([np.hstack(parts[i:i + len(xs)]) for i in range(0, len(parts), len(xs))])
+    tifffile.imwrite(CACHE / name, whole)
+    return f"joined {name} from {len(parts)} pieces"
 
 
 def fetch_fine(tiles: list[tuple[int, int]]) -> None:

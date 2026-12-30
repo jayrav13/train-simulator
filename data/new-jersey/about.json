@@ -1,0 +1,9 @@
+{
+  "railway": "Northeast Corridor",
+  "tracks": "All four main tracks are shown; trains going north use track 1 and trains going south use track 4, the ones beside the platforms. The inner tracks are faster, but switches are not modelled yet, so a stopping train stays at 110 mph.",
+  "invented": "",
+  "signals": "Most automatic signals are placed by rule about 1.8 km apart, near the short end of the real range of 6,000 to 12,000 ft.",
+  "wires": "Supports stand every 80 m or so, closer to or further from a bridge as needed, in the style the Pennsylvania Railroad built here. The lines at the very top carry power along the railway.",
+  "missing": "switches and side tracks (only the four main tracks are drawn)",
+  "owners": "Amtrak, NJ Transit or Siemens"
+}

@@ -22,6 +22,13 @@ it('has sound ids, and lines and signals that exist', () => {
   }
 });
 
+it('has Info text in every field', () => {
+  // `invented` is empty where nothing differs from the real railway.
+  for (const region of REGIONS) {
+    for (const [field, text] of Object.entries(region.about)) if (field !== 'invented') expect(text.trim(), `${region.id} ${field}`).not.toBe('');
+  }
+});
+
 it('never asks a train to go slower than the lower limit ahead', () => {
   for (const distance of [0, 5, 20, 100]) expect(curveSpeed(6.7, distance, 8)).toBeGreaterThanOrEqual(6.7);
   expect(curveSpeed(6.7, 1000, 8)).toBeGreaterThan(20);

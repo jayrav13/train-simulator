@@ -5,7 +5,7 @@ import type { Simulation } from '../sim/simulation';
 /** Every sound there is. All are short; nothing plays in the background. */
 export type Cue =
   | 'notch' | 'end' | 'switch' | 'emergency' | 'vent'
-  | 'drop' | 'clear' | 'over' | 'attention' | 'tick' | 'hurry' | 'answered' | 'penalty'
+  | 'soon' | 'drop' | 'clear' | 'over' | 'attention' | 'tick' | 'hurry' | 'answered' | 'penalty'
   | 'arrive';
 
 /** The parts of a simulation that can be heard */
@@ -15,11 +15,13 @@ export interface Heard {
   train: Pick<Simulation['train'], 'rail'> & {
     controls: Pick<Simulation['train']['controls'], 'throttle' | 'brake' | 'independent' | 'emergency' | 'reverser'>;
   };
-  safety: Pick<Simulation['safety'], 'cab' | 'alarm' | 'penalty' | 'pending' | 'slowing'>;
+  safety: Pick<Simulation['safety'], 'cab' | 'alarm' | 'penalty' | 'pending' | 'advice'>;
   score: { result: unknown };
 }
 
 const TOO_FAST: (Alarm | null)[] = ['cab-speed', 'track-speed', 'curve', 'stop'];
+/** The countdown to start braking ticks only for this long, s */
+const TICKS = 8;
 /** Seconds between reminders to brake */
 const REMIND = 2;
 const LEVERS = ['throttle', 'brake', 'independent'] as const;
@@ -31,12 +33,14 @@ const beat = (left: number) => (left < 2 ? Math.ceil(left * 2) / 2 : Math.ceil(l
 
 const look = ({ train, safety, score }: Heard) => {
   const { controls: c } = train;
-  const left = Math.min(safety.pending?.left ?? Infinity, safety.slowing?.left ?? Infinity);
+  const advice = safety.penalty ? null : safety.advice;
+  const brakeIn = advice && advice.cause !== 'track' && advice.left !== null && advice.left <= TICKS ? advice.left : Infinity;
+  const left = Math.min(safety.pending?.left ?? Infinity, brakeIn);
   return {
     levers: LEVERS.map((k) => notch(c[k])),
     emergency: c.emergency, reverser: c.reverser, rail: train.rail,
     mph: safety.cab.mph, alarm: safety.alarm, penalty: safety.penalty,
-    waiting: safety.pending !== null, beat: beat(left), done: score.result !== null,
+    advised: advice !== null && !advice.enough, waiting: safety.pending !== null, beat: beat(left), done: score.result !== null,
   };
 };
 
@@ -61,8 +65,8 @@ export class Cues {
     if (is.mph < was.mph) return 'drop';
     if (TOO_FAST.includes(is.alarm)) {
       const fresh = is.alarm !== was.alarm;
-      // The signal limit has its own countdown, and a driver who is braking has understood.
-      const remind = is.alarm !== 'cab-speed' && c.brake < SAFETY.suppression && !c.emergency;
+      // The others have a countdown, and a driver who is braking has understood.
+      const remind = is.alarm === 'track-speed' && c.brake < SAFETY.suppression && !c.emergency;
       if ((fresh || remind) && time - this.warned >= REMIND) {
         this.warned = time;
         return 'over';
@@ -70,6 +74,7 @@ export class Cues {
     }
     if (is.alarm === 'alerter' && was.alarm !== 'alerter') return 'attention';
     if (is.beat < was.beat && was.beat < Infinity) return is.beat < 2 ? 'hurry' : 'tick';
+    if (is.advised && !was.advised) return 'soon';
     if (is.mph > was.mph) return 'clear';
     return (was.waiting && !is.waiting) || was.penalty ? 'answered' : null;
   }

@@ -11,7 +11,7 @@ import { Simulation } from '../src/sim/simulation';
 const quiet = () => ({
   time: 0, autopilot: null,
   train: { rail: 'dry', controls: { throttle: 0, brake: 0, independent: 0, emergency: false, reverser: 1 } },
-  safety: { cab: CAB.clear, alarm: null, penalty: null, pending: null, slowing: null },
+  safety: { cab: CAB.clear, alarm: null, penalty: null, pending: null, advice: null },
   score: { result: null },
 }) as Heard;
 
@@ -67,6 +67,14 @@ it('keeps reminding a driver who is too fast, until they brake', () => {
   sim.safety.alarm = null;
   const out = listen(sim, 20, (t) => { sim.safety.alarm = 'track-speed'; sim.train.controls.brake = t > 9 ? 0.6 : 0; });
   expect(count(out, 'over')).toBe(5);
+});
+
+it('gives a soft notice to brake, then ticks only near the end', () => {
+  const sim = quiet();
+  const advice = { cause: 'limit', mph: 40, brake: 0.5, left: 12, total: 12, enough: false } as const;
+  const out = listen(sim, 9, (t) => { if (t > 1) sim.safety.advice = t > 8 ? { ...advice, left: null, enough: true } : { ...advice, left: 13 - t }; });
+  expect(out[0]).toBe('soon');
+  expect(out.slice(1)).toEqual(['tick', 'tick', 'tick']);
 });
 
 it('does not chatter when the speed hovers at the limit', () => {

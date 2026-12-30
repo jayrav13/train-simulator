@@ -4,7 +4,7 @@
  */
 import { findTrip, REGIONS } from '../regions';
 import type { Simulation } from '../sim/simulation';
-import { ACS64, ADHESION, AIR, AMFLEET, SAFETY, SCORE, TRACTION } from '../sim/config';
+import { ACS64, ADHESION, ADVICE, AIR, AMFLEET, SAFETY, SCORE, TRACTION } from '../sim/config';
 import { CAB } from '../sim/signals';
 import { SUN } from '../render/haze';
 import { G, MPH } from '../sim/units';
@@ -96,21 +96,23 @@ ${about.invented ? `<p>${about.invented}</p>
 <p><kbd>Z</kbd> means “I'm alert and I saw that.” It does not slow the train. When it is needed, a countdown at the top of the screen shows the time left before the train stops itself. The cab signal countdown waits while you are stationary.</p>
 <table><tr><th>Alarm</th><th>What to do</th><th>If you don't</th></tr>${rows([
     ['Cab signal dropped', 'Press <kbd>Z</kbd>', `The train stops itself after ${SAFETY.acknowledge} seconds`],
-    ['Over the signal limit', `Get below it, or brake to at least ${n(SAFETY.suppression * 100)}%`, `Sounds at ${SAFETY.alarmOver} mph over. A countdown shows the ${SAFETY.brakeWithin} seconds before the train stops itself`],
-    ['Over the track limit', 'Brake', `Sounds at ${SAFETY.alarmOver} mph over, and the train stops itself above ${SAFETY.penaltyOver} mph over. There is no timer`],
-    ['Lower limit ahead', 'Brake', 'Stops itself when only firm braking would be enough'],
-    ['Controlled signal at stop ahead', 'Brake', `Stops itself about ${SAFETY.stopMargin} m or more before the signal`],
+    ['Over the signal limit', `Get below it, or brake to at least ${n(SAFETY.suppression * 100)}%`, `Sounds at ${SAFETY.alarmOver} mph over. The train stops itself after ${SAFETY.brakeWithin} seconds`],
+    ['Over the track limit', 'Brake', `Sounds at ${SAFETY.alarmOver} mph over, and the train stops itself above ${SAFETY.penaltyOver} mph over. The countdown shows when that will be if you are still gaining speed`],
+    ['Lower limit ahead', 'Brake as much as the panel says', 'The train stops itself soon after the countdown ends'],
+    ['Controlled signal at stop ahead', 'Brake as much as the panel says', `Stops itself about ${SAFETY.stopMargin} m or more before the signal`],
     ['Alerter', 'Press <kbd>Z</kbd> or move a control', `Sounds after ${SAFETY.alerter} seconds without input, and stops the train ${SAFETY.alerterWarning} seconds later`],
   ])}</table>
+<p>When you need to brake for something ahead, a panel at the top says how far to move the brake and to what speed, for example “Brake to 50% to reach 40 mph”. It appears once a brake of ${n(ADVICE.from * 100)}% is needed. The countdown is the time in which full braking would still be enough; begin early and the amount shown will do. It turns green when your brake is enough: hold it until you are down to the speed. It allows for the slope, the weather and the time the brakes need. Real cabs do not work this out for you.</p>
 <p>This automatic stop is called a penalty brake. It lasts until the train is stationary; then press <kbd>Z</kbd> to reset and release the brakes as usual. Automatic block signals enforce speed through the cab signal, but only controlled signals enforce a complete stop.</p></section>
 
 <section id="sound"><h2>Sounds</h2>
 <p>Sounds are short, and nothing plays in the background, so anything you hear means something. There are two groups, each with a button at the bottom of the screen: mute System with <kbd>M</kbd> and Train with <kbd>K</kbd>. Your choices are remembered. Everything you can hear is also shown on screen.</p>
 <table><tr><th>System</th><th>Meaning</th></tr>${rows([
+    ['Two soft notes the same', 'Something ahead needs braking: the panel says how much'],
     ['Two notes falling', 'The cab signal dropped: press <kbd>Z</kbd>'],
     ['Two notes rising', 'The cab signal improved'],
-    ['Ticks', 'A countdown is running. They get faster and higher in the last 2 seconds'],
-    ['Two quick notes the same', 'Too fast: brake. Repeats until you brake to at least ' + n(SAFETY.suppression * 100) + '%. Over the signal limit, ticks follow instead'],
+    ['Ticks', 'A countdown is in its last 8 seconds. They get faster and higher in the last 2'],
+    ['Two quick notes the same', 'Too fast: brake. Repeats until you brake to at least ' + n(SAFETY.suppression * 100) + '%. If a countdown is running, ticks follow instead'],
     ['High, low, high', 'The alerter wants <kbd>Z</kbd> or any control'],
     ['Click with a soft note', 'Alarm answered'],
     ['Three notes falling', 'Penalty brake: the train is stopping itself'],

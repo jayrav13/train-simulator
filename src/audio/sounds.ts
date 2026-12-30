@@ -72,6 +72,7 @@ const SOUNDS: Record<Cue, (m: Maker) => void> = {
   end: (m) => m.knock(270, 0, 0.45),
   switch: (m) => { m.knock(520, 0, 0.35, 0.05); m.knock(330, 0.07, 0.4); },
   emergency: (m) => { m.knock(140, 0, 0.6, 0.16); m.air(0.02, 0.55, 0.5, 1800); },
+  soon: (m) => { m.note(587, 0, 0.26, 0.2); m.note(587, 0.16, 0.2, 0.3); },
   drop: (m) => { m.note(784, 0, 0.4); m.note(523, 0.13, 0.42, 0.34); },
   clear: (m) => { m.note(659, 0, 0.26); m.note(988, 0.1, 0.26, 0.32); },
   over: (m) => { m.note(740, 0, 0.42, 0.13); m.note(740, 0.13, 0.42, 0.2); },

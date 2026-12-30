@@ -1,4 +1,5 @@
 import { SAFETY, SCORE } from '../sim/config';
+import type { Advice } from '../sim/advice';
 import type { Alarm, Countdown, Safety } from '../sim/safety';
 import type { Simulation } from '../sim/simulation';
 import { total } from '../sim/score';
@@ -8,14 +9,29 @@ import { heading, reverserLock } from './navigation';
 import { distance, duration, offMark } from './units';
 
 /** `cab` and `track` are the limits in force, mph. */
-export const alarmText = (alarm: Alarm, { cab, track }: Pick<Safety, 'cab' | 'track'>): string => ({
+export const alarmText = (alarm: Alarm, { cab, track, advice }: Pick<Safety, 'cab' | 'track' | 'advice'>): string => ({
   signal: 'Cab signal dropped',
   'cab-speed': `Over the ${cab.mph} mph signal limit: brake now`,
   'track-speed': `Over the ${track} mph track limit: brake now. Automatic stop above ${track + SAFETY.penaltyOver} mph`,
-  curve: 'Lower speed limit ahead: brake now',
+  curve: advice?.cause === 'limit' ? `${advice.mph} mph limit ahead: brake now` : 'Lower speed limit ahead: brake now',
   stop: 'Stop signal ahead: brake now',
   alerter: 'Alerter: are you still there?',
 })[alarm];
+
+/** What to do so that the train does not stop itself. */
+export const adviceText = ({ cause, mph, brake, enough }: Advice): string => {
+  const goal = cause === 'stop' ? 'the stop signal' : `${mph} mph`;
+  if (enough) return cause === 'stop' ? 'Enough brake to stop in time' : `Enough brake. Hold it until ${goal}`;
+  const hard = brake >= 1 ? 'Brake fully' : `Brake to ${Math.round(brake * 100)}%`;
+  return `${hard} ${cause === 'stop' ? 'for' : 'to reach'} ${goal}`;
+};
+
+/** What would have avoided a penalty brake. */
+export const lessonText = (penalty: Alarm, { advice, track }: Pick<Safety, 'advice' | 'track'>): string => {
+  if (penalty === 'signal' || penalty === 'alerter') return 'Next time, press Z before the countdown ends';
+  if (penalty === 'track-speed') return `Next time, stay under ${track} mph`;
+  return `Next time, brake to ${Math.round(Math.max(advice?.brake ?? 0, SAFETY.suppression) * 100)}% or more when the countdown starts`;
+};
 const PENALTY: Record<Alarm, string> = {
   signal: 'cab signal not acknowledged',
   'cab-speed': 'too long over the signal limit',
@@ -49,10 +65,20 @@ export class Hud {
     this.messageUntil = performance.now() + 2500;
   }
 
+  private advice({ advice, penalty }: Safety) {
+    const a = penalty ? null : advice;
+    this.countdown('slow', a && a.left !== null ? { left: a.left, total: a.total } : null);
+    this.out.slow.hidden = !a;
+    if (!a) return;
+    this.out.slow.classList.toggle('enough', a.enough);
+    this.out.slow.classList.toggle('timed', a.left !== null);
+    this.set('slowText', adviceText(a));
+  }
+
   private countdown(key: 'ack' | 'slow', time: Countdown | null) {
     this.out[key].hidden = !time;
+    this.out[key].classList.toggle('urgent', !!time && time.left < 2);
     if (!time) return;
-    this.out[key].classList.toggle('urgent', time.left < 2);
     this.set(`${key}Left`, `${time.left.toFixed(1)} s`);
     this.out[`${key}Bar`].style.width = `${(time.left / time.total) * 100}%`;
   }
@@ -89,17 +115,17 @@ export class Hud {
     const halted = Math.abs(speed) < 0.05;
     const held = sim.signals.nextStop(front);
     const wait = halted && held && held.s - front < 60;
+    // Braking hard enough answers these, although the train is still above the curve for a while.
+    const dealtWith = safety.advice?.enough && safety.alarm !== 'signal' && safety.alarm !== 'alerter';
     this.set('alarm', safety.penalty
-      ? `Penalty brake: ${PENALTY[safety.penalty]}. ${halted ? 'Press Z to reset' : 'Wait for the train to stop'}`
-      : safety.alarm ? alarmText(safety.alarm, safety)
+      ? `Penalty brake: ${PENALTY[safety.penalty]}. ${halted ? 'Press Z to reset' : 'Wait for the train to stop'}. ${lessonText(safety.penalty, safety)}`
+      : safety.alarm && !dealtWith ? alarmText(safety.alarm, safety)
         : performance.now() < this.messageUntil ? this.message
           : wait ? 'Signal at stop: wait for it to clear' : '');
-    this.out.alarm.dataset.kind = safety.penalty ? 'penalty' : safety.alarm ? 'alarm' : 'info';
+    this.out.alarm.dataset.kind = safety.penalty ? 'penalty' : safety.alarm && !dealtWith ? 'alarm' : 'info';
 
     this.countdown('ack', safety.pending);
-    this.countdown('slow', safety.slowing);
-    this.set('slowTo', String(cab.mph));
-    this.set('slowBrake', `${SAFETY.suppression * 100}%`);
+    this.advice(safety);
 
     const next = route.nextLimitChange(front);
     this.set('next', next ? `${next.mph} mph in ${distance(next.s - front)}` : 'no change ahead');

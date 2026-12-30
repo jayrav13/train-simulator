@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { findTrip, REGIONS } from '../src/regions';
 import { directionOf } from '../src/route-file';
-import { curveSpeed } from '../src/sim/safety';
+import { curveSpeed } from '../src/sim/advice';
 
 it('finds the region of every trip from its stations alone', () => {
   for (const region of REGIONS) {

@@ -1,0 +1,105 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { REGIONS } from '../src/regions';
+import { routeFor, type RouteFile } from '../src/route-file';
+import type { Advice } from '../src/sim/advice';
+import { ADVICE } from '../src/sim/config';
+import { Route } from '../src/sim/route';
+import { Safety } from '../src/sim/safety';
+import { Signals } from '../src/sim/signals';
+import { DT, Train } from '../src/sim/train';
+import { MPH } from '../src/sim/units';
+import { CONSIST, setSpeed, straightRoute } from './helpers';
+
+/**
+ * Coast towards a lower limit at `mph`, and do as the advice says: `late` is the share of the
+ * countdown let go by first, and `full` brakes fully instead of by the amount asked for.
+ */
+function obey(route: Route, start: number, end: number, mph: number, { late = 0, full = false, rail = 'dry' as Train['rail'], stop = '' } = {}) {
+  const train = new Train(route, CONSIST, start);
+  train.rail = rail;
+  setSpeed(train, mph);
+  train.controls.brake = 0;
+  const signals = new Signals(route);
+  if (stop) signals.held.add(stop);
+  signals.update([]);
+  const safety = new Safety(train, signals);
+  let first = null as Advice | null;
+  let asked = 0;
+  let begun = false;
+  for (let i = 0; train.front < end && train.speed > 0.05 && train.time < 300; i++) {
+    if (i % 24 === 0) {
+      safety.step(24 * DT);
+      if (!safety.penalty) safety.acknowledge();
+      const { advice } = safety;
+      if (safety.penalty) return { penalty: safety.penalty, first, speed: train.speed / MPH, front: train.front };
+      if (advice && !advice.enough) {
+        first ??= { ...advice };
+        begun ||= (advice.left ?? 0) <= first.left! * (1 - late);
+        asked = Math.max(asked, advice.brake);
+      }
+      const c = train.controls;
+      // The lever takes time to move, as it does on the keyboard.
+      if (begun) { c.throttle = 0; c.brake = Math.min(c.brake + 24 * DT * 0.5, full ? 1 : asked); }
+      else c.throttle = train.speed < mph * MPH ? 0.3 : 0;
+    }
+    train.step();
+  }
+  return { penalty: null, first, speed: train.speed / MPH, front: train.front };
+}
+/** Clear signals beyond the end, so that only the limits matter */
+const CLEAR = [30_000, 31_000, 32_000, 33_000].map((s) => ({ s, name: '', kind: 'block' as const }));
+const limits = (from: number, to: number) => new Route({ ...straightRoute().data, signals: CLEAR, speedLimits: [{ s: 0, mph: from }, { s: 8000, mph: to }] });
+
+describe('braking for a lower limit', () => {
+  const drops = [[125, 110], [125, 50], [79, 40], [79, 15], [40, 15], [45, 30]];
+  it.each(drops)('%i to %i mph: the brake asked for is enough, and there is time to use it', (from, to) => {
+    const { penalty, first, speed } = obey(limits(from, to), 3500, 8000, from);
+    expect(penalty).toBeNull();
+    expect(speed).toBeLessThan(to + 3);
+    expect(first!.mph).toBe(to);
+    expect(first!.left).toBeGreaterThan(4);
+    expect(first!.brake).toBeLessThanOrEqual(0.5);
+  });
+  it.each(drops)('%i to %i mph: full braking still works near the end of the countdown', (from, to) => {
+    expect(obey(limits(from, to), 3500, 8000, from, { late: 0.9, full: true }).penalty).toBeNull();
+  });
+  it('allows for wet rail', () => {
+    expect(obey(limits(79, 40), 3500, 8000, 79, { rail: 'wet' }).penalty).toBeNull();
+  });
+});
+
+it('stops the train short of a signal at stop', () => {
+  const route = new Route({ ...straightRoute().data, signals: [{ s: 8000, name: 'Home', kind: 'home' }] });
+  for (const mph of [20, 40, 80]) {
+    const { penalty, front, first } = obey(route, 6500, 8000, mph, { stop: 'Home' });
+    expect(penalty).toBeNull();
+    expect(front).toBeLessThan(8000);
+    // Faster trains meet the signal's own limit first.
+    expect(first).toMatchObject(mph > 30 ? { cause: 'signal', mph: 30 } : { cause: 'stop', mph: 0 });
+  }
+});
+
+describe('on the real lines', () => {
+  const places = REGIONS.flatMap(({ id }) => {
+    const file: RouteFile = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
+    return (['north', 'south'] as const).flatMap((way) => {
+      const route = routeFor(file, way);
+      const { speedLimits } = route.data;
+      return speedLimits.flatMap((l, i) => (i && l.mph < speedLimits[i - 1].mph
+        ? [{ id, way, s: l.s, from: speedLimits[i - 1].mph, to: l.mph, begin: speedLimits[i - 1].s }] : []));
+    });
+  });
+  it.each(places)('$id $way: $from to $to mph at $s m', ({ id, way, s, from, begin }) => {
+    const file: RouteFile = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
+    const start = Math.max(begin + 250, s - 3500);
+    if (s - start < 100) return;
+    const route = new Route({ ...routeFor(file, way).data, signals: CLEAR });
+    expect(obey(route, start, s, from).penalty).toBeNull();
+  });
+});
+
+it('says nothing on an open line, or when already braking enough', () => {
+  expect(obey(limits(80, 80), 3000, 7000, 80).first).toBeNull();
+  expect(ADVICE.from).toBeGreaterThan(0.2);
+});

@@ -1,0 +1,96 @@
+/** Works out how much brake would keep the train clear of an automatic stop, and how long is left to use it. */
+import { peakAdhesion } from './adhesion';
+import { ADVICE, AIR, BRAKE_FADE, SAFETY, TRACTION } from './config';
+import type { Train } from './train';
+import { approach, clamp, G, MPH } from './units';
+
+export interface Advice {
+  cause: 'signal' | 'track' | 'limit' | 'stop';
+  /** Speed to come down to; 0 to stop */
+  mph: number;
+  /** Brake handle position that is enough, 0..1 */
+  brake: number;
+  /** Seconds left to begin; null if nothing is running out */
+  left: number | null;
+  /** What `left` was at first */
+  total: number;
+  /** The brake now applied will do */
+  enough: boolean;
+}
+
+/** Highest speed (m/s) from which `target` can be reached in `distance` after a delay. */
+export function curveSpeed(target: number, distance: number, delay: number): number {
+  const a = SAFETY.curve;
+  // Close to the limit the delay alone would ask for less than the target, but a train at the target need not brake.
+  return Math.max(target, -a * delay + Math.sqrt((a * delay) ** 2 + target * target + 2 * a * Math.max(distance, 0)));
+}
+
+/** Speed above which the train stops itself, `distance` before a lower limit or (target 0) a stop. */
+export const penaltySpeed = (target: number, distance: number) =>
+  curveSpeed(target, distance, SAFETY.penaltyDelay) + (target > 0 ? SAFETY.alarmOver * MPH : SAFETY.stopOver);
+
+/** Share of full braking that a handle position gives. */
+const force = (brake: number) => brake > 0
+  ? (AIR.minReduction - AIR.dead + (AIR.fullReduction - AIR.minReduction) * brake) / (AIR.fullReduction - AIR.dead) : 0;
+
+const STEP = 0.2;
+
+/** Whether braking at `brake`, begun after `wait` seconds at this speed, avoids the automatic stop. */
+function clears(train: Train, target: number, distance: number, brake: number, wait: number): boolean {
+  const { vehicles, brakes, route, front } = train;
+  const mass = vehicles.reduce((m, u) => m + u.spec.mass * (1 + u.spec.rotating), 0);
+  const full = vehicles.reduce((f, u) => f + u.spec.serviceBrake, 0) / mass;
+  const centre = front - train.length / 2;
+  // The last car: the locomotive's cylinder is low while its motors brake.
+  let share = brakes.cylinder[brakes.count - 1] / AIR.fullCylinder;
+  let v = train.speed;
+  let gone = v * wait;
+  for (let t = 0; t < 200; t += STEP) {
+    if (gone >= distance) return target > 0 && v <= target + ADVICE.spareSpeed;
+    if (v > penaltySpeed(target, distance - gone) - (target > 0 ? ADVICE.spareSpeed : 0)) return false;
+    if (v <= target) return true;
+    if (t >= ADVICE.lag) share = approach(share, force(brake), (AIR.reduceRate / (AIR.fullReduction - AIR.dead)) * STEP);
+    const grip = peakAdhesion(v, train.rail, false) * G;
+    const slowing = Math.min(share * full * (1 - (BRAKE_FADE * v) / (TRACTION.maxSpeed * MPH)), grip) + G * route.grade(centre + gone);
+    v = Math.max(v - slowing * STEP, 0);
+    gone += v * STEP;
+  }
+  return false;
+}
+
+/** Advice for one lower limit or stop ahead, or null if it is too early to matter. `was` is the advice given just before. */
+export function advise(train: Train, cause: 'limit' | 'stop', target: number, distance: number, was: Advice | null): Advice | null {
+  const v = train.speed;
+  const c = train.controls;
+  if (v <= target + 0.2 || distance > (v * v - target * target) / (2 * ADVICE.furthest) + v * 10) return null;
+  const mph = Math.round(target / MPH);
+  const ok = (brake: number, wait: number) => clears(train, target, distance, brake, wait);
+  const enough = c.emergency || (c.brake > 0 && ok(c.brake, 0));
+  if (enough) return was && { ...was, cause, mph, left: null, enough };
+  let tenths = 1;
+  while (tenths < 10 && !ok(tenths / 10, ADVICE.react)) tenths++;
+  const brake = tenths / 10;
+  if (!was && brake < ADVICE.from) return null;
+  // Full braking still works after waiting this long.
+  let low = 0;
+  let high = ADVICE.longest;
+  if (!ok(1, 0)) high = 0;
+  else for (let i = 0; i < 8; i++) {
+    const mid = (low + high) / 2;
+    if (ok(1, mid)) low = mid; else high = mid;
+  }
+  return { cause, mph, brake, left: high, total: Math.max(was?.total ?? 0, high), enough };
+}
+
+/** Of several, the one to show: whatever runs out first, and those already dealt with last. */
+export const urgent = (all: (Advice | null)[]): Advice | null =>
+  all.reduce((a, b) => (!b || (a && rank(a) <= rank(b)) ? a : b), null);
+const rank = (a: Advice) => (a.enough ? 1e6 : a.left ?? 1e3);
+
+/** For being over the limit now. `rising` is how fast the speed grows, m/s^2. */
+export function overTrack(train: Train, mph: number, rising: number, was: Advice | null): Advice {
+  const enough = train.controls.brake >= ADVICE.overTrack || train.controls.emergency;
+  const room = (mph + SAFETY.penaltyOver) * MPH - train.speed;
+  const left = !enough && rising > 0.02 ? clamp(room / rising, 0, ADVICE.longest) : null;
+  return { cause: 'track', mph, brake: ADVICE.overTrack, left, total: Math.max(was?.total ?? 0, left ?? 0), enough };
+}

@@ -101,6 +101,8 @@ kbd { display: inline-block; min-width: 24px; padding: 3px 6px; margin-right: 4p
 .countdown b { font-size: 24px; line-height: 1; }
 .time { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: #ffffff2b; overflow: hidden; }
 .time s { display: block; height: 100%; background: #ffb02e; }
+#view ~ .alerts .countdown:is(.enough, :not(.timed)):not([data-hud=ack]) :is(b, .time) { display: none; }
+.countdown.enough { border-left: 6px solid #4cc38a; }
 .countdown.urgent b { color: #ff6b5e; }
 .countdown.urgent .time s { background: #ff6b5e; }
 #alarm { padding: 10px 18px; border-radius: 8px; font-size: 18px; font-weight: 600; color: #111; background: #ffb02e; }

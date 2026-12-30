@@ -148,10 +148,29 @@ export const SAFETY = {
   alarmDelay: 8, // [sourced] S-603
   /** Positive stop point before a signal, m */
   stopMargin: 15, // [estimated]
+  /** Speed allowed over the curve to a stop, m/s */
+  stopOver: 0.2, // [estimated]
   /** Alerter: seconds without a control movement, then seconds of warning. Railroads choose the
    *  time for passenger trains (49 CFR 238.237). Other locomotives use 2400 / mph (229.140). */
   alerter: 40, // [estimated]
   alerterWarning: 10, // [estimated]
+};
+
+/** Help with avoiding an automatic stop. Real trains show less; all of it is a choice made for this simulator. */
+export const ADVICE = {
+  /** It appears once this much brake is needed */
+  from: 0.4,
+  /** Seconds to read it and move the lever, then for the brakes to respond */
+  react: 1.5,
+  lag: 0.8,
+  /** Longest countdown, s */
+  longest: 20,
+  /** Kept below the speed that triggers the stop, m/s */
+  spareSpeed: MPH,
+  /** Nothing is worked out while braking this gently would do, m/s^2 */
+  furthest: 0.3,
+  /** Brake asked for when over the track limit */
+  overTrack: 0.3,
 };
 
 /** How a trip is scored. All of it is a game rule, not a railway standard. */

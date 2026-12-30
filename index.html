@@ -39,7 +39,6 @@
     <button id="menu-button" type="button" aria-haspopup="dialog">Menu <kbd>Esc</kbd></button>
   </div>
   <div id="bottom">
-    <div class="lamps"><span class="warn" data-hud="slip">Wheel slip</span><span data-hud="sand">Sand</span><span data-hud="horn">Horn</span><span data-hud="bell">Bell</span><span data-hud="compressor">Compressor</span></div>
     <section class="panel" id="details" aria-label="Details" hidden>
       <dl>
         <div title="Pull of the motors, or their braking"><dt>Motors</dt><dd data-hud="effort"></dd></div>
@@ -49,21 +48,22 @@
         <div title="Brake cylinders of the last coach, psi"><dt>Car cyl.</dt><dd data-hud="cylinder"></dd></div>
         <div title="Brake cylinders of the locomotive, psi"><dt>Loco cyl.</dt><dd data-hud="loco"></dd></div>
         <div title="Main reservoir, psi"><dt>Main</dt><dd data-hud="main"></dd></div>
-        <div title="Slope under the train"><dt>Grade</dt><dd data-hud="grade"></dd></div>
         <div><dt>Rail</dt><dd data-hud="rail"></dd></div>
-        <div data-signal="traffic"><dt>Train ahead</dt><dd data-signal="ahead"></dd></div>
         <div><dt>Direction</dt><dd data-hud="direction"></dd></div>
       </dl>
     </section>
+    <div class="row">
+      <button id="details-button" type="button" aria-expanded="false" aria-controls="details">Details <kbd>G</kbd></button>
+      <button id="direction-button" type="button" data-hud="directionButton" hidden>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17V3.5M4.5 9L10 3.5 15.5 9"/></svg><span data-hud="directionNow"></span> <kbd>R</kbd>
+      </button>
+      <div class="lamps"><span class="warn" data-hud="slip">Wheel slip</span><span data-hud="sand">Sand</span><span data-hud="horn">Horn</span><span data-hud="bell">Bell</span><span data-hud="compressor">Compressor</span></div>
+      </div>
     <section class="panel" id="desk" aria-label="Driving desk">
       <div class="levers">
-        <div class="power"><h2>Power</h2><output data-hud="throttleValue"></output><div class="time"><s data-hud="throttleBar"></s></div></div>
-        <div class="brake"><h2>Brake</h2><output data-hud="brakeValue"></output><div class="time"><s data-hud="brakeBar"></s></div></div>
-        <div class="brake"><h2>Loco brake</h2><output data-hud="independentValue"></output><div class="time"><s data-hud="independentBar"></s></div></div>
-        <button id="details-button" type="button" aria-expanded="false" aria-controls="details">Details <kbd>G</kbd></button>
-        <button id="direction-button" type="button" data-hud="directionButton" hidden>
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17V3.5M4.5 9L10 3.5 15.5 9"/></svg><span data-hud="directionNow"></span> <kbd>R</kbd>
-        </button>
+        <div class="power"><h2>Power</h2><svg data-dial="throttle"></svg><output data-hud="throttleValue"></output></div>
+        <div class="brake"><h2>Brake</h2><svg data-dial="brake"></svg><output data-hud="brakeValue"></output></div>
+        <div class="brake"><h2>Loco brake</h2><svg data-dial="independent"></svg><output data-hud="independentValue"></output></div>
       </div>
       <div class="pace">
         <div class="speed"><p><b data-hud="speed">0</b><span>mph</span></p>
@@ -80,7 +80,9 @@
           <p><b data-signal="name"></b> <span data-signal="away"></span></p>
           <p data-signal="reason"></p>
           <svg class="strip" viewBox="0 4 268 52" aria-hidden="true"></svg>
+          <p data-signal="ahead"></p>
         </div>
+        <div class="grade" title="Slope under the train"><h2>Grade</h2><b data-hud="grade"></b><span data-hud="slope"></span></div>
       </div>
     </section>
   </div>
@@ -189,7 +191,7 @@
     <h2>View</h2>
     <p><span><kbd>Esc</kbd></span> Menu: trip, weather, sounds</p>
     <p><span><kbd>N</kbd></span> Main menu: choose a trip</p>
-    <p><span><kbd>G</kbd></span> Details: air, motors, grade</p>
+    <p><span><kbd>G</kbd></span> Details: air, motors, rail</p>
     <p><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span> Cameras</p>
     <p><span><kbd>T</kbd></span> Track strip and train ahead</p>
     <p><span><kbd>O</kbd></span> Rail and weather</p>

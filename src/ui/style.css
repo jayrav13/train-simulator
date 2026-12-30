@@ -148,7 +148,10 @@ dd { margin: 0; text-align: right; }
 
 #bottom { position: fixed; bottom: 24px; left: var(--edge); right: var(--edge); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 #bottom > .panel { pointer-events: auto; }
-.lamps { display: flex; gap: 6px; }
+.row, .lamps { display: flex; align-items: center; gap: 6px; }
+.row > button { pointer-events: auto; min-height: 30px; padding: 2px 4px 2px 10px; font-size: 13px; white-space: nowrap; border-color: #ffffff24; background: #11171ce6; }
+.row > button:hover, .row > button[aria-expanded=true] { background: #2b3741; }
+.row > button kbd { padding-block: 2px; }
 .lamps span { display: none; padding: 4px 10px; border-radius: 6px; font-size: 13px; font-weight: 600; color: #111; background: #cfe3f1; }
 .lamps .on { display: block; }
 .lamps .warn { background: #ffb02e; }
@@ -156,28 +159,33 @@ dd { margin: 0; text-align: right; }
 #bottom:has(#details[hidden]) [data-hud=compressor] { display: none; }
 #details { padding: 10px 20px; }
 #details[hidden] { display: none; }
-#details dl { display: flex; justify-content: space-between; gap: 12px; margin: 0; white-space: nowrap; }
+/* Fixed columns, so that nothing moves as the numbers change */
+#details dl { display: grid; grid-template-columns: minmax(0, 1.7fr) repeat(8, minmax(0, 1fr)); gap: 12px; margin: 0; white-space: nowrap; }
 #details dt { font-size: 13px; }
 #details dd { font-size: 16px; font-weight: 600; text-align: left; }
-#desk { display: grid; grid-template-columns: 340px minmax(0, 1fr) 390px; height: var(--desk); }
+#desk { display: grid; grid-template-columns: 340px minmax(0, 1fr) 420px; height: var(--desk); }
 #desk > * { display: flex; padding: 0 20px; }
 #desk .pace { flex-direction: column; justify-content: center; gap: 8px; border: solid #ffffff24; border-width: 0 1px; }
-#desk .levers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: center; gap: 10px 16px; }
-.levers > div { --ink: #ffb02e; }
+#desk .levers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; gap: 12px; }
+.levers > div { position: relative; padding-bottom: 4px; text-align: center; --ink: #ffb02e; }
 .levers > .power { --ink: #5cc489; }
-.levers h2 { margin: 0; font-size: 13px; font-weight: 400; white-space: nowrap; }
-.levers output { display: block; margin: 3px 0 5px; font-size: 24px; line-height: 28px; font-weight: 700; color: var(--ink); }
-.levers output.forced { font-size: 14px; text-align: center; border-radius: 5px; color: #fff; background: #d6281e; }
-.levers .time { height: 10px; border-radius: 5px; }
-.levers .time s { background: var(--ink); }
-.levers button { justify-self: start; min-height: 28px; padding: 2px 4px 2px 10px; font-size: 13px; white-space: nowrap; }
-.levers button kbd { padding-block: 2px; }
-#direction-button { grid-column: 2 / 4; justify-self: end; display: flex; align-items: center; gap: 4px; }
+#desk h2 { margin: 0; font-size: 13px; font-weight: 400; white-space: nowrap; }
+.levers svg { display: block; width: 100%; }
+.levers path { fill: none; }
+.levers .scale { stroke: #ffffff2b; stroke-width: 8; }
+.levers .fill { stroke: var(--ink); stroke-width: 8; }
+.levers .ticks { stroke: #cfd6da; stroke-width: 1.5; }
+.levers :is(.needle, circle) { fill: #fff; }
+.levers text { font: 600 10px system-ui; fill: #b7c1c7; text-anchor: middle; }
+/* In the gap at the bottom of the dial */
+.levers output { position: absolute; left: 0; right: 0; bottom: 0; font-size: 18px; line-height: 22px; font-weight: 700; color: var(--ink); }
+.levers output.forced { font-size: 13px; border-radius: 5px; color: #fff; background: #d6281e; }
+#direction-button { display: flex; align-items: center; gap: 4px; }
 #direction-button[hidden] { display: none; }
 #direction-button svg { width: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 #direction-button[aria-disabled=true] { cursor: default; }
 #direction-button[aria-disabled=true] :is(svg, kbd) { opacity: .35; }
-#direction-button[data-reverse=true] { background: #ffb02e33; border-color: #ffb02e; }
+#direction-button[data-reverse=true] { background: #6b4a10; border-color: #ffb02e; }
 #direction-button[data-reverse=true] svg { transform: rotate(180deg); }
 .speed { display: flex; align-items: center; justify-content: center; gap: 28px; }
 .speed > p { display: flex; align-items: baseline; gap: 8px; margin: 0; }
@@ -203,6 +211,9 @@ dd { margin: 0; text-align: right; }
 #signal .about p { margin: 0; line-height: 1.3; color: #dbe1e5; }
 #signal .about p:first-child { font-size: 17px; }
 #signal .about b { color: #fff; }
+.grade { display: flex; flex-direction: column; align-self: stretch; justify-content: center; width: 86px; padding-left: 14px; border-left: 1px solid #ffffff24; color: #dbe1e5; }
+.grade b { font-size: 22px; line-height: 1.25; color: #fff; }
+#signal [data-signal=ahead] { font-size: 13px; }
 .strip { display: block; width: 268px; max-width: 100%; margin-top: 4px; overflow: visible; }
 .strip .line { stroke: #8d979e; stroke-width: 3; }
 .strip .post { stroke: #cfd6da; stroke-width: 1.5; }
@@ -271,24 +282,30 @@ body > footer a { color: inherit; }
 
 @media (min-width: 1320px) {
   :root { --desk: 152px; }
-  #desk { grid-template-columns: 390px minmax(0, 1fr) 440px; }
+  #desk { grid-template-columns: 390px minmax(0, 1fr) 500px; }
   .speed b { font-size: 88px; }
 }
 /* No room for the third fact beside the score. */
 @media (max-width: 1160px) { #trip [data-hud=viaPart] { display: none; } }
 /* Small windows, down to 900 × 600: the strip goes, and the desk is lower. */
-@media (max-width: 1100px) {
+@media (max-width: 1160px) {
   :root { --desk: 124px; }
-  #desk { grid-template-columns: 264px minmax(0, 1fr) 270px; }
+  #desk { grid-template-columns: 286px minmax(0, 1fr) 268px; }
   #desk > * { padding: 0 16px; }
-  #desk .levers { column-gap: 12px; }
-  .levers output { font-size: 22px; }
+  #desk .levers { gap: 10px; }
+  .levers text { display: none; }
+  .levers output { font-size: 15px; line-height: 18px; }
   .levers output.forced { font-size: 12px; }
+  /* Grade becomes the last line beside the signal */
+  #desk #signal { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; gap: 0 12px; }
+  #signal .head { grid-row: 1 / 3; }
+  .grade { flex-direction: row; justify-content: flex-start; gap: 5px; width: auto; padding: 0; border: 0; font-size: 13px; }
+  #desk .grade > * { font-size: 13px; line-height: 1.3; }
+  #signal .about p { font-size: 13px; }
   .speed { gap: 16px; }
   .speed b { font-size: 62px; }
   .limits { gap: 6px; }
   .strip { display: none; }
-  #signal { gap: 12px; }
   #signal .about p:first-child { font-size: 15px; white-space: nowrap; }
   #trip { gap: 14px; padding: 0 16px; }
   .away b, .score b { font-size: 27px; }

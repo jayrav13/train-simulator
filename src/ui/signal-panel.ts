@@ -46,8 +46,7 @@ export class SignalPanel {
   private readonly name = this.root.querySelector<HTMLElement>('[data-signal=name]')!;
   private readonly away = this.root.querySelector<HTMLElement>('[data-signal=away]')!;
   private readonly reason = this.root.querySelector<HTMLElement>('[data-signal=reason]')!;
-  private readonly ahead = document.querySelector<HTMLElement>('[data-signal=ahead]')!;
-  private readonly traffic = document.querySelector<HTMLElement>('[data-signal=traffic]')!;
+  private readonly ahead = this.root.querySelector<HTMLElement>('[data-signal=ahead]')!;
   private readonly strip = this.root.querySelector<SVGElement>('.strip')!;
   private hidden = false;
   private readonly marks: { g: SVGGElement; dot: SVGCircleElement; second: SVGPathElement; text: SVGTextElement }[] = [];
@@ -77,7 +76,7 @@ export class SignalPanel {
   /** Real drivers cannot see the train ahead, so its distance goes with the strip. */
   toggleStrip() {
     this.hidden = !this.hidden;
-    this.strip.style.display = this.traffic.style.display = this.hidden ? 'none' : '';
+    this.strip.style.display = this.ahead.style.display = this.hidden ? 'none' : '';
   }
 
   update({ signals, train, traffic }: Simulation) {
@@ -111,7 +110,7 @@ export class SignalPanel {
       this.train.setAttribute('x', x(traffic.rear).toFixed(1));
       this.train.setAttribute('width', Math.max(x(traffic.front) - x(traffic.rear), 10).toFixed(1));
     }
-    this.set(this.ahead, traffic && gap > 0 ? distance(gap) : 'None');
+    this.set(this.ahead, traffic && gap > 0 ? `Train ahead: ${distance(gap)}` : 'No train ahead');
   }
 
   private set(e: Element, text: string) { if (e.textContent !== text) e.textContent = text; }

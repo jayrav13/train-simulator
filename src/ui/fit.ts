@@ -11,7 +11,7 @@ export function misfits(): string[] {
   const name = (e: Element) => e.id || (e as HTMLElement).dataset.hud || (e as HTMLElement).dataset.signal || e.className || e.tagName;
   const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].filter(seen);
 
-  const boxes = all('#trip, #corner > *, #desk, #details, #help, .alerts > *, .lamps .on').map((e) => ({ e, r: e.getBoundingClientRect() }));
+  const boxes = all('#trip, #corner > *, #desk, #details, #help, .alerts > *, #bottom .row > button, .lamps .on').map((e) => ({ e, r: e.getBoundingClientRect() }));
   boxes.forEach(({ e, r }, i) => {
     if (r.left < 0 || r.top < 0 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) found.add(`${name(e)} leaves the window`);
     for (const { e: other, r: q } of boxes.slice(i + 1)) {

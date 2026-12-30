@@ -69,8 +69,8 @@ ${about.invented ? `<p>${about.invented}</p>
 <p>Add <code>&amp;auto</code> to a trip's address to watch a scripted driver, or open <a href="profile.html?region=${region.id}" target="_blank">the route profile</a> for a map, grades and curves.</p></section>
 
 <section id="panel"><h2>Reading the panel</h2>
-<p>The desk along the bottom has what you drive by: how much power, train brake and locomotive brake you are asking for, then your speed and limits, then the next signal. At the top left is how far it is to your next stop and the next change of limit; at the top right are your score and the menu. Alarms and advice appear between them.</p>
-<p>Details (<kbd>G</kbd>) opens a bar above the desk with the motors, air pressures, grade, rail and direction. Lamps for wheel slip, sand, horn and bell appear above the desk only while they are on; the compressor’s shows with the details. The menu (<kbd>Esc</kbd>) pauses the train and holds everything else: other trips, Career, weather, sounds, this page and the list of keys. The screen is laid out for windows of 900 × 600 or larger; below about 1100 wide the strip of signals ahead is left out.</p>
+<p>The desk along the bottom has what you drive by: dials for how much power, train brake and locomotive brake you are asking for, then your speed and limits, then the next signal and the grade. At the top left is how far it is to your next stop and the next change of limit; at the top right are your score and the menu. Alarms and advice appear between them.</p>
+<p>Details (<kbd>G</kbd>) opens a bar above the desk with the motors, air pressures, rail and direction. Lamps for wheel slip, sand, horn and bell appear above the desk only while they are on; the compressor’s shows with the details. The menu (<kbd>Esc</kbd>) pauses the train and holds everything else: other trips, Career, weather, sounds, this page and the list of keys. The screen is laid out for windows of 900 × 600 or larger; below about 1160 wide the strip of signals ahead is left out.</p>
 <table>${rows([
     ['Speed', 'Turns red when you are over the limit that applies.'],
     ['Signal / Track', 'Your two speed limits. The lower one applies, and is shown larger. The track limit rises only once the whole train has passed into the faster section.'],
@@ -80,10 +80,10 @@ ${about.invented ? `<p>${about.invented}</p>
     ['Car cyl. / Loco cyl.', 'Brake cylinder pressure, which presses the brakes on. The locomotive shows less while its motors do the braking.'],
     ['Main', 'Air supply for all of it, refilled by the compressor.'],
     ['Motors', 'Pulling force at the wheels, or electric braking force.'],
-    ['Direction', 'Forward or reverse, in the details. Its button on the desk is dimmed when it cannot be changed: stop and set power to 0% first.'],
-    ['Grade', 'Slope under the train.'],
+    ['Direction', 'Forward or reverse, in the details. Its button above the desk is dimmed when it cannot be changed: stop and set power to 0% first.'],
+    ['Grade', 'Slope under the train, at the right of the desk. Uphill slows you and downhill makes braking take longer.'],
   ])}</table><p>Pressures are in psi.</p>
-<p>At the right of the desk is the next signal, how far away it is and why it shows what it does. The strip in it covers the next 3 miles: you are the white arrow, the orange block is the train ahead, and the lights are the next three signals (R red, Y yellow, YG yellow and green, G green). Real drivers cannot see the train ahead, so press <kbd>T</kbd> to hide the strip and its distance in the details.</p></section>
+<p>At the right of the desk is the next signal, how far away it is and why it shows what it does. The strip in it covers the next 3 miles: you are the white arrow, the orange block is the train ahead, whose distance is below even when it is further away, and the lights are the next three signals (R red, Y yellow, YG yellow and green, G green). Real drivers cannot see the train ahead, so press <kbd>T</kbd> to hide the strip and the distance to it.</p></section>
 
 <section id="signals"><h2>Signals</h2>
 <p>Signals keep trains apart. When yours are not clear, you are usually waiting for the train ahead to move away, and your limit rises as soon as it does, even between signals. The line is divided into blocks. The cab signal depends on how many signals ahead of you are clear before the next one at stop:</p>

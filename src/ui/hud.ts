@@ -4,6 +4,7 @@ import type { Alarm, Countdown, Safety } from '../sim/safety';
 import type { Simulation } from '../sim/simulation';
 import { total } from '../sim/score';
 import { MPH } from '../sim/units';
+import { Dial } from './dial';
 import { heading, needsReverse, reverserLock } from './navigation';
 import { distance, duration } from './units';
 
@@ -42,6 +43,7 @@ const PENALTY: Record<Alarm, string> = {
 
 export class Hud {
   private readonly out: Record<string, HTMLElement> = {};
+  private readonly dials: Record<string, Dial> = {};
   private slipUntil = 0;
   private roughUntil = 0;
   private message = '';
@@ -49,6 +51,7 @@ export class Hud {
 
   constructor(root: HTMLElement) {
     root.querySelectorAll<HTMLElement>('[data-hud]').forEach((e) => { this.out[e.dataset.hud!] = e; });
+    root.querySelectorAll<SVGElement>('[data-dial]').forEach((e) => { this.dials[e.dataset.dial!] = new Dial(e); });
   }
 
   private set(key: string, text: string) {
@@ -154,7 +157,9 @@ export class Hud {
     }
 
     const slope = route.grade((front + rear) / 2) * 100;
-    this.set('grade', Math.abs(slope) < 0.005 ? 'level' : `${Math.abs(slope).toFixed(2)}% ${slope > 0 ? 'up' : 'down'}`);
+    const level = Math.abs(slope) < 0.005;
+    this.set('grade', `${Math.abs(slope).toFixed(2)}%`);
+    this.set('slope', level ? 'level' : slope > 0 ? 'up' : 'down');
     const { brakes } = train;
     this.set('effort', train.electricBrake > 500
       ? `${Math.round(train.electricBrake / 1000)} kN braking`
@@ -186,10 +191,9 @@ export class Hud {
     this.set('brakeValue', c.emergency ? 'Emergency' : train.penalty ? 'Penalty' : `${Math.round(c.brake * 100)}%`);
     this.set('independentValue', `${Math.round(c.independent * 100)}%`);
     this.out.brakeValue.classList.toggle('forced', c.emergency || train.penalty);
-    const bar = (key: string, value: number) => { this.out[key].style.width = `${value * 100}%`; };
-    bar('throttleBar', c.throttle);
-    bar('brakeBar', c.emergency ? 1 : c.brake);
-    bar('independentBar', c.independent);
+    this.dials.throttle.set(c.throttle);
+    this.dials.brake.set(c.emergency ? 1 : c.brake);
+    this.dials.independent.set(c.independent);
     this.set('fps', `${fps.toFixed(0)} fps`);
   }
 }

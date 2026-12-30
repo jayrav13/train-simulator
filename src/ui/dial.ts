@@ -17,7 +17,7 @@ export class Dial {
     const arc = `M${point(0, 50)}A50 50 0 1 1 ${point(100, 50)}`;
     const ticks = Array.from({ length: 11 }, (_, i) => `M${point(i * 10, 43)}L${point(i * 10, i % 5 ? 39 : 35)}`).join('');
     // The ends are labelled below the arc, clear of the needle.
-    const numbers = [[0, 22, 105], [50, 60, 35], [100, 98, 105]].map(([v, x, y]) => `<text x="${x}" y="${y}">${v}</text>`).join('');
+    const numbers = [[0, 18, 105], [50, 60, 35], [100, 103, 105]].map(([v, x, y]) => `<text x="${x}" y="${y}">${v}</text>`).join('');
     svg.innerHTML = `<path class="scale" d="${arc}"/><path class="fill" d="${arc}" pathLength="100"/><path class="ticks" d="${ticks}"/>${numbers}<path class="needle" d="M57.5 62L60 17L62.5 62Z"/><circle cx="60" cy="60" r="6"/>`;
     this.fill = svg.querySelector('.fill')!;
     this.needle = svg.querySelector('.needle')!;

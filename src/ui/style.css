@@ -178,8 +178,8 @@ dd { margin: 0; text-align: right; }
 .levers :is(.needle, circle) { fill: #fff; }
 .levers text { font: 600 10px system-ui; fill: #b7c1c7; text-anchor: middle; }
 /* In the gap at the bottom of the dial */
-.levers output { position: absolute; left: 0; right: 0; bottom: 0; font-size: 18px; line-height: 22px; font-weight: 700; color: var(--ink); }
-.levers output.forced { font-size: 13px; border-radius: 5px; color: #fff; background: #d6281e; }
+.levers output { position: absolute; left: 0; right: 0; bottom: 0; font-size: 13px; line-height: 18px; font-weight: 700; color: var(--ink); }
+.levers output.forced { font-size: 12px; border-radius: 5px; color: #fff; background: #d6281e; }
 #direction-button { display: flex; align-items: center; gap: 4px; }
 #direction-button[hidden] { display: none; }
 #direction-button svg { width: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
@@ -284,6 +284,7 @@ body > footer a { color: inherit; }
   :root { --desk: 152px; }
   #desk { grid-template-columns: 390px minmax(0, 1fr) 500px; }
   .speed b { font-size: 88px; }
+  .levers output { font-size: 15px; }
 }
 /* No room for the third fact beside the score. */
 @media (max-width: 1160px) { #trip [data-hud=viaPart] { display: none; } }
@@ -294,8 +295,8 @@ body > footer a { color: inherit; }
   #desk > * { padding: 0 16px; }
   #desk .levers { gap: 10px; }
   .levers text { display: none; }
-  .levers output { font-size: 15px; line-height: 18px; }
-  .levers output.forced { font-size: 12px; }
+  .levers output { font-size: 12px; }
+  .levers output.forced { font-size: 11px; }
   /* Grade becomes the last line beside the signal */
   #desk #signal { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; gap: 0 12px; }
   #signal .head { grid-row: 1 / 3; }

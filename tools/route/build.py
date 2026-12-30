@@ -483,7 +483,9 @@ def join_spans(spans):
 def use(tags, area):
     """Broad kind of building, which decides how its walls look."""
     t = tags["building"]
-    if t in ("garage", "garages", "shed", "carport", "roof", "greenhouse", "storage_tank"):
+    if t in ("roof", "carport"):
+        return "roof"
+    if t in ("garage", "garages", "shed", "greenhouse", "storage_tank"):
         return "shed"
     if t in ("industrial", "warehouse") or area > 2500:
         return "industrial"
@@ -503,6 +505,8 @@ def height(tags, area):
         pass
     if tags["building"] in ("garage", "garages", "shed", "carport"):
         return 3.0
+    if tags["building"] == "roof":
+        return 5.0 if area > 60 else 3.5
     return 9.0 if area > 2000 else 7.0 if area > 60 else 3.5
 
 

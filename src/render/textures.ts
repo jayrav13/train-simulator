@@ -134,7 +134,7 @@ export const chainLink = () => canvas(512, 256, (c) => {
   c.fillRect(0, 0, 10, 256);
 });
 
-export type Facade = 'house' | 'commercial' | 'industrial' | 'shed';
+export type Facade = 'house' | 'commercial' | 'shed';
 /** One window bay by one floor. The left edge has no window, so narrow walls can use it alone. */
 export const facade = (kind: Facade) => canvas(256, 256, (c) => {
   const windowAt = (x: number, y: number, w: number, h: number, frame: string) => {
@@ -154,7 +154,7 @@ export const facade = (kind: Facade) => canvas(256, 256, (c) => {
     for (let y = 0; y < 256; y += 12) { c.fillStyle = 'rgba(40,40,40,0.2)'; c.fillRect(0, y, 256, 2); }
     speckle(c, 10, 21);
     if (kind === 'house') windowAt(90, 66, 76, 108, '#f6f5f1');
-  } else if (kind === 'commercial') {
+  } else {
     const r = random(22);
     for (let y = 0; y < 256; y += 8) {
       for (let x = (y / 8) % 2 ? -10 : 0; x < 256; x += 20) {
@@ -164,10 +164,46 @@ export const facade = (kind: Facade) => canvas(256, 256, (c) => {
       }
     }
     windowAt(52, 60, 152, 120, '#c9c8c4');
-  } else {
-    for (let x = 0; x < 256; x += 16) { c.fillStyle = 'rgba(30,30,30,0.16)'; c.fillRect(x, 0, 6, 256); }
-    speckle(c, 12, 23);
   }
+});
+
+/** Bays of `FACTORY` metres on one picture of a large plain building, and the width of each */
+export const FACTORY = { bays: 6, bay: 6 };
+
+/** The whole height of a warehouse wall: a base course, high windows, doors, downpipes and a parapet. Metal sheets or concrete panels. */
+export const factory = (kind: 'metal' | 'panels') => canvas(1536, 384, (c) => {
+  const wide = 1536 / FACTORY.bays;
+  const [m, up] = [wide / FACTORY.bay, 384 / 9]; // pixels per metre across, and up a wall 9 m high
+  const box = (x: number, from: number, w: number, h: number, color: string) => {
+    c.fillStyle = color;
+    c.fillRect(x * m, 384 - (from + h) * up, w * m, h * up);
+  };
+  box(0, 0, 36, 9, '#e6e4de');
+  if (kind === 'metal') for (let x = 0; x < 36; x += 0.3) box(x, 0, 0.1, 9, 'rgba(30,30,30,0.15)');
+  speckle(c, 12, kind === 'metal' ? 23 : 24);
+  box(0, 0, 36, kind === 'metal' ? 1.1 : 0.4, '#a9a6a0');
+  for (let bay = 0; bay < FACTORY.bays; bay++) {
+    const x = bay * FACTORY.bay;
+    if (kind === 'panels') { box(x, 0, 0.08, 9, 'rgba(40,40,40,0.45)'); box(x, 6.9, 6, 0.06, 'rgba(40,40,40,0.25)'); }
+    // One bay in six has a loading door, and one a door for people. The others have windows.
+    if (bay === 1) {
+      box(x + 0.9, 0, 4.2, 4.6, '#8d8b86');
+      box(x + 1.1, 0, 3.8, 4.4, '#c6c8c8');
+      for (let h = 0.4; h < 4.4; h += 0.4) box(x + 1.1, h, 3.8, 0.05, 'rgba(30,30,30,0.35)');
+      box(x + 0.6, 4.9, 4.8, 0.22, '#77756f');
+    } else if (bay === 4) {
+      box(x + 2.3, 0, 1.4, 2.4, '#8d8b86');
+      box(x + 2.45, 0, 1.1, 2.25, '#5d666b');
+      box(x + 2, 2.7, 2, 0.14, '#77756f');
+    }
+    if (bay !== 1 && (kind === 'metal' || bay % 2 === 0)) {
+      box(x + 0.8, 5.2, 4.4, 1.3, '#bdbbb5');
+      for (let i = 0; i < 3; i++) box(x + 0.95 + i * 1.4, 5.32, 1.25, 1.06, i % 2 ? '#48565f' : '#3a464e');
+    }
+    if (bay % 3 === 2) { box(x + 5.75, 0, 0.13, 8.6, '#8f8d88'); box(x + 5.88, 0, 0.07, 8.6, 'rgba(20,20,20,0.3)'); }
+  }
+  box(0, 8.6, 36, 0.4, '#b5b3ad');
+  box(0, 8.52, 36, 0.08, 'rgba(20,20,20,0.4)');
 });
 
 export const sign = (name: string) => canvas(1024, 160, (c) => {

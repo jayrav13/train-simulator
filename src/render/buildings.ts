@@ -2,27 +2,31 @@ import * as THREE from 'three';
 import type { Building } from '../route-file';
 import { Builder, type Making } from './geometry';
 import type { Ground } from './ground';
-import { concrete, facade, random, type Facade } from './textures';
+import { concrete, facade, factory, FACTORY, random, type Facade } from './textures';
 import type { Square } from './world-file';
 
 const FLOOR = 3.1;
 const BAY = 3.2;
 const EAVES = 0.45;
+/** Thickness of a roof on posts, and about how far apart the posts are, m */
+const [SLAB, POSTS] = [0.4, 9];
 
-const PAINT: Record<Facade, number[]> = {
+const PAINT: Record<Building['kind'], number[]> = {
   house: [0xe9e4d6, 0xd9d2c0, 0xc3ccd0, 0xb9b39f, 0xf0eee8, 0xa9b5a4, 0xb79485, 0xcfc0a4, 0xa88578],
   commercial: [0xc98f78, 0xd3b296, 0xbd8874, 0xdccdb6, 0xcfcabf, 0xc4b3a2],
   industrial: [0xc9ccca, 0xb4b9ba, 0xcfc8b8, 0x9fa9ad, 0xa89f90],
+  roof: [0xe2e2de, 0xd5d8d8, 0xc9ccca],
   shed: [0xcfcac0, 0xb8a58c, 0xa9a9a4],
 };
 
 /** Walls with windows, and roofs that wear the aerial photo of the real roof. */
 export function buildings(ground: Ground): (square: Square) => Making {
-  const kinds: Facade[] = ['house', 'commercial', 'industrial', 'shed'];
-  const materials = Object.fromEntries(kinds.map((k) => [k, new THREE.MeshStandardMaterial({ map: facade(k), vertexColors: true, roughness: 0.9 })]));
+  const kinds: Facade[] = ['house', 'commercial', 'shed'];
+  const wall = (map: THREE.Texture) => new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.9 });
+  const materials: Record<string, THREE.Material> = { ...Object.fromEntries(kinds.map((k) => [k, wall(facade(k))])), roof: wall(concrete()), metal: wall(factory('metal')), panels: wall(factory('panels')) };
   const ceiling = new THREE.MeshStandardMaterial({ map: concrete(), color: 0xa8a59e, roughness: 0.95 });
   return function* make(square) {
-    const walls = new Map<Facade, Builder>();
+    const walls = new Map<string, Builder>();
     const under = new Builder();
     const roofs: THREE.Vector3[] = [];
     for (const [n, b] of square.buildings.entries()) {
@@ -31,20 +35,29 @@ export function buildings(ground: Ground): (square: Square) => Making {
       if (pts.length > 1 && pts[0].equals(pts[pts.length - 1])) pts.pop();
       if (pts.length < 3) continue;
       if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse();
-      if (!walls.has(b.kind)) walls.set(b.kind, new Builder());
-      const w = walls.get(b.kind)!;
       const r = random(n + 1);
       r();
+      const large = b.kind === 'industrial';
+      const look = !large ? b.kind : r() < 0.5 ? 'metal' : 'panels';
+      if (!walls.has(look)) walls.set(look, new Builder());
+      const w = walls.get(look)!;
       const paint = PAINT[b.kind];
       w.tint = new THREE.Color(paint[Math.floor(r() * paint.length)]).multiplyScalar(0.85 + 0.25 * r());
+      if (b.kind === 'roof') {
+        canopy(b, pts, w, roofs);
+        continue;
+      }
       // The base is sunk 1 m into the ground.
-      const floors = Math.max(Math.round((b.top - b.z - 1) / FLOOR), 1);
+      const floors = large ? 1 : Math.max(Math.round((b.top - b.z - 1) / FLOOR), 1);
       const v = (h: number) => ((h - b.z - 1) / (b.top - b.z - 1)) * floors;
       pts.forEach((p, i) => {
         const q = pts[(i + 1) % pts.length];
-        const bays = Math.round(p.distanceTo(q) / BAY);
+        const [from, bays] = large
+          // Each wall starts at another bay, so that doors do not line up. Short ones keep to plain bays.
+          ? [((i * 5) % FACTORY.bays) / FACTORY.bays, Math.max(Math.round(p.distanceTo(q) / FACTORY.bay), p.distanceTo(q) > 3 ? 1 : 0) / FACTORY.bays]
+          : [0, Math.round(p.distanceTo(q) / BAY)];
         const at = (o: THREE.Vector2, h: number) => new THREE.Vector3(o.x, h, -o.y);
-        w.quad(at(p, b.z), at(q, b.z), at(q, b.top), at(p, b.top), bays ? [0, v(b.z), bays, v(b.top)] : [0, v(b.z), 0.05, v(b.top)]);
+        w.quad(at(p, b.z), at(q, b.z), at(q, b.top), at(p, b.top), bays ? [from, v(b.z), from + bays, v(b.top)] : [0, v(b.z), 0.02, v(b.top)]);
       });
       if (b.ridge) gable(b, w, roofs);
       else {
@@ -60,6 +73,30 @@ export function buildings(ground: Ground): (square: Square) => Making {
     if (!under.empty) yield under.mesh(ceiling);
     yield* ground.roofs(roofs);
   };
+}
+
+/** A roof on posts around its edge. */
+function canopy(b: Building, pts: THREE.Vector2[], w: Builder, roofs: THREE.Vector3[]) {
+  const low = b.top - SLAB;
+  const at = (o: THREE.Vector2, h: number) => new THREE.Vector3(o.x, h, -o.y);
+  const middle = pts.reduce((m, p) => m.addScaledVector(p, 1 / pts.length), new THREE.Vector2());
+  pts.forEach((p, i) => {
+    const q = pts[(i + 1) % pts.length];
+    const length = p.distanceTo(q);
+    w.quad(at(p, low), at(q, low), at(q, b.top), at(p, b.top), [0, 0, length / 4, 0.1]);
+    if (length < 2.5) return;
+    const n = Math.max(Math.round(length / POSTS), 1);
+    for (let k = 0; k < n; k++) {
+      const foot = p.clone().lerp(q, k / n);
+      foot.add(middle.clone().sub(foot).setLength(Math.min(0.8, foot.distanceTo(middle) / 2)));
+      w.post(foot.x, foot.y, Math.atan2(q.y - p.y, q.x - p.x), 0.25, 0.25, b.z, low + 0.01);
+    }
+  });
+  for (const f of THREE.ShapeUtils.triangulateShape(pts, [])) {
+    roofs.push(...f.map((i) => at(pts[i], b.top)));
+    const [p, q, s] = f.toReversed();
+    w.tri(at(pts[p], low), at(pts[q], low), at(pts[s], low), [p, q, s].flatMap((i) => [pts[i].x / 4, pts[i].y / 4]));
+  }
 }
 
 /** Pitched roof with its end walls, on the rectangle around a house. */

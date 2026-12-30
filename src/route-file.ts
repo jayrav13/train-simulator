@@ -88,7 +88,8 @@ export interface Building {
   p: [number, number][];
   z: number;
   top: number;
-  kind: 'house' | 'commercial' | 'industrial' | 'shed';
+  /** A `roof` is open below, on posts */
+  kind: 'house' | 'commercial' | 'industrial' | 'shed' | 'roof';
   /** Set on what stands over the line, so that its underside shows */
   over?: 1;
   /** Pitched roof: centre x and y, ridge direction x and y, length, width */

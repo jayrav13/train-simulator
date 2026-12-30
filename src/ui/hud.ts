@@ -71,6 +71,11 @@ export class Hud {
     e.animate([lit, { offset: 0.2 }, { ...lit, offset: 0.4 }, { offset: 0.6 }, { ...lit, offset: 0.8 }, {}], { duration: 1500, easing: 'ease-out' });
   }
 
+  /** A new trip has a clock of its own, so nothing timed by the old one may stay. */
+  begin() {
+    this.slipUntil = this.roughUntil = this.messageUntil = 0;
+  }
+
   /** Show a short message for a moment, unless something more urgent is up. */
   say(text: string, seconds = 2.5) {
     this.message = text;

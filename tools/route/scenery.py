@@ -7,7 +7,7 @@ from scipy.ndimage import distance_transform_edt, gaussian_filter
 from shapely import LineString, Point, Polygon, STRtree, box, points, unary_union
 from shapely.affinity import rotate, translate
 
-from config import CACHE
+from config import CACHE, CONF
 
 ROAD_DEPTH = 1.1  # road deck thickness
 RAIL_DEPTH = 1.3
@@ -444,6 +444,13 @@ def platform(shape, lines, stations, ref):
                    "strip": [np.array(g.exterior.coords)[:-1].round(2).tolist() for g in simple if g.area > 0.3]}
 
 
+def clear(band, black=30):
+    """Take out haze, which lifts the darkest parts: they become as dark as on a clear day."""
+    a = band.astype(np.float32)
+    low = np.percentile(gaussian_filter(a, 1.5), 0.5)
+    return np.clip((a - low) * (255 - black) / (255 - low) + black, 0, 255) if low > black else a
+
+
 def canopy(nir, red):
     """Where the trees are: plants reflect infrared, and crowns are rough and darker than grass."""
     n, r = nir.astype(np.float32), red.astype(np.float32)
@@ -461,7 +468,8 @@ def trees(blocks, tone, tree, ground, solid):
     def one(b):
         photo = Image.open(CACHE / f"nir_{b[0]}_{b[1]}.jpg").convert("RGB")
         a = np.asarray(photo)
-        mask = canopy(a[..., 0], a[..., 1])
+        bands = a[..., 0], a[..., 1]
+        mask = canopy(*(map(clear, bands) if CONF.get("haze") else bands))
         depth = distance_transform_edt(np.pad(mask, 1, mode="edge"))[1:-1, 1:-1]
         rng = np.random.default_rng([b[0] + 1000, b[1] + 1000])
         cell = 5

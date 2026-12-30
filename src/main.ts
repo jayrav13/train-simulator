@@ -158,6 +158,7 @@ async function main() {
     cameras.begin(route.locate(supports), world.sight, (x, y) => toTracks(rails, x, y));
     keyboard.train = sim.train;
     menus.describe(sim, region);
+    hud.begin();
     if (auto) sim.autopilot = new Driver(sim.train, sim.next);
     owed = 0;
     run = { sim, view, leader, signals, marker, group, choice, cues: new Cues(sim), listener: new Listener(sim, covers.map(({ at, half }) => {
@@ -401,6 +402,8 @@ async function main() {
     picture.render(scene, camera);
   };
   renderer.setAnimationLoop(frame);
+  // Chrome can stop drawing a tab without calling it hidden, and the last horn would go on.
+  setInterval(() => { if (performance.now() - last > 1000) sounds.run(null); }, 500);
   renderer.domElement.addEventListener('webglcontextlost', () => loading.fail('The graphics stopped', 'Your browser ran out of graphics memory or restarted its graphics. Reload the page to start again.'));
 
   // For automated checks in development builds.

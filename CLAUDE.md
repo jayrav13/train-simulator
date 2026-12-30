@@ -28,15 +28,6 @@
 - Write back to the issue: comment with findings, decisions, measurements and anything left over. Open a new issue for every bug or follow-up found on the way, so nothing lives only in a chat.
 - Tick an issue's checkboxes as they are done.
 
-## Versions and releases
-
-- The game has a semantic version, in `package.json`. **Major:** something players have stops working, such as saved scores that can no longer be read or addresses that no longer open. **Minor:** something new to play or see, such as a region, a feature, or scoring rules that start new top scores (`SCORE.rules`). **Patch:** fixes and tuning only. Changes that players cannot notice need no release.
-- `package.json` always names the *next* release. In the first commit after a release that players can notice, raise it with `npm version <patch|minor|major> --no-git-tag-version`, and raise it further if a later commit calls for more. Info and Help show the version and the commit it was built from (`src/version.ts`).
-- **Release only after the owner has tried the latest commit on the live site and said it is good.** Never release on your own judgement, passing checks or an earlier approval. After publishing something worth releasing, check the live site, then ask for a try-out, giving the version and commit. If anything is pushed after the approval, ask again.
-- Then release exactly the approved commit: `gh release create v<version> --target <full commit hash> --title "v<version>" --notes-file <file> --latest`. Check first that it is the commit the live site shows. Do not change or reuse a released version.
-- Release notes are for players: a short summary, then New, Changed and Fixed as needed, in plain words with issue numbers. Say so clearly if timetables, scoring, saved scores or addresses change. Leave out internal work. Cover everything since the last release (`git log v<last>..<commit>`).
-- The `route-data` release only stores files. It stays a pre-release and never counts as a version of the game.
-
 ## Info and Help must stay current
 
 - `src/ui/info.ts` (the `I` page) explains the whole simulator to the player. Any change to behaviour, controls, route, data, assets or known gaps must update it in the same commit, including its "What is real and what is estimated" and "Not there yet" parts. Take numbers from the config, never type them.

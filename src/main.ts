@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Cues } from './audio/cues';
+import { Listener } from './audio/mix';
 import { GROUPS, Sounds } from './audio/sounds';
 import { Keyboard } from './input/keyboard';
 import { Cameras, type CameraMode } from './render/cameras';
@@ -59,6 +60,7 @@ async function main() {
   const career = new Career();
   const sounds = new Sounds();
   for (const event of ['keydown', 'click']) addEventListener(event, () => void sounds.wake(), true);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) sounds.sleep(); else void sounds.wake(); });
   const careerPage = new CareerPage(career, REGIONS);
 
   /** The region in use. */
@@ -124,7 +126,7 @@ async function main() {
     menus.describe(sim);
     if (auto) sim.autopilot = new Driver(sim.train, sim.destination);
     owed = 0;
-    run = { sim, view, leader, signals, group, choice, cues: new Cues(sim), reported: false };
+    run = { sim, view, leader, signals, group, choice, cues: new Cues(sim), listener: new Listener(sim), reported: false };
     pause(false);
     if (loading.open) {
       // Draw it unseen until the ground photos around the train have arrived.
@@ -138,7 +140,7 @@ async function main() {
   const begin = (choice: Choice) => { start(choice).catch(failed); };
   type Run = {
     sim: Simulation; view: TrainView; leader: TrainView | null; signals: SignalsView; group: THREE.Group;
-    choice: Choice; cues: Cues;
+    choice: Choice; cues: Cues; listener: Listener;
     /** Whether the score has been shown and saved */
     reported: boolean;
   };
@@ -213,6 +215,7 @@ async function main() {
     KeyC: openCareer,
     KeyN: () => chooser.change(),
     KeyP: () => pause(!paused),
+    KeyB: () => { run!.listener.bell = !run!.listener.bell; },
   };
   // Nothing to act on until the first trip has begun.
   const keyboard = new Keyboard({
@@ -251,20 +254,28 @@ async function main() {
     }
   };
 
+  /** The camera, as the place to listen from */
+  const ear = () => {
+    const { x, y, z } = camera.position;
+    const m = camera.matrixWorld.elements;
+    return { x, y: -z, z: y, right: [m[0], -m[2]] as [number, number], still: cameras.mode === 'trackside' };
+  };
+
   const frame = (now: number) => {
     const real = (now - last) / 1000;
     last = now;
     // After a stall, slow the simulation down rather than jump.
     const dt = Math.min(real, 0.1);
     if (real > 0) fps += (1 / real - fps) * 0.05;
-    if (!run || !place) return;
+    if (!run || !place) return sounds.run(null);
     const { sim, view, leader, signals } = run;
     const { train } = sim;
     // On a slow connection, wait rather than run into a world that is not there yet.
     const held = !loading.open && !place.world.ready(camera.position);
     const note = paused ? 'Paused' : held ? 'Loading the line ahead' : '';
     if (status.textContent !== note) status.textContent = note;
-    if (!paused && !held && !loading.open && !menus.reading && !chooser.open && !done.open && !careerPage.open) {
+    const running = !paused && !held && !loading.open && !menus.reading && !chooser.open && !done.open && !careerPage.open;
+    if (running) {
       if (!sim.autopilot) keyboard.update(dt);
       advance(dt);
     }
@@ -281,9 +292,11 @@ async function main() {
     cameras.update(train, view, owed);
     sky.update(train.rail, camera.position, train.time);
     place.world.update(camera.position, cameras.subject);
-    hud.update(sim, fps);
+    const horn = running && keyboard.holding('KeyF');
+    hud.update(sim, fps, { horn, bell: run.listener.bell });
     signalPanel.update(sim);
     for (const cue of run.cues.next()) sounds.play(cue);
+    sounds.run(running ? run.listener.next(ear(), horn, place.world.bells.values()) : null);
     picture.render(scene, camera);
   };
   renderer.setAnimationLoop(frame);

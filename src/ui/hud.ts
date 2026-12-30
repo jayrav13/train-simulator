@@ -98,7 +98,7 @@ export class Hud {
     for (const part of ['time', 'smooth', 'stop'] as const) this.out[`${part}Bar`].style.width = `${(points[part] / SCORE[part]) * 100}%`;
   }
 
-  update(sim: Simulation, fps: number) {
+  update(sim: Simulation, fps: number, { horn, bell }: { horn: boolean; bell: boolean }) {
     this.score(sim);
     const { train, safety } = sim;
     const { route, controls: c, front, rear, speed } = train;
@@ -155,6 +155,8 @@ export class Hud {
     // Slips are often a few milliseconds long, so keep the lamp lit for a moment.
     if (train.vehicles.some((u) => u.slipping)) this.slipUntil = train.time + 0.6;
     this.out.slip.classList.toggle('on', train.time < this.slipUntil);
+    this.out.horn.classList.toggle('on', horn);
+    this.out.bell.classList.toggle('on', bell);
     this.out.sand.classList.toggle('on', c.sand);
     this.out.compressor.classList.toggle('on', brakes.compressor);
     this.out.railButton.dataset.rail = train.rail;

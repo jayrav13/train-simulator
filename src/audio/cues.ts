@@ -2,7 +2,7 @@ import { SAFETY } from '../sim/config';
 import type { Alarm } from '../sim/safety';
 import type { Simulation } from '../sim/simulation';
 
-/** Every sound there is. All are short; nothing plays in the background. */
+/** Every short sound. What the train sounds like as it runs is in `mix.ts`. */
 export type Cue =
   | 'notch' | 'end' | 'switch' | 'emergency' | 'vent'
   | 'soon' | 'drop' | 'clear' | 'over' | 'attention' | 'tick' | 'hurry' | 'answered' | 'penalty'

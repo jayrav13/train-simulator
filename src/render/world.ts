@@ -43,6 +43,9 @@ export class World {
     return new World(data, await Ground.create(data, renderer), new Trees(renderer));
   }
 
+  /** Road crossings with gates and bells in the squares now loaded, in route coordinates */
+  readonly bells = new Map<object, { x: number; y: number }>();
+
   readonly resize: (height: number) => void;
 
   private constructor({ region, file, line }: WorldData, private readonly ground: Ground, private readonly trees: Trees) {
@@ -63,9 +66,13 @@ export class World {
         const [kx, ky] = entry;
         let square: Square | null = null;
         const away = (v: number, k: number) => Math.max(k * size - v, v - (k + 1) * size, 0);
-        const { ground: land, trees: woods, sight } = { ground, trees, sight: this.sight };
+        const { ground: land, trees: woods, sight, bells } = { ground, trees, sight: this.sight, bells: this.bells };
         const part = this.part(SQUARE_REACH, (x, z) => Math.hypot(away(x, kx), away(-z, ky)), function* () {
           sight.add(square!);
+          for (const c of square!.crossings) {
+            const [lx, ly, rx, ry] = c.sections[c.sections.length >> 1];
+            if (c.gates.length) bells.set(c, { x: (lx + rx) / 2, y: (ly + ry) / 2 });
+          }
           for (const make of makers) yield* make(square!);
         });
         return {
@@ -75,6 +82,7 @@ export class World {
             part.leave();
             if (!square) return;
             sight.remove(square);
+            for (const c of square.crossings) bells.delete(c);
             land.leave(square);
             woods.leave(square);
             square = null;

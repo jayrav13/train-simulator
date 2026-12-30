@@ -1,4 +1,6 @@
 import type { Cue } from './cues';
+import { Engine } from './engine';
+import type { Mix } from './mix';
 
 /** System sounds tell the driver something; train sounds come from the train and its controls. Each can be muted. */
 export const GROUPS = ['system', 'train'] as const;
@@ -8,11 +10,13 @@ export const groupOf = (cue: Cue): Group => (TRAIN.includes(cue) ? 'train' : 'sy
 /** Played on turning a group on */
 const SAMPLE: Record<Group, Cue> = { system: 'tick', train: 'notch' };
 
+const VOLUME = 0.6;
+
 const key = (group: Group) => `train-simulator.sound.${group}.v1`;
 /** Where one choice for all sounds was kept at first */
 const OLD_KEY = 'train-simulator.sound.v1';
 
-/** Builds sounds out of short tones and noise; nothing is recorded. `at` is in seconds from the start. */
+/** Builds short sounds out of short tones and noise; nothing is recorded. `at` is in seconds from the start. */
 class Maker {
   constructor(private readonly ctx: BaseAudioContext, private readonly out: AudioNode, private readonly start: number) {}
 
@@ -93,7 +97,9 @@ export const make = (cue: Cue, ctx: BaseAudioContext, out: AudioNode, start: num
 /** Plays sounds, unless their group is muted. The choices are kept in the browser's local storage. */
 export class Sounds {
   private ctx: AudioContext | null = null;
-  private out: GainNode | null = null;
+  /** One volume for each group, so that muting also cuts what is still sounding */
+  private out: Record<Group, GainNode> | null = null;
+  private engine: Engine | null = null;
   private readonly quiet = new Set<Group>();
 
   constructor(private readonly storage: () => Pick<Storage, 'getItem' | 'setItem'> = () => localStorage) {
@@ -110,27 +116,43 @@ export class Sounds {
     const mute = !this.quiet.delete(group);
     if (mute) this.quiet.add(group);
     try { this.storage().setItem(key(group), mute ? 'off' : 'on'); } catch { /* Lasts until the page closes */ }
+    if (this.ctx) this.out?.[group].gain.setTargetAtTime(mute ? 0 : VOLUME, this.ctx.currentTime, 0.02);
     if (this.silent) void this.ctx?.suspend();
     if (!mute) void this.wake().then(() => this.play(SAMPLE[group]));
   }
 
   /** Browsers allow sound only after a click or key press, so call this on each one. */
   async wake() {
-    if (this.silent) return;
+    if (this.silent || globalThis.document?.hidden) return;
     try {
       if (!this.ctx) {
-        this.ctx = new AudioContext({ latencyHint: 'interactive' });
-        this.out = this.ctx.createGain();
-        this.out.gain.value = 0.6;
-        this.out.connect(this.ctx.destination);
+        const ctx = this.ctx = new AudioContext({ latencyHint: 'interactive' });
+        // Keeps a horn and an alarm together from overloading the speakers.
+        const limiter = new DynamicsCompressorNode(ctx, { threshold: -8, ratio: 12, attack: 0.003, release: 0.2 });
+        limiter.connect(ctx.destination);
+        const bus = (group: Group) => {
+          const g = new GainNode(ctx, { gain: this.quiet.has(group) ? 0 : VOLUME });
+          g.connect(limiter);
+          return g;
+        };
+        this.out = { system: bus('system'), train: bus('train') };
+        this.engine = new Engine(ctx, this.out.train);
       }
       if (this.ctx.state !== 'running') await this.ctx.resume();
     } catch { /* The simulator works without sound */ }
   }
 
+  /** While nobody is looking, pictures stop, and the running sounds would go on unchanged. */
+  sleep() { void this.ctx?.suspend(); }
+
+  /** Running sounds of the train, once for each picture; null for silence. */
+  run(mix: Mix | null) {
+    if (this.ctx?.state === 'running') this.engine?.play(this.quiet.has('train') ? null : mix);
+  }
+
   play(cue: Cue) {
     // Sounds added while it is not running would all come out together later.
     if (this.quiet.has(groupOf(cue)) || !this.out || this.ctx?.state !== 'running') return;
-    make(cue, this.ctx, this.out, this.ctx.currentTime);
+    make(cue, this.ctx, this.out[groupOf(cue)], this.ctx.currentTime);
   }
 }

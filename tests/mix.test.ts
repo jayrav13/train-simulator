@@ -1,0 +1,109 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { inverterHz, Listener, RUNNING, type Ear, type Mix } from '../src/audio/mix';
+import { REGIONS } from '../src/regions';
+import { directionOf, routeFor } from '../src/route-file';
+import { Driver } from '../src/sim/driver';
+import { Route } from '../src/sim/route';
+import { Simulation } from '../src/sim/simulation';
+import { DT, Train } from '../src/sim/train';
+import { CONSIST, setSpeed, straightRoute } from './helpers';
+
+const signals = [{ s: 3000, name: '', kind: 'block' as const }];
+function setup(mph: number, front = 2000) {
+  const route = new Route({ ...straightRoute().data, signals });
+  const train = new Train(route, CONSIST, front);
+  if (mph) { setSpeed(train, mph); train.controls.brake = 0; }
+  const sim = { route, train, get time() { return train.time; } };
+  return { route, train, listener: new Listener(sim) };
+}
+/** Beside the locomotive, like the chase camera */
+const beside = (train: Train): Ear => ({ x: train.front - 10, y: -20, z: 5, right: [1, 0], still: false });
+function listen({ train, listener }: ReturnType<typeof setup>, seconds: number, ear = beside, ...rest: [boolean?, { x: number; y: number }[]?]) {
+  const out: Mix[] = [];
+  for (let i = 1; i <= seconds / DT; i++) {
+    train.step();
+    if (i % 8 === 0) out.push(listener.next(ear(train), rest[0] ?? false, rest[1]));
+  }
+  return out;
+}
+const strikes = (all: Mix[], kind: string) => all.flatMap((m) => m.strikes).filter((s) => s.kind === kind);
+
+it('is almost silent when standing', () => {
+  const { levels } = listen(setup(0), 2).at(-1)!;
+  expect(RUNNING.filter((k) => levels[k].loud > 0.01)).toEqual(['hum']);
+});
+
+it('grows louder and higher with speed', () => {
+  const [slow, fast] = [20, 100].map((mph) => listen(setup(mph), 1).at(-1)!.levels);
+  for (const k of ['roll', 'wind'] as const) {
+    expect(fast[k].loud).toBeGreaterThan(slow[k].loud);
+    expect(fast[k].hz).toBeGreaterThan(slow[k].hz);
+  }
+  expect(fast.motor.hz / slow.motor.hz).toBeCloseTo(5, 0);
+});
+
+it('hums with the motors only while they work', () => {
+  const s = setup(40);
+  expect(listen(s, 1).at(-1)!.levels.motor.loud).toBe(0);
+  s.train.controls.throttle = 1;
+  expect(listen(s, 5).at(-1)!.levels.motor.loud).toBeGreaterThan(0.3);
+});
+
+it('keeps the inverter tone in a comfortable range', () => {
+  for (let v = 0; v < 56; v += 0.5) {
+    expect(inverterHz(v)).toBeGreaterThan(250);
+    expect(inverterHz(v)).toBeLessThanOrEqual(900);
+  }
+});
+
+it('knocks once for every axle at a signal', () => {
+  const s = setup(60, 2990);
+  expect(strikes(listen(s, 10), 'joint')).toHaveLength(CONSIST.length * 4);
+});
+
+it('hisses as the brakes come off', () => {
+  const s = setup(0);
+  s.train.controls.brake = 0;
+  expect(Math.max(...listen(s, 4).map((m) => m.levels.air.loud))).toBeGreaterThan(0.2);
+});
+
+it('drops in pitch as the train passes a listener beside the line', () => {
+  const s = setup(80, 1800);
+  const all = listen(s, 12, () => ({ x: 2000, y: -11, z: 3, right: [1, 0], still: true }), true);
+  expect(all[100].levels.horn.hz).toBeGreaterThan(1.08);
+  expect(all.at(-1)!.levels.horn.hz).toBeLessThan(0.93);
+  expect(all[100].pan).toBeLessThan(0);
+  expect(all.at(-1)!.pan).toBeGreaterThan(0);
+});
+
+it('rings the bell and crossing bells only when due', () => {
+  const s = setup(60, 2000);
+  const crossing = [{ x: 2300, y: 0 }];
+  expect(strikes(listen(s, 5, beside, false, crossing), 'crossing').length).toBeGreaterThan(10);
+  expect(strikes(listen(s, 20, beside, false, crossing).slice(-300), 'crossing')).toEqual([]);
+  s.listener.bell = true;
+  expect(strikes(listen(s, 5), 'bell')).toHaveLength(10);
+});
+
+describe('on a whole trip', () => {
+  it.each(REGIONS)('stays within bounds in $name', ({ id, trips }) => {
+    const [trip] = trips;
+    const file = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
+    const sim = new Simulation(routeFor(file, directionOf(file, trip)), trip);
+    sim.autopilot = new Driver(sim.train, sim.destination);
+    const listener = new Listener(sim);
+    let bumps = 0;
+    while (!sim.score.result && sim.time < 1500) {
+      for (let i = 0; i < 8; i++) sim.step();
+      const p = sim.route.position(sim.train.front - 10);
+      const { levels, strikes } = listener.next({ x: p.x, y: p.y - 20, z: p.z + 5, right: [1, 0], still: false }, false);
+      for (const { loud, hz } of [...Object.values(levels), ...strikes.map((s) => ({ loud: s.loud, hz: s.after }))]) {
+        expect(loud >= 0 && loud <= 1 && Number.isFinite(hz)).toBe(true);
+      }
+      bumps += strikes.filter((s) => s.kind === 'coupler').length;
+    }
+    expect(bumps).toBeGreaterThan(0);
+    expect(bumps).toBeLessThan((sim.time / 60) * 10);
+  });
+});

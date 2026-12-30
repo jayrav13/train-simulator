@@ -36,6 +36,8 @@ export class Keyboard {
     window.addEventListener('blur', () => this.held.clear());
   }
 
+  holding(code: string) { return this.held.has(code); }
+
   update(dt: number) {
     if (!this.train) return;
     const c = this.train.controls;

@@ -1,0 +1,180 @@
+/**
+ * Decides what the train sounds like at each moment: how loud and how high each running sound is, and
+ * which single knocks and strokes are due. No audio here, so it can be tested. `engine.ts` makes the sound.
+ */
+import { AIR, TRACTION } from '../sim/config';
+import type { Simulation } from '../sim/simulation';
+import { clamp } from '../sim/units';
+
+/** Sounds that run on and change with the train */
+export const RUNNING = ['motor', 'inverter', 'hum', 'roll', 'wind', 'air', 'squeal', 'flange', 'compressor', 'sand', 'rain', 'horn'] as const;
+export type Running = (typeof RUNNING)[number];
+/** Loudness 0..1, and pitch in Hz where it changes */
+export interface Level { loud: number; hz: number }
+/** One knock or stroke. `after` is in seconds from now, `pan` from -1 left to 1 right. */
+export interface Strike { kind: 'joint' | 'coupler' | 'bell' | 'crossing'; after: number; loud: number; pan: number }
+export interface Mix { levels: Record<Running, Level>; strikes: Strike[]; pan: number }
+
+/** Where the camera is, in route coordinates, and which way is right */
+export interface Ear {
+  x: number; y: number; z: number;
+  right: [x: number, y: number];
+  /** Standing still beside the line, so that a passing train changes pitch */
+  still: boolean;
+}
+export interface Crossing { x: number; y: number }
+
+/** Distance at which sounds begin to fade, m */
+const NEAR = 40;
+const fade = (d: number) => Math.min((NEAR / Math.max(d, 1)) ** 1.3, 1);
+const SOUND = 343;
+
+/** Motor whine and inverter figures, chosen by ear from how such trains sound. All estimated. */
+const WHINE = 13; // Hz per m/s
+const ELECTRIC = 2.2; // Hz per m/s
+/** The inverter's switching steps down through these as the motors speed up, which sounds like changing gear. */
+const RATIOS = [60, 33, 21, 15, 9, 5];
+const SWITCHING = 900;
+/** Between the axles of a truck, m */
+const AXLES = 2.6;
+/** Strokes a second */
+const BELL = 2;
+const CROSSING_BELL = 2.8;
+/** Crossings ring this long before the train arrives, s */
+const WARNING = 25;
+/** Crossings further off than this are not heard, m */
+const EARSHOT = 300;
+
+export const inverterHz = (v: number) => {
+  const f = v * ELECTRIC;
+  return Math.max((RATIOS.find((r) => r * f <= SWITCHING) ?? RATIOS[RATIOS.length - 1]) * f, v < 5 ? 560 : 0);
+};
+
+type Heard = Pick<Simulation, 'train' | 'route' | 'time'>;
+
+export class Listener {
+  /** Rung until switched off */
+  bell = false;
+  private time: number;
+  private front: number;
+  private pipe: number;
+  private cylinders: number;
+  private forces: number[];
+  private distance = NaN;
+  private pitch = 1;
+  /** Chainage of each crossing met so far */
+  private readonly places = new Map<Crossing, number>();
+
+  constructor(private readonly sim: Heard) {
+    const { train, time } = sim;
+    this.time = time;
+    this.front = train.front;
+    this.pipe = train.brakes.pipe[0];
+    this.cylinders = this.pressed();
+    this.forces = [...train.couplerForce];
+  }
+
+  private pressed() {
+    const { cylinder, count } = this.sim.train.brakes;
+    let sum = 0;
+    for (const p of cylinder) sum += p;
+    return sum / count;
+  }
+
+  /** Call once for each picture while the simulation runs. */
+  next(ear: Ear, horn: boolean, crossings: Iterable<Crossing> = []): Mix {
+    const { train, route, time } = this.sim;
+    const { brakes, controls, vehicles } = train;
+    const dt = Math.max(time - this.time, 1e-3);
+    const moved = train.front - this.front;
+    // The scripted driver can jump ahead; nothing is heard of what lies between.
+    const jumped = dt > 0.5;
+    const v = Math.abs(train.speed);
+    const loco = vehicles[0];
+    const rim = loco.rim.reduce((a, b) => a + Math.abs(b), 0) / loco.rim.length;
+
+    const near = (s: number) => {
+      const p = route.position(s);
+      return { ...p, away: Math.hypot(p.x - ear.x, p.y - ear.y, p.z - ear.z) };
+    };
+    const side = (x: number, y: number) => {
+      const [dx, dy] = [x - ear.x, y - ear.y];
+      const flat = Math.hypot(dx, dy);
+      return flat < 1 ? 0 : clamp(((dx * ear.right[0] + dy * ear.right[1]) / flat) * Math.min(flat / NEAR, 1), -1, 1);
+    };
+    const nose = near(loco.s);
+    const each = vehicles.map((u) => near(u.s).away);
+    const closest = Math.min(...each);
+    const [byLoco, byTrain] = [fade(nose.away), fade(closest)];
+
+    const rate = (nose.away - this.distance) / dt;
+    const shift = ear.still && !jumped && Math.abs(rate) < v + 5 ? SOUND / (SOUND + rate) : 1;
+    this.pitch += (shift - this.pitch) * Math.min(dt * 10, 1);
+    this.distance = nose.away;
+    const { pitch } = this;
+
+    const pressed = this.pressed();
+    const released = jumped ? 0 : Math.max(this.cylinders - pressed, 0) / dt;
+    const exhausted = jumped ? 0 : Math.max(this.pipe - brakes.pipe[0], 0) / dt;
+    const pull = (Math.abs(train.deliveredEffort) + train.electricBrake) / TRACTION.maxEffort;
+    const curve = Math.abs(route.curvature(loco.s));
+    const level = (loud: number, hz = 0): Level => ({ loud: clamp(loud, 0, 1), hz });
+    const working = Math.sqrt(clamp(pull, 0, 1)) * byLoco;
+    const levels: Mix['levels'] = {
+      motor: level(0.55 * working * clamp(rim / 3, 0, 1), rim * WHINE * pitch),
+      inverter: level(0.5 * working * (1 - 0.6 * clamp(v / 40, 0, 1)), inverterHz(rim) * pitch),
+      hum: level(0.25 * byLoco, 120),
+      roll: level(0.9 * clamp(v / 45, 0, 1) ** 1.2 * byTrain, 130 + v * 13),
+      wind: level(0.5 * clamp(v / TRACTION.maxSpeed * 2.237, 0, 1) ** 2 * byTrain, 500 + v * 14),
+      air: level((released / AIR.releaseRate + exhausted / AIR.reduceRate) * 0.4 * byTrain),
+      // Brake pads sing just before the train stops.
+      squeal: level(v < 0.15 ? 0 : 0.5 * Math.max(1 - Math.abs(v - 1.6) / 2.4, 0) * clamp(pressed / AIR.fullCylinder, 0, 1) * byTrain, (2350 + v * 60) * pitch),
+      flange: level(0.5 * clamp((curve - 1 / 900) * 1500, 0, 1) * clamp((v - 2) / 6, 0, 1) * (train.rail === 'dry' ? 1 : 0.3) * byTrain, (1750 + v * 25) * pitch),
+      compressor: level(brakes.compressor ? 0.5 * byLoco : 0, 46),
+      sand: level(controls.sand ? 0.5 * byLoco : 0),
+      rain: level(train.rail === 'wet' ? 0.4 : 0),
+      // Loud enough to carry.
+      horn: level(horn ? Math.max(Math.min(60 / Math.max(nose.away, 1), 1), 0.12) : 0, pitch),
+    };
+
+    const strikes: Strike[] = [];
+    if (!jumped) {
+      // Welded rail is smooth, but it is cut and insulated at each signal, and every axle knocks there.
+      if (v > 0.5) for (const { s } of route.data.signals) {
+        vehicles.forEach((u, i) => {
+          for (const half of [u.spec.truckSpacing / 2, -u.spec.truckSpacing / 2]) {
+            const at = u.s + half;
+            if ((at - s) * (at - moved - s) > 0 || at === s) continue;
+            const loud = fade(each[i]) * clamp(0.35 + v / 60, 0, 1);
+            const pan = side(nose.x, nose.y);
+            strikes.push({ kind: 'joint', after: 0, loud, pan }, { kind: 'joint', after: AXLES / v, loud: loud * 0.85, pan });
+          }
+        });
+      }
+      // Slack running in or out between the vehicles, when starting and stopping.
+      let bump = 0;
+      train.couplerForce.forEach((f, i) => {
+        if (Math.sign(f) !== Math.sign(this.forces[i])) bump = Math.max(bump, Math.abs(f - this.forces[i]) * fade(each[i]));
+      });
+      if (v < 6 && bump > 8_000) strikes.push({ kind: 'coupler', after: 0, loud: clamp(bump / 60_000, 0.15, 1), pan: 0 });
+      const beat = (rate: number, from = 0) => Math.floor(time * rate + from) !== Math.floor(this.time * rate + from);
+      if (this.bell && beat(BELL)) strikes.push({ kind: 'bell', after: 0, loud: byLoco, pan: side(nose.x, nose.y) });
+      for (const c of crossings) {
+        const away = Math.hypot(c.x - ear.x, c.y - ear.y);
+        if (away > EARSHOT) continue;
+        let s = this.places.get(c);
+        if (s === undefined) this.places.set(c, s = route.locate([[c.x, c.y]])[0]);
+        const coming = v > 1 && s > train.front && s - train.front < v * WARNING;
+        const over = s <= train.front && s > train.rear - 5;
+        if ((coming || over) && beat(CROSSING_BELL, (s % 7) / 7)) strikes.push({ kind: 'crossing', after: 0, loud: fade(away * 1.6), pan: side(c.x, c.y) });
+      }
+    }
+
+    this.time = time;
+    this.front = train.front;
+    this.pipe = brakes.pipe[0];
+    this.cylinders = pressed;
+    this.forces = [...train.couplerForce];
+    return { levels, strikes, pan: ear.still ? side(nose.x, nose.y) * 0.7 : 0 };
+  }
+}

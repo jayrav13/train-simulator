@@ -37,6 +37,8 @@ A region's world loads around the train as it runs: about 4 km each way, in squa
 | E / Q | Apply / release the locomotive-only brake |
 | X (hold) | Sand, for grip on slippery rail |
 | Z | Acknowledge cab signals and the alerter; reset a penalty brake once stopped |
+| F (hold) | Horn |
+| B | Bell on / off |
 | T | Show or hide the track strip and train ahead |
 | O | Rail condition and weather: dry, wet, leaves |
 | Space | Emergency brake (press again to reset once stopped, then wait for the pipe to recharge) |
@@ -56,7 +58,7 @@ Speed and limits are at the top right and navigation at the top left: distance t
 
 ## Sound
 
-Short cues only, with no background noise: alarms, countdown ticks, lever clicks, signal changes and arrival. `src/audio/cues.ts` decides when each one is due, and `src/audio/sounds.ts` makes them with Web Audio, so there are no sound files. Browsers allow sound only after the first click or key press. System sounds (signals, warnings, arrival) and train sounds (levers, brake air) are muted separately, and both choices are saved in local storage.
+Short cues for alarms, countdown ticks, lever clicks, signal changes and arrival: `src/audio/cues.ts` decides when each one is due, and `src/audio/sounds.ts` makes them. The train itself runs on in the background: motors, wheels, wind, brake air, horn, bells and more. `src/audio/mix.ts` works out how loud and how high each is from the simulation and the camera, and `src/audio/engine.ts` makes them. All of it is Web Audio, so there are no sound files. Browsers allow sound only after the first click or key press. System sounds (signals, warnings, arrival) and train sounds (levers and everything the train makes) are muted separately, and both choices are saved in local storage.
 
 ## Trips
 

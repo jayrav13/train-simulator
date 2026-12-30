@@ -106,7 +106,7 @@ ${about.invented ? `<p>${about.invented}</p>
 <p>This automatic stop is called a penalty brake. It lasts until the train is stationary; then press <kbd>Z</kbd> to reset and release the brakes as usual. Automatic block signals enforce speed through the cab signal, but only controlled signals enforce a complete stop.</p></section>
 
 <section id="sound"><h2>Sounds</h2>
-<p>Sounds are short, and nothing plays in the background, so anything you hear means something. There are two groups, each with a button at the bottom of the screen: mute System with <kbd>M</kbd> and Train with <kbd>K</kbd>. Your choices are remembered. Everything you can hear is also shown on screen.</p>
+<p>There are two groups: System sounds are short and each means something, and Train sounds are the train itself, running all the time. Each has a button at the bottom of the screen: mute System with <kbd>M</kbd> and Train with <kbd>K</kbd>. Your choices are remembered. Everything the System sounds tell you is also shown on screen.</p>
 <table><tr><th>System</th><th>Meaning</th></tr>${rows([
     ['Two soft notes the same', 'Something ahead needs braking: the panel says how much'],
     ['Two notes falling', 'The cab signal dropped: press <kbd>Z</kbd>'],
@@ -123,7 +123,18 @@ ${about.invented ? `<p>${about.invented}</p>
     ['Two clicks', 'Direction or rail changed, or the emergency brake reset'],
     ['Air', 'Penalty brake'],
     ['Thump and air', 'Emergency brake'],
-  ])}</table></section>
+    ['Whine that rises with speed', 'Motors pulling or braking; louder the harder they work'],
+    ['Tone that keeps dropping back', 'The electronics that feed the motors, changing step as you speed up'],
+    ['Rumble and rush', 'Wheels on the rails, and wind'],
+    ['Quick knocks', 'Each axle crossing the insulated joint in the rails at a signal'],
+    ['Long hiss', 'Air leaving as the brakes go on or come off'],
+    ['Squeal', 'Brakes in the last moments before a stop, or wheels in a tight curve'],
+    ['Clunk', 'Slack between the coaches running in or out'],
+    ['Low throb', 'The compressor refilling the air supply'],
+    ['Soft hiss', 'Sand on the rails, or rain'],
+    ['Fast bell beside the line', 'A level crossing with gates, from about 25 seconds before you reach it'],
+  ])}</table>
+<p>Hold <kbd>F</kbd> for the horn, and press <kbd>B</kbd> to turn the bell on or off. The rule at road crossings is two long, one short and one long, starting 15 to 20 seconds before. Neither affects your score. What you hear depends on the camera: the train fades with distance, and beside the line its pitch falls as it passes. Everything is silent while paused.</p></section>
 
 <section id="brakes"><h2>Air brakes</h2>
 <p>A pipe charged to ${AIR.pipe} psi runs the length of the train. Lowering its pressure applies the brakes, so a broken pipe stops the train. Full service lowers it by ${AIR.fullReduction} psi and puts ${AIR.fullCylinder} psi in the cylinders; emergency empties it and gives ${AIR.emergencyCylinder} psi. Each change travels from car to car, and the brakes can be released in steps.</p>
@@ -162,8 +173,8 @@ ${about.invented ? `<p>${about.invented}</p>
 <p><b>Sky and light:</b> the sky is calculated from how air scatters sunlight, with clouds made by rule. The sun always stands where it would on a summer morning, about ${n(SUN_HEIGHT)}° up in the south-east, and does not move. The aerial photos were taken in sunlight, so some shadows in them do not match the ones drawn here.</p>
 <p><b>Overhead wires:</b> the contact wire runs at the height of the raised pantograph. ${about.wires}</p>
 <p><b>Trains:</b> the models are the work of hobbyists, adjusted here to the real length, width and height. The wheels turn at the simulated wheel speed, so you can see them slip or slide. The spacing of the trucks follows the models and differs slightly from the physics.</p>
-<p><b>Sounds:</b> made up for this simulator, to be quick and friendly. Real cab alarms are different, and harsher.</p>
-<p><b>Not there yet:</b> ${about.missing}, accurate station buildings, water, falling rain, night, a driver's cab, a horn and bell, motor and wheel sounds, and stops on the way: a through trip is not asked to stop in between.</p></section>
+<p><b>Sounds:</b> all are made by the browser; none are recordings. Alarms are made up, to be quick and friendly: real ones are harsher. The horn plays the published notes of the Nathan K5LA, a common American horn; which one this locomotive carries was not confirmed. When the train's sounds play follows the simulation, but how they sound, and how fast the bells ring, are estimates. The train ahead makes no sound.</p>
+<p><b>Not there yet:</b> ${about.missing}, accurate station buildings, water, falling rain, night, a driver's cab, and stops on the way: a through trip is not asked to stop in between.</p></section>
 
 <section id="credits"><h2>Credits</h2>
 <p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors, ODbL. Elevation: USGS 3DEP. Aerial photos: USDA National Agriculture Imagery Program, through USGS The National Map. Cab signal codes: Wikipedia. Locomotive figures: Siemens and Wikipedia.</p>

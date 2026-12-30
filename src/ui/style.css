@@ -42,8 +42,8 @@ body { margin: 0; overflow: hidden; background: #b9cfe0; color: #f2f4f5; font: 1
 .gauges div { display: flex; align-items: baseline; justify-content: space-between; padding: 3px 8px; border-radius: 5px; background: #0009; }
 .gauges dt { font-size: 11px; }
 .gauges dd { font: 600 18px/1.4 ui-monospace, monospace; color: #a9e3c1; }
-.lamps { display: flex; gap: 14px; margin-top: 8px; }
-.lamps span { flex: 1; text-align: center; font-size: 11px; padding: 2px 0; border-radius: 4px; background: #ffffff14; color: #8d979e; }
+.lamps { display: flex; gap: 6px; margin-top: 8px; }
+.lamps span { flex: 1 1 auto; text-align: center; font-size: 11px; padding: 2px 4px; border-radius: 4px; background: #ffffff14; color: #8d979e; }
 .lamps .on { background: #cfe3f1; color: #111; }
 .lamps .warn.on { background: #ffb02e; }
 .details { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 6px 0 0; }

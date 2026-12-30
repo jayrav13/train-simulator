@@ -158,7 +158,8 @@ export class Trees {
     // Lit like a round crown: normals lean out towards the edges.
     const quad = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
     for (const a of [quad.index!, ...Object.values(quad.attributes)]) share(a as THREE.BufferAttribute);
-    const material = new THREE.MeshLambertMaterial({ map, alphaTest: 0.4 });
+    // By default only the backs of things cast shadows, and the shadow picture always faces the sun.
+    const material = new THREE.MeshLambertMaterial({ map, alphaTest: 0.4, shadowSide: THREE.DoubleSide });
     material.onBeforeCompile = (s) => {
       s.uniforms.subject = subject;
       s.vertexShader = s.vertexShader

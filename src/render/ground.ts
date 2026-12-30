@@ -131,7 +131,7 @@ export class Ground {
   private readonly byKey = new Map<string, Chunk>();
 
   static async create(data: WorldData, renderer: THREE.WebGLRenderer) {
-    const ground = new Ground(renderer, `/route/${data.region}/photo`);
+    const ground = new Ground(renderer, `${import.meta.env.BASE_URL}route/${data.region}/photo`);
     const url = URL.createObjectURL(data.photo);
     ground.build(data, await ground.load(url));
     URL.revokeObjectURL(url);

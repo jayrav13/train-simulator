@@ -10,7 +10,7 @@ export interface VehicleModel {
 export interface TrainModels { loco: VehicleModel; coach: VehicleModel }
 
 async function load(name: string): Promise<VehicleModel> {
-  const { scene } = await new GLTFLoader().loadAsync(`/models/${name}.glb`);
+  const { scene } = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`);
   scene.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true; });
   const node = (n: string) => {
     const o = scene.getObjectByName(n);

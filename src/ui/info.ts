@@ -48,7 +48,7 @@ ${about.invented ? `<p>${about.invented}</p>
     ['Stop', `${SCORE.stop}`, `Full points within ${SCORE.stopFull} m of the mark, falling to none at ${SCORE.stopNone} m. You can finish up to ${SCORE.finishWithin} m away, without these points.`],
   ])}</table>
 <p>The Navigation panel shows the score you are heading for. It expects a clear line ahead and a perfect stop, so time in hand shrinks when signals hold you up. A bar turns orange while it is costing you points. The trip ends when you have stood within ${SCORE.finishWithin} m of the mark with the brake fully on for ${SCORE.settle} seconds. Then Retry runs the same trip again, and Continue lets you choose another.</p>
-<p>Career (<kbd>C</kbd>) lists every finished trip and your top score on each line. A line is one direction between two stations. Lines are grouped by region. Trips are saved only in this browser, so clearing its site data removes them. Trips driven by the scripted driver are not saved. The timetable and the points are this simulator's own rules, not Amtrak's.</p></section>
+<p>Career (<kbd>C</kbd>) lists every finished trip and your top score on each line. A line is one direction between two stations. Lines are grouped by region. Trips are saved only in this browser and at this web address, so clearing its site data removes them, and a copy of the game at another address keeps its own list. Trips driven by the scripted driver are not saved. The timetable and the points are this simulator's own rules, not Amtrak's.</p></section>
 
 <section id="driving"><h2>How to drive</h2>
 <ol>
@@ -60,7 +60,7 @@ ${about.invented ? `<p>${about.invented}</p>
 </ol>
 <p><b>Emergency</b> (<kbd>Space</kbd>) empties the brake pipe and cannot be undone until you stop. Press <kbd>Space</kbd> again, release the brakes, then wait for the pipe to refill. Reversing (<kbd>R</kbd>, or the Direction button) works only when stopped with power off. Press <kbd>H</kbd> for every key.</p>
 <p>Drag to turn the chase camera (<kbd>1</kbd>) and scroll to zoom. If a building or bridge hides the locomotive, the camera moves to a clear view by itself, then returns to yours.</p>
-<p>Add <code>?auto</code> to the address to watch a scripted driver, or open <a href="/profile.html" target="_blank">the route profile</a> for a map, grades and curves.</p></section>
+<p>Add <code>?auto</code> to the address to watch a scripted driver, or open <a href="profile.html" target="_blank">the route profile</a> for a map, grades and curves.</p></section>
 
 <section id="panel"><h2>Reading the panel</h2>
 <p>Your speed and limits are at the top right, and the Navigation panel at the top left shows how far it is to your destination, the next change of limit and your score. The three dials at the bottom left show how much power, train brake and locomotive brake you are asking for, with the motors, rail, direction, pressures and warning lamps below them. Click Rail or Direction to change it.</p>

@@ -5,6 +5,7 @@ export default tseslint.config(
   { ignores: ['dist', 'node_modules', '.cache', 'tools/route/.venv', 'public'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  { files: ['tools/**/*.mjs'], languageOptions: { globals: { process: 'readonly', console: 'readonly' } } },
   {
     // The simulation must stay deterministic and runnable without a browser.
     files: ['src/sim/**/*.ts'],

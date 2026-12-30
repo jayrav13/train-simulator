@@ -5,14 +5,22 @@ Drive an Amtrak ACS-64 and Amfleet coaches on real track, in the browser. There 
 - **Northern New Jersey:** Trenton, Hamilton and Princeton Junction, on the Northeast Corridor
 - **Bay Area:** San Jose Diridon, Santa Clara and Mountain View, on the Caltrain line
 
+Play it at **https://jayravaliya.com/train-simulator/**, best on a desktop computer.
+
 ## Run
 
-Needs Node 22+ and [uv](https://docs.astral.sh/uv/).
+Needs Node 22+, and [uv](https://docs.astral.sh/uv/) to build route data.
 
 ```sh
 npm install
-npm run route   # downloads and builds every region; several minutes and about 700 MB the first time, about a minute after
+npm run route:download   # ready-made route data, about 180 MB; needs the GitHub CLI
 npm run dev
+```
+
+To build the route data yourself instead of downloading it:
+
+```sh
+npm run route   # downloads and builds every region; several minutes and about 700 MB the first time, about a minute after
 ```
 
 - `/` is the simulator. Choose a region, where to start and where to go. `/?from=Hamilton&to=Trenton` skips the choice, and adding `auto` lets the scripted driver take the train.
@@ -65,5 +73,11 @@ The route build places trees from infrared aerial photos, road bridges, side tra
 ## Sky and light
 
 `src/render/sky.ts` holds the weather for each rail condition: clouds, sun, haze and wetness. The same sky lights the scene and appears in reflections. `src/render/picture.ts` draws the final image with contact shadows and glow. Screens above 6 million pixels are drawn slightly less finely to hold 60 fps.
+
+## Publishing
+
+Every push to `main` runs `.github/workflows/publish.yml`: it fetches the route data, runs all checks, builds, and publishes to GitHub Pages. A failed check leaves the site as it was.
+
+Route data is too large for git. `npm run route:upload` puts each changed region on the [`route-data` release](https://github.com/jayrav13/train-simulator/releases/tag/route-data), named by its content, and records the versions in `data/published.json`, which is committed. A test fails if the local route data differs from that list.
 
 Credits are in [assets/CREDITS.md](assets/CREDITS.md).

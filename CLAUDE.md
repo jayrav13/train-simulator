@@ -3,6 +3,8 @@
 - `npm run check` runs typecheck, lint and tests in parallel. Run it before committing.
 - A region is a folder under `data` and `public/route`, listed in `src/regions.ts`. Its world loads when a trip in it is chosen (`enter` in `src/main.ts`), and the one before is freed. Anything new that holds graphics memory outside the scene must be freed in `World.dispose`.
 - `npm run route` rebuilds `public/route` (git-ignored) for every region, side by side, from OSM, USGS and USDA photo data cached in `.cache/route/<region>`. Add `-- <region>` for one. Tests need it to have run once.
+- After `npm run route` changes anything, run `npm run route:upload` and commit `data/published.json` with the code that needs it: the published site and its checks use the uploaded copy. Never delete old files from the `route-data` release, as older commits use them.
+- The site is served from a folder, not the root of its domain. Address files through `import.meta.env.BASE_URL`, never with a leading `/`.
 - `data/<region>/region.json` configures the build: line name, UTM zone, stations, photo levels, look. `tracks` gives each main track an OSM track number, or where numbers change on the way, a list of [up to this latitude, number] to follow. Station names must be unique across regions. What Info says about one region only is in `src/regions.ts`.
 - `npm run models` rebuilds the committed `public/models/*.glb` from `assets/source` with Blender. Edit `tools/models/build.py`, never the GLBs.
 - `src/sim` must not import Three.js or use browser globals, clocks or randomness (lint enforces this). It steps at a fixed `DT`.
@@ -18,7 +20,8 @@
 ## Workflow
 
 - All work is tracked as GitHub issues (`gh issue list`), grouped into milestones 6 to 8 plus unscheduled ideas. Start by reading the issue. If the work has no issue, create one first.
-- Commit straight to `main` and push. No branches or pull requests.
+- Commit straight to `main` and push. No branches or pull requests. **Every push publishes** to https://jayravaliya.com/train-simulator/ if the checks pass (`gh run watch`).
+- The repo is public, and so are its issues and history: no personal details, local paths or keys.
 - End the commit message with `Closes #N` so the push closes the issue. Use `Refs #N` for partial work.
 - Write back to the issue: comment with findings, decisions, measurements and anything left over. Open a new issue for every bug or follow-up found on the way, so nothing lives only in a chat.
 - Tick an issue's checkboxes as they are done.

@@ -59,7 +59,7 @@ export class DoneScreen {
     const nameOf = (id: string) => stationOf(regionOf(line.region), id)?.name ?? id;
     this.title.textContent = `Arrived at ${nameOf(line.to)}`;
     set('total', String(r.total));
-    set('best', !saved ? 'Not saved: the scripted driver drove part of this trip'
+    set('best', !saved ? 'Not saved: the autopilot drove part of this trip'
       : best === null ? 'Your first score on this line'
         : r.total > best ? `New top score, up from ${best}`
           : r.total === best ? 'Equals your top score' : `Your top score is ${best}`);

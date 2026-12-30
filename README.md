@@ -23,7 +23,7 @@ To build the route data yourself instead of downloading it:
 npm run route   # downloads and builds every region; several minutes and about 700 MB the first time, about a minute after
 ```
 
-- `/` is the simulator. Choose a region, where to start and where to go. The address then names the trip, such as `/?region=new-jersey&from=hamilton&to=trenton&pattern=express`, and opening it skips the choice; adding `&auto` lets the scripted driver take the train. Older addresses with station names still work.
+- `/` is the simulator. Choose a region, where to start and where to go. The address then names the trip, such as `/?region=new-jersey&from=hamilton&to=trenton&pattern=express`, and opening it skips the choice; adding `&auto` starts it with the autopilot (`L`) driving. Older addresses with station names still work.
 - `/profile.html` shows the route map, grade, curvature and speed limits. Add `?region=bay-area` for the Bay Area.
 
 A region's world loads around the train as it runs: about 4 km each way, in squares of 1 km, with sharp aerial photos close by. Only one region is in memory at a time. `src/regions.ts` lists the regions; each has a folder under `data` and `public/route`. `network.json` there lists the stations and lines, and `region.json` tells the route build which track to follow. To build one region, name it: `npm run route -- bay-area`.
@@ -45,7 +45,8 @@ A region's world loads around the train as it runs: about 4 km each way, in squa
 | R | Reverser (stopped only) |
 | 1 / 2 / 3 | Chase, front, trackside camera |
 | Mouse drag, wheel | Orbit and zoom the chase camera. It moves by itself if a building or bridge hides the locomotive |
-| Esc | Menu: other trips, Career, weather, sounds and help (pauses the run) |
+| L | Autopilot on / off, also from the menu. Any driving key takes over. Career trips it drives are not saved |
+| Esc | Menu: other trips, autopilot, Career, weather, sounds and help (pauses the run) |
 | G | Details: motors, air pressures, rail and direction |
 | N | Main menu: start another trip |
 | C | Career: every finished trip and the top score on each line, with export and import |

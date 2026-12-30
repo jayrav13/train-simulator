@@ -2,7 +2,10 @@ import type { Train } from '../sim/train';
 import { clamp } from '../sim/units';
 
 /** Keys that still work while a page is open. In the menu, those of its own buttons. */
-const OWN: Record<string, string[]> = { info: ['KeyI'], career: ['KeyC'], menu: ['KeyN', 'KeyC', 'KeyO', 'KeyI', 'KeyH'] };
+const OWN: Record<string, string[]> = { info: ['KeyI'], career: ['KeyC'], menu: ['KeyL', 'KeyN', 'KeyC', 'KeyO', 'KeyI', 'KeyH'] };
+
+/** Keys that move the levers or the train. Pressing one takes over from the autopilot. */
+const DRIVING = ['KeyW', 'KeyS', 'KeyD', 'KeyA', 'KeyE', 'KeyQ', 'KeyX', 'Space'];
 
 /** Held keys move the levers; pressed keys trigger actions. */
 export class Keyboard {
@@ -11,7 +14,7 @@ export class Keyboard {
   /** The train being driven; changes with each trip. */
   train: Train | null = null;
 
-  constructor(actions: Record<string, () => void>) {
+  constructor(actions: Record<string, () => void>, takeOver: () => void) {
     window.addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.code === 'KeyM' || e.code === 'KeyK') {
@@ -30,6 +33,7 @@ export class Keyboard {
       const { train } = this;
       if (e.repeat || !train) return;
       const c = train.controls;
+      if (DRIVING.includes(e.code)) takeOver();
       if (e.code === 'Space') {
         e.preventDefault();
         if (!c.emergency) Object.assign(c, { emergency: true, throttle: 0 });

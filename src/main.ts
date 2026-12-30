@@ -64,7 +64,8 @@ async function main() {
   document.querySelector('#view')!.append(renderer.domElement);
 
   const address = readAddress(location.search, REGIONS);
-  const { auto } = address;
+  /** Whether the autopilot drives, kept when the same trip is run again or back */
+  let auto = address.auto;
 
   installHaze();
   const scene = new THREE.Scene();
@@ -195,7 +196,11 @@ async function main() {
     const { direction, route, trip } = prepare(file, journey);
     const mark = (id: string) => route.data.stations.find((s) => s.id === id)!.mark;
     return { direction, track: route.data.track, metres: mark(journey.to) - mark(journey.from), schedule: trip.open ? null : trip.calls[trip.calls.length - 1].arrive };
-  }, (journey) => career.best(journey), begin, (open) => {
+  }, (journey) => career.best(journey), (journey) => {
+    // A trip picked in the menu is yours to drive.
+    auto = false;
+    begin(journey);
+  }, (open) => {
     // Without a trip in the address, reloading shows the main menu again.
     history.replaceState(null, '', open ? location.pathname : writeAddress(run!.choice, auto));
   });
@@ -231,7 +236,37 @@ async function main() {
   const showMenu = () => { showRail(); menus.openMenu(); };
   /** For what the menu leads to: it makes way. */
   const leave = (action: () => void) => () => { menus.closeMenu(); action(); };
+  const setAuto = (on: boolean) => {
+    const { sim } = run!;
+    auto = on;
+    sim.autopilot = on ? new Driver(sim.train, sim.next) : null;
+    if (!on) sim.train.controls.sand = false;
+    history.replaceState(null, '', writeAddress(run!.choice, auto));
+  };
+  const takeOver = () => {
+    if (!run?.sim.autopilot || loading.open) return;
+    setAuto(false);
+    hud.say('Autopilot off. You are driving');
+  };
+  /** When it was last said that the trip will not be saved */
+  let warned = -Infinity;
+  const toggleAuto = () => {
+    const { sim } = run!;
+    // The menu says so beside the button.
+    const inMenu = menus.reading;
+    if (inMenu) menus.closeMenu();
+    if (sim.autopilot) return takeOver();
+    if (sim.overshot) return hud.say(`Autopilot cannot back up to ${sim.next.name}. Reverse to the mark yourself`, 5);
+    if (sim.score && !sim.score.result && !sim.assisted && !inMenu && performance.now() - warned > 5000) {
+      warned = performance.now();
+      return hud.say('With autopilot this trip will not be saved. Press L again to start it', 5);
+    }
+    warned = -Infinity;
+    setAuto(true);
+    hud.say('Autopilot on. Touch any control to take over');
+  };
   const changeDirection = () => {
+    takeOver();
     const { train } = run!.sim;
     const lock = reverserLock(train);
     if (lock) hud.say(lock);
@@ -259,6 +294,7 @@ async function main() {
     Digit1: look('chase'), Digit2: look('front'), Digit3: look('trackside'),
     KeyO: changeRail,
     KeyR: changeDirection,
+    KeyL: toggleAuto,
     KeyZ: () => run!.sim.safety.acknowledge(),
     KeyT: () => signalPanel.toggleStrip(),
     KeyG: () => menus.toggleDetails(),
@@ -276,7 +312,8 @@ async function main() {
     ...Object.fromEntries(Object.entries(actions).map(([key, act]) => [key, () => { if (run && !loading.open) act(); }])),
     KeyM: muteSystem,
     KeyK: muteTrain,
-  });
+  }, takeOver);
+  for (const id of ['auto-button', 'autopilot-button']) button(`#${id}`, actions.KeyL);
 
   if (address.journey) begin(address.journey);
   else chooser.launch(address.problem ? `${address.problem} Choose a trip here instead.` : '');
@@ -327,6 +364,10 @@ async function main() {
     if (running) {
       if (!sim.autopilot) keyboard.update(dt);
       advance(dt);
+      if (sim.autopilot && sim.overshot && Math.abs(train.speed) < 0.01) {
+        setAuto(false);
+        hud.say(`Autopilot off: it ran past ${sim.next.name} and cannot back up`, 6);
+      }
     }
     // The result has the screen to itself.
     document.body.classList.toggle('arrived', done.open || turn.open);

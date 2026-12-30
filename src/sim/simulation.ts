@@ -89,6 +89,18 @@ export class Simulation {
     return this.canFinish && (brake >= 1 || emergency);
   }
 
+  /** Too far past the last stop to finish there, which only backing up can mend. The autopilot cannot. */
+  get overshot() {
+    return this.score !== null && !this.score.result && this.lastCall && this.pastNext;
+  }
+  private get pastNext() { return this.train.front - this.next.mark > zoneOf(this.trip.open); }
+
+  /** Where the autopilot stops next: it goes on from a stop that it can no longer make, and from a finished trip. */
+  private get ahead(): Station {
+    if (this.score?.result) return this.end;
+    return this.pastNext && !this.lastCall ? this.calls[this.made + 1] ?? this.end : this.next;
+  }
+
   step() {
     if (this.tick % SLOW === 0) this.slow(DT * SLOW);
     this.tick++;
@@ -166,7 +178,7 @@ export class Simulation {
 
     if (autopilot) {
       this.assisted = true;
-      autopilot.stop = this.next;
+      autopilot.stop = this.ahead;
       autopilot.cabLimit = safety.cab.mph;
       const stop = signals.nextStop(train.front);
       autopilot.stopSignal = stop ? stop.s - 40 : Infinity;

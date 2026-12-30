@@ -38,7 +38,7 @@
 ## Verifying
 
 - **Localhost first, then the live site.** While working, and before every push, test in Chrome on localhost: `npx vite --port 5199 --strictPort` (it may already be running). Check the console too. After the push, wait for the publish to finish (`gh run watch`), then check the same thing on https://jayravaliya.com/train-simulator/. Never use the live site to try out a change.
-- In dev builds, `window.sim.skip(seconds)` runs the scripted driver ahead quickly, and `sim.cameras.mode`, `sim.train` and `sim.world` (the `Simulation`) are available. Trips it helps with are not saved to Career. `/?region=new-jersey&from=hamilton&to=trenton&pattern=express` skips the launch screen, and adding `&auto` drives itself (`src/address.ts`). Old addresses with names must keep working.
+- In dev builds, `window.sim.skip(seconds)` runs the scripted driver ahead quickly, and `sim.cameras.mode`, `sim.train` and `sim.world` (the `Simulation`) are available. Trips it helps with are not saved to Career. `/?region=new-jersey&from=hamilton&to=trenton&pattern=express` skips the launch screen, and adding `&auto` starts it with the autopilot, as `L` does (`src/address.ts`). Old addresses with names must keep working.
 - Vite reloads the page while `npm run route` is rebuilding, which can log errors about missing or NaN data. Reload before believing them.
 - To look around freely, replace `sim.cameras.update` with a function that places `sim.camera`.
 - Weather settings are in `sim.sky.weather`; change them in the console, then set `sim.sky.rail = null` to apply. Colours reach the screen only through `src/render/picture.ts`, so materials work in linear light and lamps use values above 1 to glow.

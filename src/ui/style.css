@@ -187,6 +187,8 @@ dd { margin: 0; text-align: right; }
 #direction-button[aria-disabled=true] :is(svg, kbd) { opacity: .35; }
 #direction-button[data-reverse=true] { background: #6b4a10; border-color: #ffb02e; }
 #direction-button[data-reverse=true] svg { transform: rotate(180deg); }
+#autopilot-button { color: #fff; background: #1f5f8f; border-color: #7fc4f5; }
+#autopilot-button:hover { background: #2a75ad; }
 .speed { display: flex; align-items: center; justify-content: center; gap: 28px; }
 .speed > p { display: flex; align-items: baseline; gap: 8px; margin: 0; }
 .speed b { min-width: 1.15em; text-align: right; font-size: 80px; line-height: .95; letter-spacing: -.03em; }
@@ -245,9 +247,13 @@ body > footer a { color: inherit; }
 #menu :is(h2, legend) { margin: 6px 0 0; padding: 0; font-size: 13px; font-weight: 600; color: #b7c1c7; }
 #menu p { margin: 0; font-size: 13px; color: #dbe1e5; }
 #menu p[hidden] { display: none; }
-#menu > button { display: flex; align-items: center; min-height: 38px; padding: 0 10px 0 14px; font-size: 15px; background: #1d262d; border-color: transparent; }
-#menu > button:hover { background: #2b3741; }
-#menu > button kbd { margin-left: auto; }
+#menu .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#auto-button { text-align: left; }
+#auto-button small { display: block; font-size: 12px; font-weight: 400; color: #dbe1e5; }
+#menu > button, .pair > button { display: flex; align-items: center; min-height: 38px; padding: 0 10px 0 14px; font-size: 15px; background: #1d262d; border-color: transparent; }
+#menu > button:hover, .pair > button:hover { background: #2b3741; }
+#menu > button[aria-pressed=true][data-hud] { background: #24435a; border-color: #7fc4f5; }
+#menu > button kbd, .pair kbd { margin-left: auto; }
 #menu fieldset { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0; padding: 0; border: 0; }
 #menu legend { margin-bottom: 6px; }
 #menu label { position: relative; display: grid; place-items: center; min-height: 38px; font-weight: 600; border: 1px solid #ffffff33; border-radius: 8px; background: #1d262d; cursor: pointer; }
@@ -325,5 +331,5 @@ body > footer a { color: inherit; }
   .station { height: 40px; }
   #menu { padding-block: 9px; }
   #menu .version { padding-top: 0; }
-  #menu > button, #menu label { min-height: 36px; }
+  #menu > button, .pair > button, #menu label { min-height: 36px; }
 }

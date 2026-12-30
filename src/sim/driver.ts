@@ -5,7 +5,8 @@ import { clamp, MPH } from './units';
 
 /**
  * Scripted driver: keeps under every limit ahead and stops at a station mark.
- * Used by the tests and by the `?auto` demo. Call `update` every simulation step.
+ * Used by the tests, the train ahead and the autopilot. Call `update` every simulation step. It can take
+ * over from any speed or handle position, but never runs backwards.
  */
 export class Driver {
   /** Deceleration at which it starts braking, and full service deceleration, m/s^2 */
@@ -40,12 +41,36 @@ export class Driver {
     return a;
   }
 
+  /** Undo what the driver before left behind; true while that keeps it from driving. */
+  private recover(): boolean {
+    const { train } = this;
+    const c = train.controls;
+    c.independent = 0;
+    const still = Math.abs(train.speed) < 0.01;
+    if (c.emergency) {
+      c.throttle = 0;
+      if (still) Object.assign(c, { emergency: false, brake: 1 });
+      return true;
+    }
+    if (c.reverser !== 1) {
+      Object.assign(c, { throttle: 0, brake: Math.max(c.brake, 0.5) });
+      if (still) c.reverser = 1;
+      return true;
+    }
+    if (train.penalty || train.doorsOpen) {
+      Object.assign(c, { throttle: 0, brake: 1 });
+      return true;
+    }
+    return false;
+  }
+
   update(dt = DT) {
     this.wait -= dt;
     if (this.wait > 0) return;
     this.wait = 0.1;
     const { train } = this;
     const c = train.controls;
+    if (this.recover()) return;
     const left = this.target - train.front;
     c.sand = train.vehicles[0].slipping;
     if (left < 0.3 || (train.speed < 0.3 && left < 3)) {

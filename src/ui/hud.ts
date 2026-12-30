@@ -60,9 +60,9 @@ export class Hud {
   }
 
   /** Show a short message for a moment, unless something more urgent is up. */
-  say(text: string) {
+  say(text: string, seconds = 2.5) {
     this.message = text;
-    this.messageUntil = performance.now() + 2500;
+    this.messageUntil = performance.now() + seconds * 1000;
   }
 
   private advice({ advice, penalty }: Safety) {
@@ -84,14 +84,14 @@ export class Hud {
   }
 
   /** The score the trip is heading for, with whatever is costing points, and its parts for the menu. */
-  private score({ score, train, calls }: Simulation) {
+  private score({ score, train, calls, assisted }: Simulation) {
     this.out.scoring.hidden = !score;
     this.out.scoreParts.hidden = !score || score.result !== null;
     if (!score) return;
     const { points, result, late } = score;
     this.out.scoring.classList.toggle('over', result !== null);
     this.set('score', result ? '' : String(total(points)));
-    this.set('scoreLabel', result ? 'Driving on' : 'Heading for');
+    this.set('scoreLabel', result ? 'Driving on' : assisted ? 'Not saved' : 'Heading for');
     if (score.rough) this.roughUntil = train.time + 1;
     const rough = train.time < this.roughUntil;
     const slow = late > 0.5;
@@ -141,7 +141,12 @@ export class Hud {
     const { away, place, hint } = heading(sim);
     this.set('away', away);
     this.set('place', place);
-    this.set('hint', sim.score?.result ? '' : hint);
+    // What to do is the autopilot's business, except that the doors are open.
+    this.set('hint', sim.score?.result || (sim.autopilot && sim.doors === null) ? '' : hint);
+    this.out.autopilot.hidden = !sim.autopilot;
+    this.out.auto.setAttribute('aria-pressed', String(sim.autopilot !== null));
+    this.set('autoNote', sim.autopilot ? 'Driving now'
+      : sim.score && !sim.assisted && !sim.score.result ? 'This trip will then not be saved' : 'Drives the train for you');
     const via = route.data.stations.find((st) => st.mark > front && st.mark > origin.mark && st.mark < call.mark);
     const at = sim.calls.indexOf(call);
     const then = at < 0 ? undefined : sim.calls[at + 1];

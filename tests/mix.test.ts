@@ -115,16 +115,18 @@ describe('on a whole trip', () => {
     sim.autopilot = new Driver(sim.train, sim.destination);
     const listener = new Listener(sim);
     let bumps = 0;
+    const wrong: number[] = [];
     while (!sim.score.result && sim.time < 1500) {
       for (let i = 0; i < 8; i++) sim.step();
       const p = sim.route.position(sim.train.front - 10);
       const { levels, strikes } = listener.next({ x: p.x, y: p.y - 20, z: p.z + 5, right: [1, 0], still: false }, false);
-      for (const { loud, hz } of [...Object.values(levels), ...strikes.map((s) => ({ loud: s.loud, hz: s.after }))]) {
-        expect(loud >= 0 && loud <= 1 && Number.isFinite(hz)).toBe(true);
-      }
+      // One assertion at the end: there are over a million values.
+      const fine = (loud: number, x: number) => loud >= 0 && loud <= 1 && Number.isFinite(x);
+      if (!RUNNING.every((k) => fine(levels[k].loud, levels[k].hz)) || !strikes.every((x) => fine(x.loud, x.after))) wrong.push(sim.time);
       bumps += strikes.filter((s) => s.kind === 'coupler').length;
     }
+    expect(wrong).toEqual([]);
     expect(bumps).toBeGreaterThan(0);
     expect(bumps).toBeLessThan((sim.time / 60) * 10);
-  });
+  }, 30_000);
 });

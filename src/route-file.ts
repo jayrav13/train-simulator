@@ -68,6 +68,13 @@ export interface SquareFile {
   blocks: [x: number, y: number, angle: number, thick: number, across: number, bottom: number, top: number, columns?: 1][];
   /** Roads and paths across the rails. `gates` are the lowered arms, each [x, y, angle, length, height] from its post. */
   crossings: (Deck & { gates: [x: number, y: number, angle: number, length: number, z: number][] })[];
+  /** Streets, driveways and paths to paint on the ground: kind (0 street, 1 driveway or car park, 2 path), width, and
+   *  then x and y of each point. All in decimetres, from the south-west corner of the square. */
+  streets: number[][];
+  /** Streets with lines on them: lanes, 1 if one way, 1 if the edges have lines, and then points as above */
+  marks: number[][];
+  /** Points across the street along each crosswalk, as above */
+  walks: number[][];
   /** Ground points along each fence */
   fences: [number, number, number][][];
   /** Chunk x, chunk y and first height of each terrain chunk */

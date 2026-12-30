@@ -9,6 +9,7 @@ import { loadSquare, type WorldData } from './load';
 import { platforms } from './platforms';
 import { Sections, type Part } from './sections';
 import { Sight } from './sight';
+import { markings } from './streets';
 import { track } from './track';
 import { Trees } from './trees';
 import { soak } from './wet';
@@ -57,7 +58,7 @@ export class World {
 
     const { square: size, squares } = file.world;
     const makers = [
-      (s: Square) => ground.make(s), bridges(), platforms(file), fences, buildings(ground), (s: Square) => trees.make(s),
+      (s: Square, at: [number, number]) => ground.make(s, at), markings(file), bridges(), platforms(file), fences, buildings(ground), (s: Square) => trees.make(s),
     ];
     this.sections = new Sections([
       ...[...track({ file, line }), ...wires.stretches].map(({ centre, make }) => this.part(
@@ -73,7 +74,7 @@ export class World {
             const [lx, ly, rx, ry] = c.sections[c.sections.length >> 1];
             if (c.gates.length) bells.set(c, { x: (lx + rx) / 2, y: (ly + ry) / 2 });
           }
-          for (const make of makers) yield* make(square!);
+          for (const make of makers) yield* make(square!, [kx, ky]);
         });
         return {
           ...part,

@@ -96,6 +96,13 @@ def fetch_osm() -> str:
                 urllib.parse.urlencode({"data": QUERY.format(b=b, line=CONF["line"], more=MORE if CONF.get("sides") else "")}).encode(), (b"{",))
 
 
+def fetch_streets() -> str:
+    """Streets and paths beside the line."""
+    q = f"""[out:json][timeout:120];
+way["railway"="rail"]["name"="{CONF["line"]}"]({",".join(map(str, BBOX_LL))})->.t;way(around.t:300)["highway"];out body geom;"""
+    return save("streets.json", OVERPASS_URL, urllib.parse.urlencode({"data": q}).encode(), (b"{",))
+
+
 def fetch_coarse() -> str:
     """The whole area at 10 m, in pieces, as the server takes minutes over a single large one."""
     name, piece = "dem_coarse.tif", 1200

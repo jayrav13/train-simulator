@@ -24,6 +24,7 @@ from shapely import LineString, Point, Polygon, make_valid, unary_union
 import fetch
 import pack
 import scenery
+import streets
 from config import CACHE, COARSE_BOUNDS, COARSE_RES, CONF, CRS, IDS, OUT, REGIONS
 
 STEP = 5.0  # track sample spacing
@@ -33,6 +34,7 @@ MAX_SHIFT = 1.5  # furthest the smoothed track may move from the OSM line
 CHUNK, CELL, FAR_CELL = 500, 5, 50  # terrain chunk size, near and far grid spacing
 SQUARE = 1000  # everything beside the track is stored, and loaded, in squares of this size
 QUALITY = 75  # of the aerial photos
+SMALL = 256  # pixels a side of a chunk's photo for the middle distance
 FINE_CELL = 2.5  # grid spacing in chunks the line passes through
 FINE_REACH = 60.0  # chunks this close to a track are fine
 OVERPASS = 6.6  # underside of structures over the track, above the rail
@@ -509,6 +511,8 @@ def photos(tmp, keys, fine, rails):
             if k not in fine:
                 im = im.resize((size // 2,) * 2, Image.LANCZOS)
             im.save(out / f"{k[0]}_{k[1]}.webp", quality=QUALITY, method=5)
+            # For the middle distance, between the sharp photos and the one of the whole area
+            im.resize((SMALL,) * 2, Image.LANCZOS).save(out / f"{k[0]}_{k[1]}.small.webp", quality=60, method=5)
 
     with ThreadPoolExecutor(6) as ex:
         list(ex.map(block, sorted({(k[0] // 2, k[1] // 2) for k in keys})))
@@ -520,7 +524,7 @@ def main():
     conf = CONF
     CACHE.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(2) as ex:
-        list(ex.map(lambda f: print(f()), [fetch.fetch_osm, fetch.fetch_coarse]))
+        list(ex.map(lambda f: print(f()), [fetch.fetch_osm, fetch.fetch_coarse, fetch.fetch_streets]))
     osm = json.loads((CACHE / "osm.json").read_text())["elements"]
     rails = [e for e in osm if e["type"] == "way" and e["tags"].get("railway") == "rail"]
     stops = conf["stations"]
@@ -763,7 +767,12 @@ def main():
     structures = unary_union([over, *decks])
     masts = scenery.supports(ref, tracks, structures, [*near_line, *shapes, *piers, *crossed], lines, STEP, conf.get("wireReach", 15))
     fences = scenery.fences(lines, [*near_line, *shapes, *decks, *crossed], [scenery.outline(d) for d in rail_decks], ground)
-    plants = scenery.trees(sorted({(k[0] // 2, k[1] // 2) for k in keys}), tone, tree, ground, [*footprints, *decks, *shapes, *crossed])
+    ways = json.loads((CACHE / "streets.json").read_text())["elements"]
+    painted, marks, walks = streets.streets(ways, geometry, lines, [scenery.outline(d) for d in rail_decks], shapes, crossed)
+    paved = streets.by_square(painted, marks, walks, SQUARE, {(a // 2, b // 2) for a, b in keys})
+    print(f"{sum(p.length for *_, p in painted) / 1000:.0f} km of streets and paths, {len(marks)} marked stretches, {len(walks)} crosswalks")
+    plants = scenery.trees(sorted({(k[0] // 2, k[1] // 2) for k in keys}), tone, tree, ground,
+                           [*footprints, *decks, *shapes, *crossed, *streets.ground(painted)])
 
     # Nothing may stand on or hang into the space the trains need.
     solid = [("building", Polygon(b["p"]).buffer(0), b["z"]) for b in buildings]
@@ -830,6 +839,7 @@ def main():
         low, data = pack.trees(mine, k[0] * SQUARE, k[1] * SQUARE)
         body = pack.bundle({
             **{n: squares.get(k, {}).get(n, []) for n in ("buildings", "platforms", "decks", "blocks", "crossings", "fences")},
+            **paved.get(k, {"streets": [], "marks": [], "walks": []}),
             "ground": [[*c, first] for c, (first, _) in zip(own, stored)],
             "trees": {"low": low, "chunks": [[*c, n] for c, n in zip(spots.tolist(), counts.tolist())]},
         }, [*[d for _, d in stored], data])

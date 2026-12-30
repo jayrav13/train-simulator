@@ -1,13 +1,19 @@
 import * as THREE from 'three';
+import type { RouteFile } from '../route-file';
 import { addressOf, type WorldData } from './load';
 import { share } from './free';
 import { toScene, type Making } from './geometry';
+import { EDGE, paint } from './streets';
 import type { Square } from './world-file';
 
 /** Sharp photos load within this distance of the camera, and unload beyond the second, m. */
 const LOAD = 1300;
 const UNLOAD = 1700;
 const AT_ONCE = 4;
+/** Beyond that a small photo stands in for the sharp one, out to here, m. */
+const SMALL = [4200, 4800];
+/** Drawn streets give way to those in the photo between these distances, as cars and shadows matter less there, m */
+const STREETS = [260, 600];
 
 interface Chunk {
   key: string;
@@ -18,7 +24,12 @@ interface Chunk {
   /** The coarse photo, shown until the sharp one arrives */
   base: THREE.Texture;
   photo: THREE.Texture | null;
+  small: THREE.Texture | null;
+  /** Where the streets are, while the square it belongs to is loaded */
+  streets: { value: THREE.Texture };
   loading: boolean;
+  /** The small one is on its way, or missing */
+  fetching?: boolean;
   failed?: boolean;
 }
 
@@ -80,26 +91,32 @@ function clip(poly: THREE.Vector3[], inside: (p: THREE.Vector3) => number) {
   });
 }
 
-/** Tiling grain that stands in for grass and gravel too fine for the photos. */
+/** Tiling patterns too fine for the photos: red for any ground, green for grass, blue for stones and dirt. */
 function grain(): THREE.DataTexture {
-  const n = 256;
+  const n = 512;
   const data = new Uint8Array(n * n * 4);
   let seed = 1;
   const random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
-  const layer = (size: number) => {
-    const v = Float32Array.from({ length: size * size }, random);
+  const layer = (w: number, h = w) => {
+    const v = Float32Array.from({ length: w * h }, random);
     return (x: number, y: number) => {
-      const [u, w] = [(x * size) / n, (y * size) / n];
-      const [i, j] = [Math.floor(u), Math.floor(w)];
-      const at = (a: number, b: number) => v[((j + b) % size) * size + ((i + a) % size)];
-      const [p, q] = [u - i, w - j];
+      const [u, t] = [(x * w) / n, (y * h) / n];
+      const [i, j] = [Math.floor(u), Math.floor(t)];
+      const at = (a: number, b: number) => v[((j + b) % h) * w + ((i + a) % w)];
+      const [p, q] = [u - i, t - j];
       return (at(0, 0) * (1 - p) + at(1, 0) * p) * (1 - q) + (at(0, 1) * (1 - p) + at(1, 1) * p) * q;
     };
   };
-  const layers = [[256, 0.45], [128, 0.3], [32, 0.25]].map(([s, w]) => [layer(s), w] as const);
+  const mixed = (parts: [ReturnType<typeof layer>, number][]) => (x: number, y: number) => parts.reduce((t, [f, w]) => t + w * f(x, y), 0);
+  const plain = mixed([[layer(256), 0.45], [layer(128), 0.3], [layer(32), 0.25]]);
+  // Tufts, and blades that lie a little across each other
+  const grass = mixed([[layer(512, 128), 0.3], [layer(128, 512), 0.3], [layer(64), 0.25], [layer(20), 0.15]]);
+  const dirt = mixed([[layer(512), 0.35], [layer(180), 0.4], [layer(24), 0.25]]);
   for (let i = 0; i < n * n; i++) {
-    const v = 255 * layers.reduce((t, [f, w]) => t + w * f(i % n, Math.floor(i / n)), 0);
-    data.set([v, v, v, 255], i * 4);
+    const [x, y] = [i % n, Math.floor(i / n)];
+    // Pebbles stand out from finer dirt.
+    const d = dirt(x, y);
+    data.set([255 * plain(x, y), 255 * grass(x, y), 255 * (d > 0.58 ? Math.min(d + 0.18, 1) : d * 0.92), 255], i * 4);
   }
   const t = new THREE.DataTexture(data, n, n);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -111,24 +128,83 @@ function grain(): THREE.DataTexture {
   return t;
 }
 
-function material(map: THREE.Texture, detail: THREE.Texture) {
+/** Stands for a chunk without streets */
+function nothing() {
+  const t = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  t.needsUpdate = true;
+  return t;
+}
+
+function material(map: THREE.Texture, detail: THREE.Texture, streets: { value: THREE.Texture }, chunk: number) {
   // Double-sided shadows are for the roofs, which wear these too.
   const m = new THREE.MeshStandardMaterial({ map, roughness: 1, shadowSide: THREE.DoubleSide });
   Object.assign(m.userData, { polish: 0.35, gloss: 0.4 });
+  const edge = (channel: string) => EDGE(chunk).replace('v', `paved.${channel}`);
   m.onBeforeCompile = (s) => {
     s.uniforms.detail = { value: detail };
+    s.uniforms.streets = streets;
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGround;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvGround = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <common>', '#include <common>\nattribute float roof;\nvarying float vRoof;\nvarying vec2 vPlain;\nvarying vec3 vGround;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvGround = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvPlain = uv;\nvRoof = roof;');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGround;\nuniform sampler2D detail;')
+      .replace('#include <common>', `#include <common>
+        varying vec3 vGround;
+        varying vec2 vPlain;
+        varying float vRoof;
+        uniform sampler2D detail;
+        uniform sampler2D streets;
+        // The photos were taken in sunlight. Lit again as they are, the land would look like snow.
+        vec3 unlit(vec4 photo) {
+          vec3 c = sRGBTransferEOTF(photo).rgb;
+          return max(mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, 1.25), 0.0) * vec3(0.66, 0.63, 0.55);
+        }
+        float inside(float edge, float soft) { return smoothstep(-soft, soft, edge); }`)
       .replace('#include <map_fragment>', `
-        diffuseColor.rgb *= sRGBTransferEOTF(texture2D(map, vMapUv)).rgb;
+        vec3 color = unlit(texture2D(map, vMapUv));
         float away = distance(vGround, cameraPosition);
-        float close = texture2D(detail, vGround.xz / 5.0).r - 0.5;
+        float ground = 1.0 - vRoof;
+        vec3 fine = texture2D(detail, vGround.xz / 2.6).rgb;
+        float close = fine.r - 0.5;
         float wide = texture2D(detail, vGround.zx / 37.0).r - 0.5;
-        diffuseColor.rgb *= 1.0 + 1.5 * close * (1.0 - smoothstep(20.0, 140.0, away))
-          + 0.7 * wide * (1.0 - smoothstep(100.0, 500.0, away));`);
+        float near = ground * (1.0 - smoothstep(25.0, 130.0, away));
+        float drawn = ground * (1.0 - smoothstep(${STREETS[0].toFixed(1)}, ${STREETS[1].toFixed(1)}, away));
+        // Slopes are taken outside the branches, where they are defined.
+        vec2 mx = dFdx(vMapUv), my = dFdy(vMapUv), px = dFdx(vPlain), py = dFdy(vPlain);
+        vec2 gx = dFdx(vGround.zx) / 11.0, gy = dFdy(vGround.zx) / 11.0;
+        float soft = clamp(length(fwidth(vGround.xz)) * 0.6, 0.02, 2.0);
+        // The photo without what is small: cars, painted lines, single bushes
+        vec3 around = color;
+        if (drawn > 0.0) around = unlit(textureGrad(map, vMapUv, mx * 22.0, my * 22.0));
+        if (near > 0.0) {
+          // Close by, a photo is only a blur: keep its color and draw what grows or lies there.
+          color = mix(color, around, 0.35 * near);
+          float green = smoothstep(0.0, 0.025, color.g - max(color.r, color.b * 1.05));
+          vec3 more = textureGrad(detail, vGround.zx / 11.0, gx, gy).rgb;
+          float blades = fine.g + 0.5 * more.g - 0.75;
+          float stones = fine.b + 0.4 * more.b - 0.7;
+          color *= 1.0 + near * mix(stones * 1.7, blades * 2.2, green);
+        }
+        color *= 1.0 + 1.5 * close * (1.0 - smoothstep(20.0, 140.0, away)) * (1.0 - near * 0.7)
+          + 0.7 * wide * (1.0 - smoothstep(100.0, 500.0, away));
+
+        if (drawn > 0.0) {
+          vec3 paved = textureGrad(streets, vPlain, px, py).rgb;
+          if (paved.r + paved.g + paved.b > 0.0) {
+            float road = ${edge('r')};
+            float path = ${edge('g')};
+            float lot = ${edge('b')};
+            float light = clamp(dot(around, vec3(0.3333)) / 0.16, 0.75, 1.2);
+            float rough = 1.0 + (0.5 * close + 0.35 * wide) * (1.0 - smoothstep(20.0, 160.0, away));
+            vec3 asphalt = vec3(0.135, 0.134, 0.133) * mix(1.0, light, 0.35) * rough;
+            vec3 concrete = vec3(0.34, 0.325, 0.295) * mix(1.0, light, 0.4) * rough;
+            color = mix(color, asphalt * 1.12, drawn * 0.85 * inside(lot, max(soft, 0.35)));
+            color = mix(color, concrete, drawn * inside(path, soft));
+            // A kerb a hand wide, with a gutter beside it
+            color = mix(color, concrete * 1.08, drawn * inside(road + 0.32, soft) * (1.0 - inside(lot - 0.3, 0.2)) * (1.0 - smoothstep(60.0, 140.0, away)));
+            color = mix(color, asphalt * mix(0.8, 1.0, smoothstep(0.0, 0.7, road)), drawn * inside(road, soft));
+          }
+        }
+        diffuseColor.rgb *= color;`);
   };
   return m;
 }
@@ -151,6 +227,8 @@ export class Ground {
   private readonly chunks: Chunk[] = [];
   private readonly region: string;
   private readonly detail = grain();
+  private readonly none = nothing();
+  private readonly file: RouteFile;
   private busy = 0;
   private closed = false;
   /** Whether every chunk near the camera has its sharp photo */
@@ -171,6 +249,7 @@ export class Ground {
 
   private constructor({ region, file, far }: WorldData, private readonly coarse: THREE.Texture, private readonly anisotropy: number) {
     this.region = region;
+    this.file = file;
     const { chunk, keys, cells, photo, far: f } = file.terrain;
     this.size = chunk;
     // The part of the coarse photo that covers a rectangle. Copies share one image on the GPU.
@@ -183,7 +262,10 @@ export class Ground {
     keys.forEach(([kx, ky], i) => {
       const base = part(kx * chunk, ky * chunk, chunk, chunk);
       const centre = toScene((kx + 0.5) * chunk, (ky + 0.5) * chunk, 0);
-      const entry: Chunk = { key: `${kx}_${ky}`, centre, material: material(base, this.detail), cell: cells[i], base, photo: null, loading: false };
+      const streets = { value: this.none as THREE.Texture };
+      const entry: Chunk = {
+        key: `${kx}_${ky}`, centre, material: material(base, this.detail, streets, chunk), cell: cells[i], base, streets, photo: null, small: null, loading: false,
+      };
       this.chunks.push(entry);
       this.byKey.set(entry.key, entry);
     });
@@ -211,7 +293,7 @@ export class Ground {
     index.set(always);
     for (const s of this.stopgaps.values()) index.set(s.index, s.at);
     g.setIndex(new THREE.BufferAttribute(index, 1));
-    this.far = new THREE.Mesh(g, material(part(f.x0, f.y0, (f.nx - 1) * f.cell, (f.ny - 1) * f.cell), this.detail));
+    this.far = new THREE.Mesh(g, material(part(f.x0, f.y0, (f.nx - 1) * f.cell, (f.ny - 1) * f.cell), this.detail, { value: this.none }, chunk));
     // Slightly low, so small mismatches along the seam stay hidden.
     this.far.position.copy(toScene(f.x0, f.y0, -0.3));
   }
@@ -230,7 +312,7 @@ export class Ground {
     index.needsUpdate = true;
   }
 
-  *make(square: Square): Making {
+  *make(square: Square, at: [number, number]): Making {
     for (const { key, heights } of square.ground) {
       const c = this.byKey.get(key)!;
       const n = this.size / c.cell + 1;
@@ -240,11 +322,23 @@ export class Ground {
       this.fill(key, false);
       yield mesh;
     }
+    for (const done of paint(square, at, this.file)) {
+      if (done) this.byKey.get(done.key)!.streets.value = done.texture;
+      yield;
+    }
   }
 
   /** The chunks of a square are going. */
   leave(square: Square) {
-    for (const { key } of square.ground) this.fill(key, true);
+    for (const { key } of square.ground) {
+      this.fill(key, true);
+      this.unpave(this.byKey.get(key)!);
+    }
+  }
+
+  private unpave(c: Chunk) {
+    if (c.streets.value !== this.none) c.streets.value.dispose();
+    c.streets.value = this.none;
   }
 
   dispose() {
@@ -252,8 +346,11 @@ export class Ground {
     this.detail.dispose();
     for (const c of this.chunks) {
       c.base.dispose();
+      this.unpave(c);
+      if (c.small) this.unload(c.small);
       if (c.photo) this.unload(c.photo);
     }
+    this.none.dispose();
     this.coarse.dispose();
     (this.coarse.image as ImageBitmap).close();
   }
@@ -295,6 +392,7 @@ export class Ground {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setAttribute('roof', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3).fill(1), 1));
       g.computeVertexNormals();
       const m = new THREE.Mesh(g, c.material);
       m.position.set(c.centre.x - size / 2, 0, c.centre.z + size / 2);
@@ -308,19 +406,45 @@ export class Ground {
     let next: Chunk | null = null;
     let best = LOAD;
     let waiting = false;
+    let blurred: Chunk | null = null;
+    let rough = SMALL[0];
     for (const c of this.chunks) {
       const d = Math.hypot(c.centre.x - eye.x, c.centre.z - eye.z);
       if (c.photo && d > UNLOAD) {
-        c.material.map = c.base;
+        c.material.map = c.small ?? c.base;
         this.unload(c.photo);
         c.photo = null;
       }
+      if (c.small && d > SMALL[1]) {
+        c.material.map = c.base;
+        this.unload(c.small);
+        c.small = null;
+      }
+      if (!c.small && !c.fetching && d < rough) { rough = d; blurred = c; }
       if (!c.photo && !c.failed && d < LOAD) waiting = true;
       if (!c.photo && !c.loading && d < best) { best = d; next = c; }
     }
     this.sharp = !waiting;
     // One start per frame keeps uploads from bunching together.
-    if (next && this.busy < AT_ONCE) void this.sharpen(next);
+    if (this.busy >= AT_ONCE) return;
+    if (next) void this.sharpen(next);
+    else if (blurred) void this.fetchSmall(blurred);
+  }
+
+  private async fetchSmall(c: Chunk) {
+    c.fetching = true;
+    this.busy++;
+    try {
+      const small = await load(addressOf(this.region, `photo/${c.key}.small.webp`), this.anisotropy);
+      if (this.closed) { this.unload(small); return; }
+      c.small = small;
+      if (!c.photo) c.material.map = small;
+      c.fetching = false;
+    } catch (e) {
+      console.error(`No small photo for ${c.key}`, e);
+    } finally {
+      this.busy--;
+    }
   }
 
   private async sharpen(c: Chunk) {

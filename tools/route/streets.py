@@ -2,7 +2,7 @@
 on them. Coordinates as in build.py."""
 
 import numpy as np
-from shapely import LineString, Point, STRtree, box, unary_union
+from shapely import LineString, Point, STRtree, box, points, polygons, unary_union
 
 LANE = 3.4
 ROAD, SERVICE, PATH = 0, 1, 2  # with kerbs, without, and for walking
@@ -14,6 +14,10 @@ NARROW = {"driveway": 3.2, "parking_aisle": 6.0, "alley": 4.5, "drive-through": 
 WALK = {"footway": 1.8, "path": 1.8, "cycleway": 3.0, "pedestrian": 4.0, "track": 3.0}
 MARKED = {"motorway", "trunk", "primary", "secondary", "tertiary", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"}
 SHORTEST = 8.0  # of a marked stretch
+BAY = 2.7  # width of a parking bay, m
+DEEP = 5.5  # and its depth
+FROM_LANE = NARROW["parking_aisle"] / 2 + DEEP / 2  # middle of the lane to the middle of a bay
+ROW = 10  # bays kept together at most, so that each row lies in one square, more or less
 
 
 def shape(t):
@@ -98,10 +102,65 @@ def ground(painted):
     return [p.buffer(w / 2 + 0.5) for k, w, p in painted if k != PATH]
 
 
-def by_square(painted, marks, walks, size, wanted):
+def bays(ways, geometry, near, solid, trees):
+    """Rows of parking bays along the driving lanes of car parks, which are what the map has of most of them. Each is
+    a line through the middle of its bays, with the lane on its left. `near` is where they are wanted, `solid` what
+    they keep clear of, and a tree stands on an island between bays."""
+    lanes, others = [], list(solid)
+    for w in ways:
+        if w["type"] != "way" or not (s := shape(w["tags"])) or len(w["geometry"]) < 2:
+            continue
+        line = LineString(geometry(w))
+        if not line.intersects(near):
+            continue
+        others.append(line.buffer(s[1] / 2 - 0.1, cap_style="flat"))
+        if w["tags"].get("service") == "parking_aisle":
+            lanes.append(line.simplify(0.5))
+    found = []  # row, number in it, middle, direction along the row
+    for line in lanes:
+        p = np.array(line.coords)
+        for a, b in zip(p, p[1:]):
+            long = np.hypot(*(b - a))
+            n = int(long // BAY)
+            if n < 2:
+                continue
+            for along, start in (((b - a) / long, a), ((a - b) / long, b)):
+                # The lane is on the left, so the bays are on its right.
+                right = np.array([along[1], -along[0]])
+                first = start + along * (long - n * BAY) / 2 + right * FROM_LANE
+                row = len(found) and found[-1][0] + 1
+                found += [(row, k, *(first + along * BAY * (k + 0.5)), *along) for k in range(n)]
+    if not found:
+        return []
+    f = np.array(found)
+    middle, along = f[:, 2:4], f[:, 4:6]
+    right = np.column_stack([along[:, 1], -along[:, 0]])
+    corners = np.stack([middle + along * u * (BAY / 2 - 0.1) + right * v * (DEEP / 2 - 0.1) for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))], 1)
+    outlines = polygons(corners)
+    good = np.array([o.intersects(near) for o in outlines])
+    good[np.unique(STRtree(others).query(outlines, predicate="intersects")[0])] = False
+    if len(trees):
+        good[np.unique(STRtree(points(trees)).query(outlines, predicate="dwithin", distance=0.5)[0])] = False
+    # Where lanes run close together, their bays would lie over each other: the first keeps its place.
+    clash = {}
+    for i, j in STRtree(outlines).query(outlines, predicate="intersects").T:
+        if i > j and good[i] and good[j]:
+            clash.setdefault(i, []).append(j)
+    for i in sorted(clash):
+        good[i] = not any(good[j] for j in clash[i])
+    rows = []
+    for i in np.flatnonzero(good):
+        if rows and f[i, 0] == f[rows[-1][-1], 0] and i == rows[-1][-1] + 1 and len(rows[-1]) < ROW:
+            rows[-1].append(i)
+        else:
+            rows.append([i])
+    return [LineString([middle[r[0]] - along[r[0]] * BAY / 2, middle[r[-1]] + along[r[-1]] * BAY / 2]) for r in rows if len(r) > 1]
+
+
+def by_square(painted, marks, walks, rows, size, wanted):
     """The part of each that a square needs. Painted ways reach a little past its edge, so that the paint
     joins up. In whole decimetres from the south-west corner of the square."""
-    out = {k: {"streets": [], "marks": [], "walks": []} for k in wanted}
+    out = {k: {"streets": [], "marks": [], "walks": [], "rows": []} for k in wanted}
 
     def share(kind, line, about, margin):
         a = np.floor((np.array(line.bounds) + [-margin, -margin, margin, margin]) / size).astype(int)
@@ -121,4 +180,8 @@ def by_square(painted, marks, walks, size, wanted):
         share("marks", p, [n, one, edge], 0)
     for p in walks:
         share("walks", p, [], 0)
+    for p in rows:
+        k = tuple(np.floor(np.array(p.interpolate(0.5, normalized=True).coords[0]) / size).astype(int).tolist())
+        if k in out:
+            out[k]["rows"].append(np.round((np.array(p.coords) - np.array(k) * size) * 10).astype(int).ravel().tolist())
     return out

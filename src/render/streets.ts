@@ -162,6 +162,15 @@ export function markings(file: RouteFile): (square: Square, at: [number, number]
         quad(white, [to(0.3, 1.4), to(0.9, 1.4), to(0.9, -1.4), to(0.3, -1.4)]);
       }
     }
+    for (const row of square.rows) {
+      if (++count % 6 === 0) yield;
+      const [x, y, dx, dy, n] = bayRow(row);
+      const to = (a: number, o: number): [number, number] => [x + dx * a + dy * o, y + dy * a - dx * o];
+      for (let k = 0; k <= n; k++) {
+        const a = k * BAY;
+        quad(white, [to(a - 0.05, 2.6), to(a + 0.05, 2.6), to(a + 0.05, -2.6), to(a - 0.05, -2.6)]);
+      }
+    }
     for (const b of parts.values()) {
       const m = b.mesh(material, false);
       m.receiveShadow = true;
@@ -171,6 +180,15 @@ export function markings(file: RouteFile): (square: Square, at: [number, number]
       yield m;
     }
   };
+}
+
+/** Width of a parking bay, m, as in tools/route/streets.py */
+export const BAY = 2.7;
+
+/** Start of a row of parking bays in its square, its direction, and the number of bays. */
+export function bayRow([x0, y0, x1, y1]: [number, number, number, number]) {
+  const l = Math.hypot(x1 - x0, y1 - y0);
+  return [x0 / 10, y0 / 10, (x1 - x0) / l, (y1 - y0) / l, Math.round(l / 10 / BAY)] as const;
 }
 
 /** Points at even steps along a line, each with its direction. */

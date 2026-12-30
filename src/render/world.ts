@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { bridges, fences } from './bridges';
 import { buildings } from './buildings';
+import { cars } from './cars';
 import { catenary } from './catenary';
 import { free, freeMaterial, freeShapes, isShared, keepOnCard } from './free';
 import type { Making } from './geometry';
@@ -58,7 +59,7 @@ export class World {
 
     const { square: size, squares } = file.world;
     const makers = [
-      (s: Square, at: [number, number]) => ground.make(s, at), markings(file), bridges(), platforms(file), fences, buildings(ground), (s: Square) => trees.make(s),
+      (s: Square, at: [number, number]) => ground.make(s, at), markings(file), cars(file), bridges(), platforms(file), fences, buildings(ground), (s: Square) => trees.make(s),
     ];
     this.sections = new Sections([
       ...[...track({ file, line }), ...wires.stretches].map(({ centre, make }) => this.part(

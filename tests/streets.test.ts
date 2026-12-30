@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { REGIONS } from '../src/regions';
-import { surface, walk } from '../src/render/streets';
+import { BAY, bayRow, surface, walk } from '../src/render/streets';
 import { readRegion } from './world';
 
 it('walks a line in even steps, with the direction at each', () => {
@@ -50,6 +50,29 @@ describe.each(REGIONS.map((r) => r.id))('streets of %s', (id) => {
         expect(Math.max(...m.slice(3))).toBeLessThanOrEqual(size * 10);
       }
     }
+  });
+
+  it('has parking bays, clear of the tracks and of each other', () => {
+    let bays = 0;
+    const taken = new Map<string, [number, number][]>();
+    for (const { at, square } of all) {
+      for (const row of square.rows) {
+        const [x, y, dx, dy, n] = bayRow(row);
+        expect(n).toBeGreaterThan(1);
+        expect(Math.abs(Math.hypot(row[2] - row[0], row[3] - row[1]) / 10 - n * BAY)).toBeLessThan(0.3);
+        for (let k = 0; k < n; k++) {
+          const [u, v] = [at[0] * size + x + dx * (k + 0.5) * BAY, at[1] * size + y + dy * (k + 0.5) * BAY];
+          expect(toTrack(u, v)).toBeGreaterThan(6);
+          const key = (a: number, b: number) => `${Math.floor(u / 5) + a},${Math.floor(v / 5) + b}`;
+          for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+            for (const [p, q] of taken.get(key(a, b)) ?? []) expect(Math.hypot(p - u, q - v)).toBeGreaterThan(BAY - 0.4);
+          }
+          taken.set(key(0, 0), [...taken.get(key(0, 0)) ?? [], [u, v]]);
+          bays++;
+        }
+      }
+    }
+    expect(bays).toBeGreaterThan(5000);
   });
 
   it('keeps lines and crosswalks off the tracks, unless they pass below', () => {

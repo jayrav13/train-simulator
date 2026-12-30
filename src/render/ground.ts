@@ -197,7 +197,10 @@ function material(map: THREE.Texture, detail: THREE.Texture, streets: { value: T
             float rough = 1.0 + (0.5 * close + 0.35 * wide) * (1.0 - smoothstep(20.0, 160.0, away));
             vec3 asphalt = vec3(0.135, 0.134, 0.133) * mix(1.0, light, 0.35) * rough;
             vec3 concrete = vec3(0.34, 0.325, 0.295) * mix(1.0, light, 0.4) * rough;
-            color = mix(color, asphalt * 1.12, drawn * 0.85 * inside(lot, max(soft, 0.35)));
+            // The cars in the photo must not show through, as others stand there.
+            float bays = drawn * inside(lot, max(soft, 0.35));
+            color = mix(color, around, bays);
+            color = mix(color, asphalt * 1.12, 0.88 * bays);
             color = mix(color, concrete, drawn * inside(path, soft));
             // A kerb a hand wide, with a gutter beside it
             color = mix(color, concrete * 1.08, drawn * inside(road + 0.32, soft) * (1.0 - inside(lot - 0.3, 0.2)) * (1.0 - smoothstep(60.0, 140.0, away)));

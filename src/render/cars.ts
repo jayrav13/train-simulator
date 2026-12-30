@@ -1,0 +1,140 @@
+import * as THREE from 'three';
+import type { RouteFile } from '../route-file';
+import { share } from './free';
+import { Builder, type Making } from './geometry';
+import { BAY, bayRow, surface } from './streets';
+import { random } from './textures';
+import type { Square } from './world-file';
+
+/** Cars are drawn this close to the camera, as far as the car parks they stand in, m */
+const SEEN = 350;
+/** The fullest and the emptiest rows, as a share of their bays */
+const FULL = [0.9, 0.35];
+
+/** How common each paint is on the road in the United States. Source: iSeeCars, 22 million used cars. */
+const PAINT: [share: number, color: number][] = [
+  [26, 0xd9dad8], [23, 0x15161a], [23, 0x6b6f73], [9, 0x24416b], [8, 0xa9adb0], [7, 0x7d1a1c], [2, 0x33483a], [1, 0x8a7a5e],
+];
+
+type Point = [number, number];
+/** A car seen from its side, x forward from its middle and up from the ground, m */
+interface Shape { share: number; width: number; body: Point[]; glass: [Point, Point, Point, Point]; wheels: Point; tyre: number }
+
+/** Outlines of no make in particular. Sports utilities and pickups are 42% and 20% of cars there. Source: Experian, 2025. */
+const SHAPES: Shape[] = [
+  {
+    share: 0.38, width: 1.84, tyre: 0.33, wheels: [1.42, -1.38],
+    body: [[-2.38, 0.35], [-2.42, 0.75], [-2.3, 0.98], [-1.75, 1.0], [0.95, 0.94], [2.15, 0.78], [2.4, 0.58], [2.4, 0.28]],
+    glass: [[-1.95, 0.98], [1.0, 0.93], [0.15, 1.42], [-1.15, 1.44]],
+  },
+  {
+    share: 0.42, width: 1.92, tyre: 0.37, wheels: [1.42, -1.38],
+    body: [[-2.32, 0.42], [-2.36, 0.85], [-2.3, 1.12], [0.95, 1.1], [2.1, 1.0], [2.36, 0.78], [2.36, 0.36]],
+    glass: [[-2.28, 1.11], [1.0, 1.09], [0.3, 1.68], [-1.95, 1.72]],
+  },
+  {
+    share: 0.2, width: 2.0, tyre: 0.4, wheels: [1.85, -1.75],
+    body: [[-2.85, 0.5], [-2.88, 1.2], [1.3, 1.2], [2.65, 1.12], [2.88, 0.9], [2.88, 0.42]],
+    glass: [[-0.95, 1.19], [1.35, 1.19], [0.65, 1.85], [-0.75, 1.87]],
+  },
+];
+
+/** The paint is white here, and takes its color from each car. */
+function shape({ width, body, glass, wheels, tyre }: Shape): THREE.BufferGeometry {
+  const b = new Builder();
+  const half = width / 2;
+  // Forward is x, and right is z.
+  const at = ([x, y]: Point, side: number) => new THREE.Vector3(x, y, side);
+  const color = (hex: number) => { b.tint = new THREE.Color(hex); };
+  const fan = (p: Point[], side: number) => {
+    for (let i = 2; i < p.length; i++) {
+      const [q, r, s] = [p[0], p[i - 1], p[i]].map((c) => at(c, side));
+      if (side > 0) b.tri(q, s, r); else b.tri(q, r, s);
+    }
+  };
+  color(0xffffff);
+  fan(body, half);
+  fan(body, -half);
+  for (let i = 1; i < body.length; i++) b.quad(at(body[i - 1], -half), at(body[i - 1], half), at(body[i], half), at(body[i], -half));
+  const [rear, front, high, back] = glass;
+  const roof = half * 0.78;
+  const wall = half * 0.97;
+  b.quad(at(back, roof), at(high, roof), at(high, -roof), at(back, -roof));
+  color(0x1b2126);
+  b.quad(at(rear, wall), at(front, wall), at(high, roof), at(back, roof));
+  b.quad(at(front, -wall), at(rear, -wall), at(back, -roof), at(high, -roof));
+  b.quad(at(front, wall), at(front, -wall), at(high, -roof), at(high, roof));
+  b.quad(at(rear, -wall), at(rear, wall), at(back, roof), at(back, -roof));
+  const [tail, nose] = [body[1], body[body.length - 2]];
+  for (const s of [-1, 1]) {
+    // Wheels, a little proud of the sides
+    color(0x0b0b0c);
+    for (const x of wheels) {
+      const rim = Array.from({ length: 8 }, (_, i): Point => [x + Math.cos((i * Math.PI) / 4) * tyre, tyre + Math.sin((i * Math.PI) / 4) * tyre]);
+      fan(rim.toReversed(), s * (half + 0.015));
+    }
+    const lamp = ([x, y]: Point, out: number) => {
+      const [i, o] = [s * half * 0.6, s * half * 0.98];
+      const p = [at([x + out, y - 0.02], i), at([x + out, y - 0.02], o), at([x + out, y - 0.17], o), at([x + out, y - 0.17], i)];
+      if (s * out > 0) p.reverse();
+      b.quad(p[0], p[1], p[2], p[3]);
+    };
+    color(0x6a0d0d);
+    lamp(tail, -0.02);
+    color(0xcfd6da);
+    lamp(nose, 0.02);
+  }
+  const m = b.mesh(new THREE.MeshBasicMaterial());
+  return m.geometry.translate(m.position.x, m.position.y, m.position.z);
+}
+
+/** Parked cars. How many, which and how they stand is made up, the same each time. */
+export function cars(file: RouteFile): (square: Square, at: [number, number]) => Making {
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.15 });
+  const shapes = SHAPES.map((s) => share(shape(s)));
+  const { square: size } = file.world;
+  const pick = (at: number, shares: number[]) => {
+    let left = at * shares.reduce((a, b) => a + b, 0);
+    return Math.max(shares.findIndex((s) => (left -= s) < 0), 0);
+  };
+  return function* (square, at) {
+    const height = surface(square, at, file);
+    const r = random((at[0] * 7919 + at[1] * 104729) % 1000003 + 1);
+    const [half, up] = [size / 2, new THREE.Vector3(0, 1, 0)];
+    // In four parts, so that those far away can be hidden.
+    const parts = new Map<string, { at: THREE.Matrix4; color: THREE.Color }[]>();
+    let count = 0;
+    for (const row of square.rows) {
+      if (++count % 40 === 0) yield;
+      const [x0, y0, dx, dy, n] = bayRow(row);
+      const share = FULL[1] + (FULL[0] - FULL[1]) * r();
+      for (let k = 0; k < n; k++) {
+        const [here, which, paint, turn, along, across, way] = [r(), r(), r(), r(), r(), r(), r()];
+        if (here > share) continue;
+        const [a, o] = [(k + 0.5) * BAY + (across - 0.5) * 0.3, (along - 0.5) * 0.5];
+        const [x, y] = [x0 + dx * a + dy * o, y0 + dy * a - dx * o];
+        // Most drive in forwards: the nose points away from the lane, to the right of the row.
+        const s = way < 0.8 ? 1 : -1;
+        const [fx, fy] = [dy * s, -dx * s];
+        const [front, rear, middle] = [height(x + fx * 1.4, y + fy * 1.4), height(x - fx * 1.4, y - fy * 1.4), height(x, y)];
+        if (front === null || rear === null || middle === null) continue;
+        const forward = new THREE.Vector3(fx * 2.8, front - rear, -fy * 2.8).normalize().applyAxisAngle(up, (turn - 0.5) * 0.08);
+        const right = new THREE.Vector3().crossVectors(forward, up).normalize();
+        const m = new THREE.Matrix4().makeBasis(forward, new THREE.Vector3().crossVectors(right, forward), right)
+          .setPosition(at[0] * size + x, (front + rear) / 2, -(at[1] * size + y));
+        const key = `${Math.floor(x / half)},${Math.floor(y / half)},${pick(which, SHAPES.map((q) => q.share))}`;
+        if (!parts.has(key)) parts.set(key, []);
+        parts.get(key)!.push({ at: m, color: new THREE.Color(PAINT[pick(paint, PAINT.map((q) => q[0]))][1]) });
+      }
+    }
+    for (const [key, list] of parts) {
+      const m = new THREE.InstancedMesh(shapes[Number(key.split(',')[2])], material, list.length);
+      list.forEach((c, i) => { m.setMatrixAt(i, c.at); m.setColorAt(i, c.color); });
+      m.castShadow = m.receiveShadow = true;
+      m.computeBoundingSphere();
+      m.userData.reach = SEEN;
+      m.userData.centre = m.boundingSphere!.center.clone();
+      yield m;
+    }
+  };
+}

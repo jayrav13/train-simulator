@@ -76,6 +76,8 @@ export interface SquareFile {
   marks: number[][];
   /** Points across the street along each crosswalk, as above */
   walks: number[][];
+  /** Rows of parking bays: from x, y to x, y through the middle of the bays, with the lane on the left, as above */
+  rows: [number, number, number, number][];
   /** Ground points along each fence */
   fences: [number, number, number][][];
   /** Chunk x, chunk y and first height of each terrain chunk */

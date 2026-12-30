@@ -40,6 +40,7 @@ SMALL = 256  # pixels a side of a chunk's photo for the middle distance
 FINE_CELL = 2.5  # grid spacing in chunks the line passes through
 FINE_REACH = 60.0  # chunks this close to a track are fine
 TURNOUT = 60  # length of the turning side of a switch, to where the tracks run side by side again, m; estimated
+PARKED = 300  # parking bays are drawn this close to the line, m
 OVERPASS = 6.6  # underside of structures over the track, above the rail
 NEAR = 400.0  # near terrain extends this far from the track
 # Levels of the aerial photos (red, green, blue) that become black and white
@@ -861,10 +862,16 @@ def main():
     fences = scenery.fences(lines, [*near_line, *shapes, *decks, *crossed], [scenery.outline(d) for d in rail_decks], ground)
     ways = json.loads((CACHE / "streets.json").read_text())["elements"]
     painted, marks, walks = streets.streets(ways, geometry, lines, [scenery.outline(d) for d in rail_decks], shapes, crossed)
-    paved = streets.by_square(painted, marks, walks, SQUARE, {(a // 2, b // 2) for a, b in keys})
     print(f"{sum(p.length for *_, p in painted) / 1000:.0f} km of streets and paths, {len(marks)} marked stretches, {len(walks)} crosswalks")
     plants = scenery.trees(sorted({(k[0] // 2, k[1] // 2) for k in keys}), tone, tree, ground,
                            [*footprints, *decks, *shapes, *crossed, *streets.ground(painted)])
+    # Cars may stand under a roof on posts.
+    solid = [p for p, b in zip(footprints, buildings) if b["kind"] != "roof"]
+    solid += [*decks, *shapes, *crossed, *piers, *[LineString([p[:2] for p in f]) for f in fences], *[line.buffer(6) for line in lines]]
+    rows = streets.bays(ways, geometry, unary_union([line.buffer(PARKED).simplify(5) for line in main_lines]), solid, plants[:, :2])
+    print(f"{sum(p.length for p in rows) / streets.BAY:.0f} parking bays")
+    painted += [(streets.SERVICE, streets.DEEP, p) for p in rows]
+    paved = streets.by_square(painted, marks, walks, rows, SQUARE, {(a // 2, b // 2) for a, b in keys})
 
     # Nothing may stand on or hang into the space the trains need.
     solid = [("building", Polygon(b["p"]).buffer(0), b["z"]) for b in buildings]
@@ -931,7 +938,7 @@ def main():
         low, data = pack.trees(mine, k[0] * SQUARE, k[1] * SQUARE)
         body = pack.bundle({
             **{n: squares.get(k, {}).get(n, []) for n in ("buildings", "platforms", "decks", "blocks", "crossings", "fences")},
-            **paved.get(k, {"streets": [], "marks": [], "walks": []}),
+            **paved.get(k, {"streets": [], "marks": [], "walks": [], "rows": []}),
             "ground": [[*c, first] for c, (first, _) in zip(own, stored)],
             "trees": {"low": low, "chunks": [[*c, n] for c, n in zip(spots.tolist(), counts.tolist())]},
         }, [*[d for _, d in stored], data])

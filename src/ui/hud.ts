@@ -85,10 +85,11 @@ export class Hud {
 
   /** How the trip is going: the score it is heading for, and each part of it. */
   private score({ score, train, calls }: Simulation) {
+    this.out.scoring.hidden = !score || score.result !== null;
+    if (!score) return;
     const { points, result, late } = score;
     this.set('score', String(total(points)));
     // The final score has a screen of its own. After that nothing counts.
-    this.out.scoring.hidden = result !== null;
     if (result) return;
     this.set('scoreLabel', 'Heading for');
     if (score.rough) this.roughUntil = train.time + 1;
@@ -127,7 +128,7 @@ export class Hud {
       ? `Penalty brake: ${PENALTY[safety.penalty]}. ${halted ? 'Press Z to reset' : 'Wait for the train to stop'}. ${lessonText(safety.penalty, safety)}`
       : safety.alarm && !dealtWith ? alarmText(safety.alarm, safety)
         : performance.now() < this.messageUntil ? this.message
-          : wait ? 'Signal at stop: wait for it to clear' : '');
+          : wait ? (held.kind === 'end' ? 'End of the line: this signal stays red' : 'Signal at stop: wait for it to clear') : '');
     this.out.alarm.dataset.kind = safety.penalty ? 'penalty' : safety.alarm && !dealtWith ? 'alarm' : 'info';
 
     this.countdown('ack', safety.pending);
@@ -137,18 +138,19 @@ export class Hud {
     this.set('next', next ? `${next.mph} mph in ${distance(next.s - front)}` : 'no change ahead');
 
     const { origin, destination, next: call } = sim;
-    this.set('trip', sim.score.result ? 'Driving on, not scored' : `${origin.name} to ${destination.name}`);
+    this.set('trip', sim.trip.open ? `Toward ${destination.name}` : sim.score!.result ? 'Driving on, not scored' : `${origin.name} to ${destination.name}`);
     const { away, place, hint } = heading(sim);
     this.set('away', away);
     this.set('place', place);
-    this.set('hint', sim.score.result ? '' : hint);
+    this.set('hint', sim.score?.result ? '' : hint);
     const via = route.data.stations.find((st) => st.mark > front && st.mark > origin.mark && st.mark < call.mark);
-    const then = sim.calls[sim.calls.indexOf(call) + 1];
+    const at = sim.calls.indexOf(call);
+    const then = at < 0 ? undefined : sim.calls[at + 1];
     this.out.via.hidden = this.out.viaLabel.hidden = !via && !then;
     this.set('viaLabel', via ? 'Passing' : 'Then');
     if (via) this.set('via', `${via.name} in ${distance(via.mark - front)}, no stop`);
     else if (then) this.set('via', then.name);
-    const { stops } = sim.score;
+    const stops = sim.score?.stops ?? [];
     if (stops.length !== this.stops) {
       this.stops = stops.length;
       const missed = stops[stops.length - 1]?.off === null && route.data.stations.find((st) => st.id === stops[stops.length - 1].station);

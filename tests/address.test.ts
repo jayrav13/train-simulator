@@ -1,12 +1,12 @@
 import { expect, it } from 'vitest';
 import { readAddress, writeAddress } from '../src/address';
-import { journeys } from '../src/network';
+import { journeys, openRuns } from '../src/network';
 import { REGIONS } from '../src/regions';
 
 const read = (search: string) => readAddress(search, REGIONS);
 
 it('reads back every trip it writes', () => {
-  for (const j of REGIONS.flatMap(journeys)) for (const auto of [false, true]) expect(read(writeAddress(j, auto))).toEqual({ journey: j, auto, problem: null });
+  for (const j of REGIONS.flatMap((r) => [...journeys(r), ...openRuns(r)])) for (const auto of [false, true]) expect(read(writeAddress(j, auto))).toEqual({ journey: j, auto, problem: null });
 });
 
 it('still understands old addresses, as express trips', () => {
@@ -16,6 +16,12 @@ it('still understands old addresses, as express trips', () => {
   expect(read('?to=Trenton').journey).toMatchObject({ from: 'princeton-junction', to: 'trenton' });
   expect(read('?auto')).toMatchObject({ auto: true, journey: { region: 'new-jersey', from: 'trenton' } });
   expect(read('?region=caltrain-sj-mv').journey).toMatchObject({ region: 'bay-area' });
+});
+
+it('takes any destination in open mode as the end of the line that way', () => {
+  expect(read('?region=bay-area&from=san-jose-diridon&to=santa-clara&pattern=open').journey).toMatchObject({ to: 'mountain-view', pattern: 'open' });
+  expect(read('?region=bay-area&from=mountain-view&to=santa-clara&pattern=open').journey).toMatchObject({ to: 'san-jose-diridon' });
+  expect(read('?region=bay-area&from=mountain-view&pattern=open').journey).toMatchObject({ to: 'san-jose-diridon' });
 });
 
 it('explains addresses that lead nowhere', () => {

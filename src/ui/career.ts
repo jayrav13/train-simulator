@@ -1,9 +1,10 @@
-import { same, stationOf, tidy, type Journey, type Network } from '../network';
+import { same, stationOf, tidy, type Journey, type Network, type Pattern } from '../network';
 import { SCORE } from '../sim/config';
 import type { Result } from '../sim/score';
 
 /** One finished trip, as saved. */
 export interface Run extends Journey {
+  pattern: Pattern;
   id: string;
   /** When it finished, ISO 8601 */
   at: string;
@@ -129,7 +130,7 @@ export class Career {
     const readable = file.runs.filter(isRun);
     const fresh = readable.filter((r) => !ids.has(r.id) && ids.add(r.id)).map((r) => {
       const n = this.regions.find((x) => x.id === r.region);
-      return n ? { ...r, ...tidy(n, r) } : r;
+      return n ? { ...r, ...tidy(n, r), pattern: tidy(n, r).pattern as Pattern } : r;
     });
     if (fresh.length) this.write([...have, ...fresh]);
     return { added: fresh.length, known: readable.length - fresh.length, unreadable: file.runs.length - readable.length };

@@ -1,6 +1,6 @@
-import { expect, it } from 'vitest';
-import { between, callsOf, choices, journeys, tidy, type Journey, type Network } from '../src/network';
-import { choose, nextTrip } from '../src/ui/trip-chooser';
+import { describe, expect, it } from 'vitest';
+import { between, callsOf, choices, journeys, openRuns, tidy, type Journey, type Network } from '../src/network';
+import { choose, headFor, nextTrip } from '../src/ui/trip-chooser';
 
 const station = (id: string, service = 'regular') => ({ id, name: id.toUpperCase(), at: [0, 0], service });
 const net: Network = {
@@ -38,4 +38,25 @@ it('offers to go on after a middle station and back after the last', () => {
   expect(nextTrip(net, j('a', 'b'))).toMatchObject({ from: 'b', to: 'c' });
   expect(nextTrip(net, j('e', 'b'))).toMatchObject({ from: 'b', to: 'a' });
   expect(nextTrip(net, j('a', 'e'))).toEqual(j('e', 'a'));
+});
+
+describe('open mode', () => {
+  const open = (from: string, to: string): Journey => ({ region: 'r', from, to, pattern: 'open' });
+  it('can stop at every open station up to the end, limited ones too', () => {
+    expect(callsOf(net, open('a', 'e'))).toEqual(['b', 'c', 'e']);
+    expect(callsOf(net, open('c', 'a'))).toEqual(['b', 'a']);
+  });
+  it('starts anywhere, towards either end but never the one it starts at', () => {
+    expect(openRuns(net).map((x) => x.from + x.to)).toEqual(['ae', 'ba', 'be', 'ca', 'ce', 'ea']);
+    for (const x of openRuns(net)) expect(tidy(net, x)).toEqual(x);
+  });
+  it('heads the other way when the start is moved to the end it was heading for', () => {
+    expect(headFor(net, 'e', 'e')).toBe('a');
+    expect(headFor(net, 'a', 'a')).toBe('e');
+    expect(headFor(net, 'b', 'e')).toBe('e');
+  });
+  it('runs back from the end of the line', () => {
+    expect(nextTrip(net, open('b', 'e'))).toEqual(open('e', 'a'));
+    expect(nextTrip(net, open('b', 'a'))).toEqual(open('a', 'e'));
+  });
 });

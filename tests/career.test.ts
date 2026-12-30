@@ -1,9 +1,10 @@
 import { expect, it } from 'vitest';
-import type { Journey } from '../src/network';
+import type { Journey as Any, Pattern } from '../src/network';
 import { REGIONS } from '../src/regions';
 import { SCORE } from '../src/sim/config';
 import { Career, type Run } from '../src/ui/career';
 
+type Journey = Any & { pattern: Pattern };
 const V1 = 'train-simulator.career.v1';
 const V2 = 'train-simulator.career.v2';
 const north: Journey = { region: 'new-jersey', from: 'trenton', to: 'princeton-junction', pattern: 'express' };
@@ -102,4 +103,11 @@ it('exports to a file and imports only what is missing', () => {
   expect(here.import(JSON.stringify({ version: 2, runs: [null] }))).toEqual({ added: 0, known: 0, unreadable: 1 });
   for (const bad of ['x', '[]', '{"version":9,"runs":[]}']) expect(() => here.import(bad)).toThrow('file');
   expect(here.runs).toHaveLength(3);
+});
+
+it('never takes in a run in open mode, even from a file', () => {
+  const career = open(memory());
+  const free = { id: 'x', ...run(north, 50), pattern: 'open' };
+  expect(career.import(JSON.stringify({ version: 2, runs: [free] }))).toEqual({ added: 0, known: 0, unreadable: 1 });
+  expect(career.runs).toEqual([]);
 });

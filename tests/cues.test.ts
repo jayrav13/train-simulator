@@ -85,7 +85,7 @@ it('does not chatter when the speed hovers at the limit', () => {
 
 it('still warns after arriving, for driving on', () => {
   const sim = quiet();
-  expect(listen(sim, 5, (t) => { if (t > 1) sim.score.result = {}; if (t > 3) sim.safety.cab = CAB.approach; })).toEqual(['arrive', 'drop']);
+  expect(listen(sim, 5, (t) => { if (t > 1) sim.score!.result = {}; if (t > 3) sim.safety.cab = CAB.approach; })).toEqual(['arrive', 'drop']);
 });
 
 it('sounds the doors at a stop on the way', () => {
@@ -102,7 +102,7 @@ describe('on a whole trip', () => {
     sim.autopilot = new Driver(sim.train, sim.next);
     const cues = new Cues(sim);
     const out: Cue[] = [];
-    while (!sim.score.result && sim.time < 1500) {
+    while (!sim.score!.result && sim.time < 1500) {
       for (let i = 0; i < 8; i++) sim.step();
       out.push(...cues.next());
     }

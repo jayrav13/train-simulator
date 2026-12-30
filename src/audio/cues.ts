@@ -16,7 +16,7 @@ export interface Heard {
     controls: Pick<Simulation['train']['controls'], 'throttle' | 'brake' | 'independent' | 'emergency' | 'reverser'>;
   };
   safety: Pick<Simulation['safety'], 'cab' | 'alarm' | 'penalty' | 'pending' | 'advice'>;
-  score: { result: unknown };
+  score: { result: unknown } | null;
   doors: number | null;
 }
 
@@ -41,7 +41,7 @@ const look = ({ train, safety, score, doors }: Heard) => {
     levers: LEVERS.map((k) => notch(c[k])),
     emergency: c.emergency, reverser: c.reverser, rail: train.rail,
     mph: safety.cab.mph, alarm: safety.alarm, penalty: safety.penalty,
-    advised: advice !== null && !advice.enough, waiting: safety.pending !== null, beat: beat(left), done: score.result !== null, doors: doors !== null,
+    advised: advice !== null && !advice.enough, waiting: safety.pending !== null, beat: beat(left), done: !!score?.result, doors: doors !== null,
   };
 };
 

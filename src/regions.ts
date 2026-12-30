@@ -68,8 +68,10 @@ export function prepare(file: RouteFile, journey: Journey) {
   const region = regionOf(journey.region);
   const direction = directionOf(file, journey);
   const route = routeFor(file, direction);
+  const open = journey.pattern === 'open';
   const trip = planTrip(route, {
-    from: journey.from, calls: callsOf(region, journey), coaches: region.coaches, holds: stationOf(region, journey.from)?.holds,
+    open, from: journey.from, calls: callsOf(region, journey), coaches: region.coaches,
+    holds: open ? undefined : stationOf(region, journey.from)?.holds,
   });
   return { region, direction, route, trip };
 }

@@ -1,5 +1,5 @@
 /** Trips in the page's address, such as ?region=bay-area&from=mountain-view&to=santa-clara&pattern=express */
-import { choices, possible, tidy, type Journey, type Network } from './network';
+import { endsOf, possible, tidy, type Journey, type Network } from './network';
 
 export interface Address {
   journey: Journey | null;
@@ -27,13 +27,13 @@ export function readAddress(search: string, regions: Network[]): Address {
   const missing = named.find((x) => !idIn(n, x));
   if (missing !== undefined) return wrong(`${n.name} has no station “${missing}”.`);
 
-  const ends = choices(n);
-  const [first, last] = [ends[0].id, ends[ends.length - 1].id];
+  const [first, last] = endsOf(n).map((s) => s.id);
+  const pattern = query.get('pattern');
   const a = from === null ? null : idIn(n, from)!;
   const b = to === null ? null : idIn(n, to)!;
   const journey: Journey = {
     region: n.id, from: a ?? (b === first ? last : first), to: b ?? (a === last ? first : last),
-    pattern: query.get('pattern') === 'local' ? 'local' : 'express',
+    pattern: pattern === 'local' || pattern === 'open' ? pattern : 'express',
   };
   if (!possible(n, journey)) return wrong('That address does not name two different stations to run between.');
   return { journey: tidy(n, journey), auto, problem: null };

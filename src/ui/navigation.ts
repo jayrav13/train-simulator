@@ -1,4 +1,4 @@
-import { SCORE } from '../sim/config';
+import { PLAN, SCORE } from '../sim/config';
 import type { Simulation } from '../sim/simulation';
 import type { Train } from '../sim/train';
 import { distance, duration } from './units';
@@ -13,7 +13,7 @@ export function reverserLock(train: Train): string | null {
 export interface Heading { away: string; place: string; hint: string }
 
 /** Where the next stop is, and what to do if the train is standing near it or has passed it. */
-export function heading({ next, lastCall, doors, train, canFinish }: Pick<Simulation, 'next' | 'lastCall' | 'doors' | 'train' | 'canFinish'>): Heading {
+export function heading({ trip: { open }, next, lastCall, doors, train, canFinish }: Pick<Simulation, 'next' | 'lastCall' | 'doors' | 'train' | 'canFinish'> & { trip: { open: boolean } }): Heading {
   if (doors !== null) return { away: duration(Math.ceil(doors)), place: `at ${next.name}`, hint: 'Doors open. The brakes are held until they close' };
   const left = next.mark - train.front;
   const far = Math.abs(left);
@@ -21,6 +21,8 @@ export function heading({ next, lastCall, doors, train, canFinish }: Pick<Simula
   const away = stopped && far < 100 ? `${far.toFixed(1)} m` : far < 100 ? `${far.toFixed(0)} m` : distance(far);
   const finish = lastCall ? 'Full brake to finish here' : 'Full brake to open the doors';
   if (left >= 0) return { away, place: `to ${next.name}`, hint: canFinish ? finish : '' };
+  // Nobody has to stop in open mode.
+  if (open && train.speed > PLAN.through) return { away, place: `past ${next.name}`, hint: '' };
   const back = train.controls.reverser === -1;
   // Reversing is worth it only where the stop would earn no points.
   const close = far <= SCORE.stopNone;

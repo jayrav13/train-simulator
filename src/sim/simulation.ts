@@ -15,7 +15,8 @@ export class Simulation {
   readonly train: Train;
   readonly signals: Signals;
   readonly safety: Safety;
-  readonly score: Score;
+  /** None in open mode */
+  readonly score: Score | null;
   /** Whether the scripted driver has driven any of it */
   assisted = false;
   /** The train ahead, until it leaves the route */
@@ -31,6 +32,12 @@ export class Simulation {
   /** Stops made or missed */
   private made = 0;
   private moved = false;
+  /** Seconds stood at a stop, in open mode */
+  private standing = 0;
+  /** In open mode, whether the train has come to rest at the end of the line, until it moves again */
+  atEnd = false;
+  /** The last signal of the modelled line, which stays red */
+  private readonly end: Station;
 
   private trafficDriver: Driver | null = null;
   private trafficLeaves = Infinity;
@@ -46,7 +53,9 @@ export class Simulation {
     this.origin = find(trip.from);
     this.calls = trip.calls.map((c) => find(c.station));
     this.train = new Train(route, trainOf(trip.coaches), this.origin.mark);
-    this.score = new Score(this.train, trip.calls.map(({ station, arrive }, i) => ({ station, arrive, mark: this.calls[i].mark })));
+    this.score = trip.open ? null : new Score(this.train, trip.calls.map(({ station, arrive }, i) => ({ station, arrive, mark: this.calls[i].mark })));
+    const s = route.data.signals.find((x) => x.kind === 'end')?.s ?? route.length;
+    this.end = { id: 'end', name: 'the end of the line', s, mark: s, platform: [s, s] };
     this.signals = new Signals(route);
     for (const h of trip.held) this.signals.held.add(h.name);
     if (trip.traffic) {
@@ -64,13 +73,13 @@ export class Simulation {
 
   get destination() { return this.calls[this.calls.length - 1]; }
   /** Where the train stops next, or is standing with its doors open */
-  get next() { return this.calls[Math.min(this.made, this.calls.length - 1)]; }
+  get next() { return this.calls[this.made] ?? this.end; }
   /** Whether that is the end of the trip */
-  get lastCall() { return this.made >= this.calls.length - 1; }
+  get lastCall() { return !this.trip.open && this.made >= this.calls.length - 1; }
 
   /** Standing near enough to the next stop to call there, having run to it. */
   get canFinish() {
-    return this.moved && Math.abs(this.train.speed) < 0.01
+    return this.moved && this.next !== this.end && Math.abs(this.train.speed) < 0.01
       && Math.abs(this.next.mark - this.train.front) <= SCORE.finishWithin;
   }
 
@@ -90,6 +99,27 @@ export class Simulation {
       this.traffic.step();
     }
     this.time += DT;
+  }
+
+  /** Whether the train has just finished stopping at a station, in open mode. */
+  private stood(dt: number) {
+    this.standing = this.arrived && this.doors === null ? this.standing + dt : 0;
+    if (this.standing < SCORE.settle) return false;
+    this.standing = 0;
+    return true;
+  }
+
+  private ranPast() {
+    if (this.next === this.end) return false;
+    const past = this.train.front - this.next.mark;
+    return past > PLAN.missed || (this.trip.open && past > SCORE.finishWithin && this.train.speed > PLAN.through);
+  }
+
+  private watchEnd() {
+    const { train, end } = this;
+    if (Math.abs(train.speed) > 1) this.atEnd = false;
+    else if (this.doors !== null && this.next === this.destination) this.atEnd = true;
+    else if (this.next === this.end && this.moved && Math.abs(train.speed) < 0.01 && end.s - train.front < PLAN.end) this.atEnd = true;
   }
 
   private goOn() {
@@ -118,7 +148,7 @@ export class Simulation {
     signals.update(this.traffic ? [this.traffic] : []);
     this.moved ||= train.speed > 1;
     safety.step(dt);
-    if (this.score.step(dt, time, this.arrived, this.doors) && !this.score.result) {
+    if (this.score ? this.score.step(dt, time, this.arrived, this.doors) && !this.score.result : this.stood(dt)) {
       this.doors = PLAN.doors;
       train.doorsOpen = true;
     } else if (this.doors !== null) {
@@ -128,10 +158,11 @@ export class Simulation {
         train.doorsOpen = false;
         this.goOn();
       }
-    } else if (!this.lastCall && train.front > this.next.mark + PLAN.missed) {
-      this.score.miss();
+    } else if (!this.lastCall && this.ranPast()) {
+      this.score?.miss();
       this.goOn();
     }
+    if (trip.open) this.watchEnd();
 
     if (autopilot) {
       this.assisted = true;

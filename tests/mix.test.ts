@@ -117,7 +117,7 @@ describe('on a whole trip', () => {
     const listener = new Listener(sim);
     let bumps = 0;
     const wrong: number[] = [];
-    while (!sim.score.result && sim.time < 1500) {
+    while (!sim.score!.result && sim.time < 1500) {
       for (let i = 0; i < 8; i++) sim.step();
       const p = sim.route.position(sim.train.front - 10);
       const { levels, strikes } = listener.next({ x: p.x, y: p.y - 20, z: p.z + 5, right: [1, 0], still: false }, false);

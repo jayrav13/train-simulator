@@ -15,7 +15,7 @@ import { TrainView } from './render/train-view';
 import { soak } from './render/wet';
 import { World } from './render/world';
 import { readAddress, writeAddress } from './address';
-import type { Journey } from './network';
+import { stationOf, tidy, type Journey } from './network';
 import { prepare, regionOf, REGIONS, type Region } from './regions';
 import type { Rails, RouteFile } from './route-file';
 import type { RailCondition } from './sim/adhesion';
@@ -25,13 +25,13 @@ import { Simulation } from './sim/simulation';
 import { DT } from './sim/train';
 import { Career } from './ui/career';
 import { CareerPage } from './ui/career-page';
-import { DoneScreen } from './ui/done';
+import { DoneScreen, TurnScreen } from './ui/done';
 import { Hud } from './ui/hud';
 import { Loading } from './ui/loading';
 import { Menus } from './ui/menus';
 import { reverserLock } from './ui/navigation';
 import { SignalPanel } from './ui/signal-panel';
-import { TripChooser } from './ui/trip-chooser';
+import { nextTrip, TripChooser } from './ui/trip-chooser';
 
 const MOST_PIXELS = 6e6;
 
@@ -153,7 +153,7 @@ async function main() {
     run = { sim, view, leader, signals, group, choice, cues: new Cues(sim), listener: new Listener(sim, covers.map(({ at, half }) => {
       const [s] = route.locate([at]);
       return [s - half, s + half];
-    })), reported: false };
+    })), reported: false, turned: false };
     pause(false);
     if (loading.open) {
       // Draw it unseen until the ground photos around the train have arrived.
@@ -170,6 +170,8 @@ async function main() {
     choice: Journey; cues: Cues; listener: Listener;
     /** Whether the score has been shown and saved */
     reported: boolean;
+    /** Whether a run back has been offered since the train last came to the end of the line */
+    turned: boolean;
   };
   let run = null as Run | null;
   let owed = 0;
@@ -185,20 +187,27 @@ async function main() {
     }
     const { direction, route, trip } = prepare(file, journey);
     const mark = (id: string) => route.data.stations.find((s) => s.id === id)!.mark;
-    return { direction, track: route.data.track, metres: mark(journey.to) - mark(journey.from), schedule: trip.calls[trip.calls.length - 1].arrive };
+    return { direction, track: route.data.track, metres: mark(journey.to) - mark(journey.from), schedule: trip.open ? null : trip.calls[trip.calls.length - 1].arrive };
   }, (journey) => career.best(journey), begin, (open) => {
     // Without a trip in the address, reloading shows the main menu again.
     history.replaceState(null, '', open ? location.pathname : writeAddress(run!.choice, auto));
   });
-  const openMenu = () => { if (run!.sim.score.result) chooser.next(run!.choice); else chooser.change(); };
+  const openMenu = () => { if (run!.sim.score?.result || run!.sim.atEnd) chooser.next(run!.choice); else chooser.change(); };
   const done = new DoneScreen(() => begin(run!.choice), openMenu);
+  const turn = new TurnScreen(() => begin(nextTrip(regionOf(run!.choice.region), run!.choice)), openMenu);
   const finish = ({ sim, choice }: Run) => {
-    const result = sim.score.result!;
+    const { pattern } = choice;
+    const result = sim.score?.result;
+    // Open mode has no score to save.
+    if (!result || pattern === 'open') return;
     const best = career.best(choice);
-    if (!sim.assisted) career.add({ ...choice, at: new Date().toISOString(), train: 'acs-64-amfleet', rail: sim.train.rail, rules: SCORE.rules, result });
+    if (!sim.assisted) career.add({ ...choice, pattern, at: new Date().toISOString(), train: 'acs-64-amfleet', rail: sim.train.rail, rules: SCORE.rules, result });
     done.show(choice, result, best, !sim.assisted);
   };
-  const openCareer = () => careerPage.toggle(run!.choice);
+  const openCareer = () => {
+    const { choice } = run!;
+    careerPage.toggle(choice.pattern === 'open' ? tidy(regionOf(choice.region), { ...choice, pattern: 'express' }) : choice);
+  };
 
   let paused = false;
   const pause = (on: boolean) => { paused = on; };
@@ -299,12 +308,19 @@ async function main() {
     const held = !loading.open && !place.world.ready(camera.position);
     const note = paused ? 'Paused' : held ? 'Loading the line ahead' : '';
     if (status.textContent !== note) status.textContent = note;
-    const running = !paused && !held && !loading.open && !menus.reading && !chooser.open && !done.open && !careerPage.open;
+    const running = !paused && !held && !loading.open && !menus.reading && !chooser.open && !done.open && !turn.open && !careerPage.open;
     if (running) {
       if (!sim.autopilot) keyboard.update(dt);
       advance(dt);
     }
-    if (sim.score.result && !run.reported && !menus.reading && !chooser.open && !careerPage.open) {
+    if (!sim.atEnd) run.turned = false;
+    else if (!run.turned && !menus.reading && !chooser.open && !careerPage.open) {
+      run.turned = true;
+      const region = regionOf(run.choice.region);
+      const back = nextTrip(region, run.choice);
+      turn.show(stationOf(region, back.from)!.name, stationOf(region, back.to)!.name);
+    }
+    if (sim.score?.result && !run.reported && !menus.reading && !chooser.open && !careerPage.open) {
       run.reported = true;
       finish(run);
     }
@@ -348,7 +364,7 @@ async function main() {
           const gl = renderer.getContext();
           const pixel = new Uint8Array(4);
           const rows: { s: number; ms: number; calls: number; triangles: number }[] = [];
-          while (!sim.score.result && run!.sim === sim && performance.now() < end) {
+          while (!sim.score?.result && !sim.atEnd && run!.sim === sim && performance.now() < end) {
             const start = performance.now();
             frame(last + (rate * 1000) / 60);
             gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);

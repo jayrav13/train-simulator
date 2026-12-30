@@ -189,6 +189,10 @@ export const PLAN = {
   ahead: 260,
   /** Running this far past a stop on the way misses it, m */
   missed: 400,
+  /** In open mode, passing a station faster than this is running through it, m/s */
+  through: 4.5,
+  /** In open mode, standing this close to the last signal is the end of the line, m */
+  end: 800,
 };
 
 /** How a trip is scored. All of it is a game rule, not a railway standard. */

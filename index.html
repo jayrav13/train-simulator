@@ -114,8 +114,12 @@
     <form>
       <h1 id="trips-title">Choose your trip</h1>
       <p class="note" data-trips="note"></p>
+      <fieldset class="regions" data-trips="mode"><legend>Mode</legend>
+        <label><input type="radio" name="mode" value="career"><span>Career<small>A timetable and a score</small></span></label>
+        <label><input type="radio" name="mode" value="open"><span>Open<small>Just drive</small></span></label>
+      </fieldset>
       <fieldset class="regions" data-trips="region"><legend>Region</legend></fieldset>
-      <div class="heads" aria-hidden="true"><span>Start</span><span>Top score</span><span>Go to</span></div>
+      <div class="heads" aria-hidden="true"><span>Start</span><span data-trips="scores">Top score</span><span data-trips="goal">Go to</span></div>
       <div class="map" role="group" aria-label="Stations, north at the top" data-trips="map"></div>
       <fieldset class="regions" data-trips="pattern"><legend>Kind of trip</legend>
         <label><input type="radio" name="pattern" value="express"><span>Express<small>Nonstop</small></span></label>
@@ -136,6 +140,13 @@
       </dl>
       <table data-done="stops" hidden></table>
       <footer><button value="drive">Drive on</button><button value="retry">Retry</button><button class="main" value="menu">Main menu</button></footer>
+    </form>
+  </dialog>
+  <dialog id="turn" aria-labelledby="turn-title">
+    <form method="dialog">
+      <h1 id="turn-title" tabindex="-1">End of the line</h1>
+      <p class="note" data-turn="note"></p>
+      <footer><button value="drive">Drive on</button><button value="menu">Main menu</button><button class="main" value="back" data-turn="back"></button></footer>
     </form>
   </dialog>
   <dialog id="career" aria-labelledby="career-title">

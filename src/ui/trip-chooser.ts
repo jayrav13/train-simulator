@@ -1,9 +1,9 @@
-import { between, choices, possible, tidy, type Journey, type Network, type Pattern } from '../network';
+import { between, choices, endsOf, possible, tidy, type Journey, type Network, type Pattern } from '../network';
 import type { Direction } from '../route-file';
 import { distance, duration } from './units';
 
 /** What to say about a possible trip */
-export interface Summary { direction: Direction; track: string; metres: number; schedule: number }
+export interface Summary { direction: Direction; track: string; metres: number; /** Seconds; none in open mode */ schedule: number | null }
 
 type End = 'from' | 'to';
 
@@ -12,9 +12,17 @@ type End = 'from' | 'to';
  * back to where the train came from.
  */
 export function nextTrip(n: Network, { from, to, pattern }: Journey): Journey {
+  // Back from the end of the line: towards the other end.
+  if (pattern === 'open') return tidy(n, { region: n.id, from: to, to: from, pattern });
   const ids = choices(n).map((s) => s.id);
   const [a, b] = [ids.indexOf(from), ids.indexOf(to)];
   return tidy(n, { region: n.id, from: to, to: ids[b + Math.sign(b - a)] ?? from, pattern });
+}
+
+/** The other end, if the train would start at the one it heads for. */
+export function headFor(n: Network, from: string, to: string): string {
+  const [south, north] = endsOf(n).map((s) => s.id);
+  return from !== to ? to : from === south ? north : south;
 }
 
 /** Changing one end to the station at the other end swaps them, so the two always differ. */
@@ -40,6 +48,7 @@ export class TripChooser {
   private journey: Journey;
   /** Which way the player means to run, kept while they pick neighbouring stations */
   private pattern: Pattern = 'express';
+  private free = false;
   private listed: Network | null = null;
   /** There is no run to go back to at launch */
   private canClose = false;
@@ -72,13 +81,21 @@ export class TripChooser {
         this.show({ ...this.journey, pattern: this.pattern });
       });
     }
+    for (const input of this.part('mode').querySelectorAll('input')) {
+      input.addEventListener('change', () => {
+        this.free = input.value === 'open';
+        this.show({ ...this.journey, pattern: this.kind });
+      });
+    }
   }
 
   get open() { return this.dialog.open; }
 
+  private get kind() { return this.free ? 'open' as const : this.pattern; }
+
   private endToEnd(n: Network): Journey {
     const all = choices(n);
-    return tidy(n, { region: n.id, from: all[0].id, to: all[all.length - 1].id, pattern: this.pattern });
+    return tidy(n, { region: n.id, from: all[0].id, to: all[all.length - 1].id, pattern: this.kind });
   }
 
   private radio(group: string, value: string, name: string, pick: () => void, label = name) {
@@ -93,7 +110,12 @@ export class TripChooser {
   /** One row for each station, north at the top as on a map. */
   private list(n: Network) {
     this.listed = n;
-    const pick = (end: End, id: string) => () => this.show({ ...choose(this.journey, end, id), pattern: this.pattern });
+    const pick = (end: End, id: string) => () => {
+      const next = this.free
+        ? { ...this.journey, [end]: id, ...(end === 'from' && { to: headFor(n, id, this.journey.to) }) }
+        : choose(this.journey, end, id);
+      this.show({ ...next, pattern: this.kind });
+    };
     this.map.replaceChildren(...[...choices(n)].reverse().map(({ id, name }) => {
       const row = make('div', 'station');
       row.dataset.station = id;
@@ -109,28 +131,33 @@ export class TripChooser {
     const n = this.regions.find((r) => r.id === wanted.region)!;
     const journey = this.journey = tidy(n, wanted);
     if (n !== this.listed) this.list(n);
-    const picked: Record<string, string> = { region: n.id, from: journey.from, to: journey.to, pattern: journey.pattern };
+    const picked: Record<string, string> = { region: n.id, from: journey.from, to: journey.to, pattern: journey.pattern, mode: this.free ? 'open' : 'career' };
+    const ends = endsOf(n).map((s) => s.id);
     for (const input of this.dialog.querySelectorAll('input')) input.checked = picked[input.name] === input.value;
 
     // Light up the stretch to be run, and mark where the train calls.
     const ids = choices(n).map((s) => s.id);
     const [a, b] = [ids.indexOf(journey.from), ids.indexOf(journey.to)];
-    const calls = journey.pattern === 'local' ? between(n, journey.from, journey.to).map((s) => s.id) : [];
+    const calls = journey.pattern !== 'express' ? between(n, journey.from, journey.to).map((s) => s.id) : [];
     for (const row of this.map.querySelectorAll<HTMLElement>('.station')) {
       const id = row.dataset.station!;
       const i = ids.indexOf(id);
       row.classList.toggle('above', i >= Math.min(a, b) && i < Math.max(a, b));
       row.classList.toggle('below', i > Math.min(a, b) && i <= Math.max(a, b));
       row.classList.toggle('call', i === a || i === b || calls.includes(id));
+      // Open mode heads for either end, but not the one it starts at.
+      (row.lastElementChild as HTMLElement).hidden = this.free && (!ends.includes(id) || id === journey.from);
       const there = tidy(n, { ...journey, to: id, pattern: this.pattern });
-      const best = possible(n, there) ? this.best(there) : null;
+      const best = !this.free && possible(n, there) ? this.best(there) : null;
       const note = row.querySelector('.best')!;
       note.textContent = best === null ? '' : String(best);
       (note as HTMLElement).title = best === null ? '' : 'Your top score from the start you picked';
     }
 
     const way = between(n, journey.from, journey.to);
-    this.part('pattern').hidden = !way.length;
+    this.part('pattern').hidden = this.free || !way.length;
+    this.part('scores').textContent = this.free ? '' : 'Top score';
+    this.part('goal').textContent = this.free ? 'Toward' : 'Go to';
     this.part('local').textContent = way.length === 1 ? `Stops at ${way[0].name}` : `Stops at all ${way.length} stations between`;
     this.refresh();
   }
@@ -139,8 +166,12 @@ export class TripChooser {
   refresh() {
     const { journey } = this;
     const s = this.summary(journey);
+    if (this.free) {
+      this.part('about').textContent = s ? `${distance(s.metres)} ${s.direction} to the last station, track ${s.track}\nNo timetable, no score` : 'Loading the line…';
+      return;
+    }
     const best = this.best(journey);
-    this.part('about').textContent = `${s ? `${distance(s.metres)} ${s.direction}, track ${s.track}, due in ${duration(s.schedule)}` : 'Working out the timetable…'}\n${best === null ? 'No score yet' : `Top score ${best}`}`;
+    this.part('about').textContent = `${s ? `${distance(s.metres)} ${s.direction}, track ${s.track}, due in ${duration(s.schedule ?? 0)}` : 'Working out the timetable…'}\n${best === null ? 'No score yet' : `Top score ${best}`}`;
   }
 
   /** `note` explains why the player is here, such as an address that did not work. */
@@ -148,13 +179,14 @@ export class TripChooser {
   change() { this.ask('Main menu', 'Your trip is paused. Starting another one ends it.', true); }
   /** Offer the trip that follows on from a finished one. */
   next(done: Journey) {
-    this.journey = nextTrip(this.regions.find((r) => r.id === done.region)!, { ...done, pattern: this.pattern });
+    this.journey = nextTrip(this.regions.find((r) => r.id === done.region)!, { ...done, pattern: this.kind });
     this.ask('Choose your next trip', '', true);
   }
   /** Remember the trip being driven, however it was started. */
   driving(j: Journey) {
     this.journey = j;
-    if (between(this.regions.find((r) => r.id === j.region)!, j.from, j.to).length) this.pattern = j.pattern;
+    this.free = j.pattern === 'open';
+    if (j.pattern !== 'open' && between(this.regions.find((r) => r.id === j.region)!, j.from, j.to).length) this.pattern = j.pattern;
   }
 
   private ask(title: string, note: string, canClose = false) {

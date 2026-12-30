@@ -8,6 +8,8 @@ export interface Call { station: string; arrive: number; depart: number }
 
 /** One run: where it starts, where it calls, and what is in its way. */
 export interface Trip {
+  /** Driving freely: the stops are only places where the doors can open, and their times mean nothing */
+  open: boolean;
   from: string;
   /** In order; the last is the destination */
   calls: Call[];
@@ -20,11 +22,11 @@ export interface Trip {
 
 export const trainOf = (coaches: number): VehicleSpec[] => [ACS64, ...Array<VehicleSpec>(coaches).fill(AMFLEET)];
 
-export interface Wish { from: string; calls: string[]; coaches: number; holds?: { signal: string; seconds: number } }
+export interface Wish { from: string; calls: string[]; coaches: number; holds?: { signal: string; seconds: number }; open?: boolean }
 
 const round = (seconds: number) => Math.ceil(seconds / PLAN.round) * PLAN.round;
 
-export function planTrip(route: Route, { from, calls, coaches, holds }: Wish): Trip {
+export function planTrip(route: Route, { from, calls, coaches, holds, open = false }: Wish): Trip {
   const mark = (id: string) => {
     const s = route.data.stations.find((x) => x.id === id);
     if (!s) throw new Error(`Trip names an unknown station: ${id}`);
@@ -42,7 +44,7 @@ export function planTrip(route: Route, { from, calls, coaches, holds }: Wish): T
     return { station, arrive, depart: time };
   });
   return {
-    from, calls: list, coaches,
+    open, from, calls: list, coaches,
     held: holds ? [{ name: holds.signal, clearAt: holds.seconds }] : [],
     traffic: { ahead: PLAN.ahead },
   };

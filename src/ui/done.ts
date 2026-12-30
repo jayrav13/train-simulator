@@ -7,6 +7,34 @@ import { duration, lateness, offMark } from './units';
 /** How a stop went: against the timetable, and against the mark. */
 export const stopNotes = ({ late, off }: Stop) => (off === null ? ['', 'Missed'] : [lateness(late), offMark(off)]);
 
+/** Offers a run back at the end of the line, in open mode. */
+export class TurnScreen {
+  private readonly dialog = document.querySelector<HTMLDialogElement>('#turn')!;
+  private showing = false;
+
+  constructor(back: () => void, menu: () => void) {
+    this.dialog.addEventListener('close', () => {
+      this.showing = false;
+      if (this.dialog.returnValue === 'back') back();
+      else if (this.dialog.returnValue === 'menu') menu();
+    });
+  }
+
+  /** Stays true until the choice has been acted on. */
+  get open() { return this.showing; }
+
+  /** `at` is the last station and `other` the one at the far end. */
+  show(at: string, other: string) {
+    this.dialog.querySelector('[data-turn=note]')!.textContent = `The line is not modelled beyond ${at}, and its last signal stays red.`;
+    this.dialog.querySelector('[data-turn=back]')!.textContent = `Run back to ${other}`;
+    this.dialog.returnValue = '';
+    this.showing = true;
+    this.dialog.showModal();
+    // Not a button, so that a driving key pressed late does not choose.
+    this.dialog.querySelector('h1')!.focus();
+  }
+}
+
 /** The screen shown when a trip is finished. */
 export class DoneScreen {
   private readonly dialog = document.querySelector<HTMLDialogElement>('#done')!;

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { journeys } from '../src/network';
+import { journeys, openRuns } from '../src/network';
 import { prepare, regionOf, REGIONS } from '../src/regions';
 import { Simulation } from '../src/sim/simulation';
 import { versionHtml } from '../src/version';
@@ -8,7 +8,7 @@ import { infoHtml, SECTIONS } from '../src/ui/info';
 
 const page = readFileSync('index.html', 'utf8');
 
-it.each(REGIONS.flatMap(journeys))('fills in every figure and section from $from to $to, $pattern', (journey) => {
+it.each(REGIONS.flatMap((r) => [...journeys(r), ...openRuns(r)]))('fills in every figure and section from $from to $to, $pattern', (journey) => {
   const file = JSON.parse(readFileSync(`public/route/${journey.region}/route.json`, 'utf8'));
   const { route, trip } = prepare(file, journey);
   const html = infoHtml(new Simulation(route, trip), regionOf(journey.region));

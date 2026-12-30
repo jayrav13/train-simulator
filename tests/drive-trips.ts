@@ -22,7 +22,7 @@ export function driveTrips(id: string, way: Direction) {
     const seen = new Set<string>();
     let overFor = 0;
     let longest = 0;
-    while (!sim.score.result) {
+    while (!sim.score!.result) {
       sim.step();
       const { cab } = sim.safety;
       seen.add(cab.name);
@@ -32,8 +32,8 @@ export function driveTrips(id: string, way: Direction) {
       if (sim.traffic && train.front > sim.traffic.rear) throw new Error('collision');
       if (sim.time > 1500) throw new Error(`stuck at ${train.front}`);
     }
-    expect(sim.score.stops.map((x) => x.station)).toEqual(trip.calls.map((c) => c.station));
-    for (const [i, { late, off }] of sim.score.stops.entries()) {
+    expect(sim.score!.stops.map((x) => x.station)).toEqual(trip.calls.map((c) => c.station));
+    for (const [i, { late, off }] of sim.score!.stops.entries()) {
       expect(Math.abs(off!)).toBeLessThan(1);
       // The timetable leaves a little room, but not so much that time does not matter.
       expect(late).toBeLessThan(-15);

@@ -11,7 +11,7 @@ const route = new Route({ ...base, stations: [station('A', 1000), station('B', 5
 
 /** Run a little, then stand `off` metres past the mark (negative: short) with a brake setting for a few seconds. */
 function stand(off: number, brake: number, emergency = false) {
-  const sim = new Simulation(route, { from: 'A', calls: [{ station: 'B', arrive: 300, depart: 340 }], coaches: 7, held: [], traffic: null });
+  const sim = new Simulation(route, { open: false, from: 'A', calls: [{ station: 'B', arrive: 300, depart: 340 }], coaches: 7, held: [], traffic: null });
   const { train } = sim;
   const run = (seconds: number) => { for (let i = 0; i < seconds / DT; i++) sim.step(); };
   Object.assign(train.controls, { brake: 0, throttle: 1 });
@@ -27,19 +27,20 @@ function stand(off: number, brake: number, emergency = false) {
 }
 
 it.each([-49, 49])('ends the trip %d m from the mark with the brake fully on, without stop points', (off) => {
-  expect(stand(off, 1).score.result).toMatchObject({ stop: 0 });
+  expect(stand(off, 1).score!.result).toMatchObject({ stop: 0 });
 });
 it('lets the driver move closer while the brake is not fully on', () => {
   const sim = stand(-40, 0.5);
   expect(sim.canFinish).toBe(true);
-  expect(sim.score.result).toBeNull();
+  expect(sim.score!.result).toBeNull();
 });
-it('counts an emergency stop', () => expect(stand(-20, 0.5, true).score.result).not.toBeNull());
-it.each([-51, 51])('does not end %d m away', (off) => expect(stand(off, 1).score.result).toBeNull());
+it('counts an emergency stop', () => expect(stand(-20, 0.5, true).score!.result).not.toBeNull());
+it.each([-51, 51])('does not end %d m away', (off) => expect(stand(off, 1).score!.result).toBeNull());
 
 it('changes nothing about the score when driving on after arriving', () => {
   const sim = stand(-3, 1);
-  const { score, train } = sim;
+  const { train } = sim;
+  const score = sim.score!;
   const before = structuredClone(score.result);
   expect(before).not.toBeNull();
   Object.assign(train.controls, { brake: 0, throttle: 1 });
@@ -55,7 +56,7 @@ it('changes nothing about the score when driving on after arriving', () => {
 describe('a stop on the way', () => {
   const far = new Route({ ...base, stations: [station('A', 1000), station('B', 3000), station('C', 9000)] });
   const local = () => new Simulation(far, {
-    from: 'A', calls: [{ station: 'B', arrive: 200, depart: 240 }, { station: 'C', arrive: 600, depart: 640 }], coaches: 7, held: [], traffic: null,
+    open: false, from: 'A', calls: [{ station: 'B', arrive: 200, depart: 240 }, { station: 'C', arrive: 600, depart: 640 }], coaches: 7, held: [], traffic: null,
   });
   const run = (sim: Simulation, seconds: number) => { for (let i = 0; i < seconds / DT; i++) sim.step(); };
   const pull = (sim: Simulation) => { Object.assign(sim.train.controls, { brake: 0, throttle: 1 }); run(sim, 30); };
@@ -77,8 +78,8 @@ describe('a stop on the way', () => {
     expect(sim.doors).toBeNull();
     expect(sim.next.id).toBe('C');
     expect(sim.train.speed).toBeGreaterThan(1);
-    expect(sim.score.stops).toHaveLength(1);
-    expect(sim.score.result).toBeNull();
+    expect(sim.score!.stops).toHaveLength(1);
+    expect(sim.score!.result).toBeNull();
   });
   it('is missed by running far past it', () => {
     const sim = local();
@@ -89,6 +90,6 @@ describe('a stop on the way', () => {
     move(sim, 3000 + PLAN.missed + 1);
     run(sim, 0.2);
     expect(sim.next.id).toBe('C');
-    expect(sim.score.stops).toEqual([{ station: 'B', late: 0, off: null }]);
+    expect(sim.score!.stops).toEqual([{ station: 'B', late: 0, off: null }]);
   });
 });

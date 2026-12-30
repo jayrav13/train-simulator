@@ -20,6 +20,7 @@
 - System sounds are short cues, friendly and quick like a chess.com move, never background noise. The train's own sounds may run on, always in the `train` group so they can be muted: `Listener` (`src/audio/mix.ts`) decides loudness and pitch without any audio, so it can be tested, and `Engine` (`src/audio/engine.ts`) makes them. `Cues` (`src/audio/cues.ts`) decides when, `src/audio/sounds.ts` how and in which group, `system` or `train`; a new one also goes in the Sounds table in Info.
 - Vehicle constants live in `src/sim/config.ts`, each tagged `[sourced]` with the source, or `[estimated]`.
 - Every third-party asset goes in `assets/CREDITS.md`.
+- `npm test` compiles `src/sim` and the region files to plain modules first (`vitest.config.ts`), as Vitest makes them eight times slower. `npx vitest` without `run` does not.
 
 ## Workflow
 

@@ -1,11 +1,10 @@
-import { SAFETY, SCORE } from '../sim/config';
+import { SAFETY } from '../sim/config';
 import type { Advice } from '../sim/advice';
 import type { Alarm, Countdown, Safety } from '../sim/safety';
 import type { Simulation } from '../sim/simulation';
 import { total } from '../sim/score';
 import { MPH } from '../sim/units';
-import { Dial } from './dial';
-import { heading, reverserLock } from './navigation';
+import { heading, needsReverse, reverserLock } from './navigation';
 import { distance, duration } from './units';
 
 /** `cab` and `track` are the limits in force, mph. */
@@ -43,7 +42,6 @@ const PENALTY: Record<Alarm, string> = {
 
 export class Hud {
   private readonly out: Record<string, HTMLElement> = {};
-  private readonly dials: Record<string, Dial> = {};
   private slipUntil = 0;
   private roughUntil = 0;
   private message = '';
@@ -51,7 +49,6 @@ export class Hud {
 
   constructor(root: HTMLElement) {
     root.querySelectorAll<HTMLElement>('[data-hud]').forEach((e) => { this.out[e.dataset.hud!] = e; });
-    root.querySelectorAll<SVGElement>('[data-dial]').forEach((e) => { this.dials[e.dataset.dial!] = new Dial(e); });
   }
 
   private set(key: string, text: string) {
@@ -83,23 +80,22 @@ export class Hud {
     this.out[`${key}Bar`].style.width = `${(time.left / time.total) * 100}%`;
   }
 
-  /** How the trip is going: the score it is heading for, and each part of it. */
+  /** The score the trip is heading for, with whatever is costing points, and its parts for the menu. */
   private score({ score, train, calls }: Simulation) {
-    this.out.scoring.hidden = !score || score.result !== null;
+    this.out.scoring.hidden = !score;
+    this.out.scoreParts.hidden = !score || score.result !== null;
     if (!score) return;
     const { points, result, late } = score;
-    this.set('score', String(total(points)));
-    // The final score has a screen of its own. After that nothing counts.
-    if (result) return;
-    this.set('scoreLabel', 'Heading for');
+    this.out.scoring.classList.toggle('over', result !== null);
+    this.set('score', result ? '' : String(total(points)));
+    this.set('scoreLabel', result ? 'Driving on' : 'Heading for');
     if (score.rough) this.roughUntil = train.time + 1;
     const rough = train.time < this.roughUntil;
-    this.set('timeNote', late > 0.5 ? `${duration(late)} late` : `${duration(late)} in hand`);
-    this.set('smoothNote', rough ? 'Too rough' : points.smooth >= SCORE.smooth * 0.9 ? 'Gentle' : `${points.smooth - SCORE.smooth} points`);
-    this.set('stopNote', calls.length > 1 ? `${score.stops.length} of ${calls.length} done` : 'To come');
-    this.out.smoothPart.classList.toggle('losing', rough);
-    this.out.timePart.classList.toggle('losing', late > 0.5);
-    for (const part of ['time', 'smooth', 'stop'] as const) this.out[`${part}Bar`].style.width = `${(points[part] / SCORE[part]) * 100}%`;
+    const slow = late > 0.5;
+    this.set('scoreNote', result ? 'Not scored' : rough ? 'Too rough' : `${duration(late)} ${slow ? 'late' : 'in hand'}`);
+    this.out.scoring.classList.toggle('losing', !result && (rough || slow));
+    const stops = calls.length > 1 ? `, ${score.stops.length} of ${calls.length} made` : '';
+    this.set('scoreParts', `Heading for: time ${points.time}, smooth ${points.smooth}, stop ${points.stop}${stops}`);
   }
 
   /** Stops made or missed when last looked at */
@@ -138,7 +134,7 @@ export class Hud {
     this.set('next', next ? `${next.mph} mph in ${distance(next.s - front)}` : 'no change ahead');
 
     const { origin, destination, next: call } = sim;
-    this.set('trip', sim.trip.open ? `Toward ${destination.name}` : sim.score!.result ? 'Driving on, not scored' : `${origin.name} to ${destination.name}`);
+    this.set('trip', sim.trip.open ? `Toward ${destination.name}` : `${origin.name} to ${destination.name}`);
     const { away, place, hint } = heading(sim);
     this.set('away', away);
     this.set('place', place);
@@ -146,7 +142,7 @@ export class Hud {
     const via = route.data.stations.find((st) => st.mark > front && st.mark > origin.mark && st.mark < call.mark);
     const at = sim.calls.indexOf(call);
     const then = at < 0 ? undefined : sim.calls[at + 1];
-    this.out.via.hidden = this.out.viaLabel.hidden = !via && !then;
+    this.out.viaPart.hidden = !via && !then;
     this.set('viaLabel', via ? 'Passing' : 'Then');
     if (via) this.set('via', `${via.name} in ${distance(via.mark - front)}, no stop`);
     else if (then) this.set('via', then.name);
@@ -176,22 +172,24 @@ export class Hud {
     this.out.bell.classList.toggle('on', bell);
     this.out.sand.classList.toggle('on', c.sand);
     this.out.compressor.classList.toggle('on', brakes.compressor);
-    this.out.railButton.dataset.rail = train.rail;
     this.set('rail', train.rail === 'leaves' ? 'Leaves' : train.rail === 'wet' ? 'Wet' : 'Dry');
     this.set('direction', c.reverser === 1 ? 'Forward' : 'Reverse');
+    this.set('directionNow', c.reverser === 1 ? 'Forward' : 'Reverse');
     const lock = reverserLock(train);
     const direction = this.out.directionButton;
+    direction.hidden = !needsReverse(sim);
     direction.dataset.reverse = String(c.reverser === -1);
     direction.setAttribute('aria-disabled', String(lock !== null));
     const title = lock ?? 'Change direction';
     if (direction.title !== title) direction.title = title;
     this.set('throttleValue', `${Math.round(c.throttle * 100)}%`);
-    this.set('brakeValue', c.emergency ? 'EMERGENCY' : train.penalty ? 'PENALTY' : `${Math.round(c.brake * 100)}%`);
+    this.set('brakeValue', c.emergency ? 'Emergency' : train.penalty ? 'Penalty' : `${Math.round(c.brake * 100)}%`);
     this.set('independentValue', `${Math.round(c.independent * 100)}%`);
     this.out.brakeValue.classList.toggle('forced', c.emergency || train.penalty);
-    this.dials.throttle.set(c.throttle);
-    this.dials.brake.set(c.emergency ? 1 : c.brake);
-    this.dials.independent.set(c.independent);
+    const bar = (key: string, value: number) => { this.out[key].style.width = `${value * 100}%`; };
+    bar('throttleBar', c.throttle);
+    bar('brakeBar', c.emergency ? 1 : c.brake);
+    bar('independentBar', c.independent);
     this.set('fps', `${fps.toFixed(0)} fps`);
   }
 }

@@ -46,13 +46,15 @@ export class SignalPanel {
   private readonly name = this.root.querySelector<HTMLElement>('[data-signal=name]')!;
   private readonly away = this.root.querySelector<HTMLElement>('[data-signal=away]')!;
   private readonly reason = this.root.querySelector<HTMLElement>('[data-signal=reason]')!;
-  private readonly ahead = this.root.querySelector<HTMLElement>('[data-signal=ahead]')!;
-  private readonly strip = this.root.querySelector<HTMLElement>('.strip')!;
+  private readonly ahead = document.querySelector<HTMLElement>('[data-signal=ahead]')!;
+  private readonly traffic = document.querySelector<HTMLElement>('[data-signal=traffic]')!;
+  private readonly strip = this.root.querySelector<SVGElement>('.strip')!;
+  private hidden = false;
   private readonly marks: { g: SVGGElement; dot: SVGCircleElement; second: SVGPathElement; text: SVGTextElement }[] = [];
   private readonly train: SVGRectElement;
 
   constructor() {
-    const svg = this.strip.querySelector('svg')!;
+    const svg = this.strip;
     const add = <K extends keyof SVGElementTagNameMap>(parent: Element, tag: K, attributes: Record<string, string | number>) => {
       const e = document.createElementNS(SVG, tag);
       for (const [k, v] of Object.entries(attributes)) e.setAttribute(k, String(v));
@@ -72,7 +74,11 @@ export class SignalPanel {
     }
   }
 
-  toggleStrip() { this.strip.hidden = !this.strip.hidden; }
+  /** Real drivers cannot see the train ahead, so its distance goes with the strip. */
+  toggleStrip() {
+    this.hidden = !this.hidden;
+    this.strip.style.display = this.traffic.style.display = this.hidden ? 'none' : '';
+  }
 
   update({ signals, train, traffic }: Simulation) {
     const { front } = train;
@@ -82,7 +88,7 @@ export class SignalPanel {
     this.set(this.away, o.site ? `in ${distance(o.site.s - front)}` : '');
     this.set(this.reason, explain(o));
     this.head.setAttribute('aria-label', o.site ? LAMP_NAME[o.lamp] : 'No signal');
-    if (this.strip.hidden) return;
+    if (this.hidden) return;
 
     const x = (s: number) => LEFT + ((s - front) / SPAN) * (WIDTH - LEFT);
     const near = signals.sites.slice(o.index, o.index + this.marks.length).filter((site) => site.s - front < SPAN);
@@ -105,7 +111,7 @@ export class SignalPanel {
       this.train.setAttribute('x', x(traffic.rear).toFixed(1));
       this.train.setAttribute('width', Math.max(x(traffic.front) - x(traffic.rear), 10).toFixed(1));
     }
-    this.set(this.ahead, traffic && gap > 0 ? `Train ahead: ${distance(gap)}` : 'No train ahead');
+    this.set(this.ahead, traffic && gap > 0 ? distance(gap) : 'None');
   }
 
   private set(e: Element, text: string) { if (e.textContent !== text) e.textContent = text; }

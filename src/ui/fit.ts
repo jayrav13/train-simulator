@@ -1,0 +1,30 @@
+/**
+ * What does not fit on the screen while driving: panels that overlap or leave the window, and
+ * text that is cut off. For checks in development builds, where it is `sim.fit()`.
+ */
+export function misfits(): string[] {
+  const found = new Set<string>();
+  const seen = (e: Element) => {
+    const { width, height } = e.getBoundingClientRect();
+    return width > 0 && height > 0 && getComputedStyle(e).visibility !== 'hidden';
+  };
+  const name = (e: Element) => e.id || (e as HTMLElement).dataset.hud || (e as HTMLElement).dataset.signal || e.className || e.tagName;
+  const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].filter(seen);
+
+  const boxes = all('#trip, #corner > *, #desk, #details, #help, .alerts > *, .lamps .on').map((e) => ({ e, r: e.getBoundingClientRect() }));
+  boxes.forEach(({ e, r }, i) => {
+    if (r.left < 0 || r.top < 0 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) found.add(`${name(e)} leaves the window`);
+    for (const { e: other, r: q } of boxes.slice(i + 1)) {
+      if (r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1) found.add(`${name(e)} overlaps ${name(other)}`);
+    }
+  });
+  for (const part of all('.levers > *, .pace, #signal, #details, #trip, .score, #menu-button, .alerts > *')) {
+    const q = part.getBoundingClientRect();
+    for (const e of part.querySelectorAll<HTMLElement>(':not(svg *)')) {
+      if (!seen(e)) continue;
+      const r = e.getBoundingClientRect();
+      if (r.left < q.left - 1 || r.right > q.right + 1 || r.top < q.top - 1 || r.bottom > q.bottom + 1) found.add(`${name(e)} sticks out of ${name(part)}`);
+    }
+  }
+  return [...found];
+}

@@ -1,6 +1,9 @@
 import type { Train } from '../sim/train';
 import { clamp } from '../sim/units';
 
+/** Keys that still work while a page is open. In the menu, those of its own buttons. */
+const OWN: Record<string, string[]> = { info: ['KeyI'], career: ['KeyC'], menu: ['KeyN', 'KeyC', 'KeyO', 'KeyI', 'KeyH'] };
+
 /** Held keys move the levers; pressed keys trigger actions. */
 export class Keyboard {
   private readonly held = new Set<string>();
@@ -15,12 +18,14 @@ export class Keyboard {
         if (!e.repeat) actions[e.code]?.();
         return;
       }
-      // While a page is open, only its own key works; the rest scroll or type as normal.
-      if (document.querySelector('dialog[open]')) {
-        const own = document.querySelector('#info[open]') ? 'KeyI' : document.querySelector('#career[open]') ? 'KeyC' : null;
-        if (e.code === own && !e.repeat) actions[own]?.();
+      // While a page is open, only its own keys work; the rest scroll or type as normal.
+      const page = document.querySelector('dialog[open]');
+      if (page) {
+        if (OWN[page.id]?.includes(e.code) && !e.repeat) actions[e.code]?.();
         return;
       }
+      // Or the browser would close the menu with the same press that opens it.
+      if (e.code === 'Escape') e.preventDefault();
       this.held.add(e.code);
       const { train } = this;
       if (e.repeat || !train) return;

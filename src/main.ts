@@ -26,6 +26,7 @@ import { DT } from './sim/train';
 import { Career } from './ui/career';
 import { CareerPage } from './ui/career-page';
 import { DoneScreen, TurnScreen } from './ui/done';
+import { misfits } from './ui/fit';
 import { Hud } from './ui/hud';
 import { Loading } from './ui/loading';
 import { Menus } from './ui/menus';
@@ -212,11 +213,18 @@ async function main() {
   let paused = false;
   const pause = (on: boolean) => { paused = on; };
   const look = (m: CameraMode) => () => { cameras.mode = m; };
+  const RAILS = ['dry', 'wet', 'leaves'] as const;
+  const weather = [...document.querySelectorAll<HTMLInputElement>('#menu [name=rail]')];
+  const showRail = () => { for (const input of weather) input.checked = input.value === run!.sim.train.rail; };
+  for (const [i, input] of weather.entries()) input.addEventListener('change', () => { run!.sim.train.rail = RAILS[i]; });
   const changeRail = () => {
-    const order = ['dry', 'wet', 'leaves'] as const;
     const { train } = run!.sim;
-    train.rail = order[(order.indexOf(train.rail) + 1) % order.length];
+    train.rail = RAILS[(RAILS.indexOf(train.rail) + 1) % RAILS.length];
+    showRail();
   };
+  const showMenu = () => { showRail(); menus.openMenu(); };
+  /** For what the menu leads to: it makes way. */
+  const leave = (action: () => void) => () => { menus.closeMenu(); action(); };
   const changeDirection = () => {
     const { train } = run!.sim;
     const lock = reverserLock(train);
@@ -239,23 +247,24 @@ async function main() {
     button(`#${group}-sounds`, toggle);
     return toggle;
   });
-  button('#rail-button', changeRail);
   button('#direction-button', changeDirection);
-  button('#trips-button', openMenu);
-  button('#career-button', openCareer);
+  button('#menu-button', showMenu);
   const actions: Record<string, () => void> = {
     Digit1: look('chase'), Digit2: look('front'), Digit3: look('trackside'),
     KeyO: changeRail,
     KeyR: changeDirection,
     KeyZ: () => run!.sim.safety.acknowledge(),
     KeyT: () => signalPanel.toggleStrip(),
-    KeyH: () => menus.toggleHelp(),
-    KeyI: () => menus.toggleInfo(),
-    KeyC: openCareer,
-    KeyN: openMenu,
+    KeyG: () => menus.toggleDetails(),
+    KeyH: leave(() => menus.toggleHelp()),
+    KeyI: leave(() => menus.toggleInfo()),
+    KeyC: leave(openCareer),
+    KeyN: leave(openMenu),
+    Escape: showMenu,
     KeyP: () => pause(!paused),
     KeyB: () => { run!.listener.bell = !run!.listener.bell; },
   };
+  for (const [id, key] of [['trips', 'KeyN'], ['career', 'KeyC'], ['info', 'KeyI'], ['help', 'KeyH']]) button(`#${id}-button`, actions[key]);
   // Nothing to act on until the first trip has begun.
   const keyboard = new Keyboard({
     ...Object.fromEntries(Object.entries(actions).map(([key, act]) => [key, () => { if (run && !loading.open) act(); }])),
@@ -313,6 +322,8 @@ async function main() {
       if (!sim.autopilot) keyboard.update(dt);
       advance(dt);
     }
+    // The result has the screen to itself.
+    document.body.classList.toggle('arrived', done.open || turn.open);
     if (!sim.atEnd) run.turned = false;
     else if (!run.turned && !menus.reading && !chooser.open && !careerPage.open) {
       run.turned = true;
@@ -350,6 +361,7 @@ async function main() {
       sim: {
         get world() { return run!.sim; },
         get train() { return run!.sim.train; },
+        fit: misfits,
         cameras, sounds, renderer, camera, scene, picture, sky,
         /**
          * Let the scripted driver finish the trip while timing every frame, including the graphics

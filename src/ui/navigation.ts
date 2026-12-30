@@ -10,6 +10,13 @@ export function reverserLock(train: Train): string | null {
   return null;
 }
 
+/** Whether to offer the direction: while in reverse, or when a stop was overshot and backing up is worth it. */
+export function needsReverse({ trip: { open }, next, doors, train, score }: Pick<Simulation, 'next' | 'doors' | 'train'> & { trip: { open: boolean }; score: { result: unknown } | null }): boolean {
+  if (train.controls.reverser === -1) return true;
+  if (doors !== null || score?.result || (open && train.speed > PLAN.through)) return false;
+  return train.front - next.mark > SCORE.stopNone;
+}
+
 export interface Heading { away: string; place: string; hint: string }
 
 /** Where the next stop is, and what to do if the train is standing near it or has passed it. */

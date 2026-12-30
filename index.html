@@ -27,89 +27,83 @@
       <b data-hud="slowLeft"></b>
       <div class="time"><s data-hud="slowBar"></s></div>
     </div>
-  </div>
-  <section class="panel" id="trip" aria-labelledby="trip-title">
-    <header><h2 id="trip-title" data-hud="trip"></h2><button id="trips-button" type="button" aria-haspopup="dialog">Main menu <kbd>N</kbd></button></header>
-    <p class="away"><b data-hud="away"></b> <span data-hud="place"></span></p>
     <p class="hint" data-hud="hint" role="status"></p>
-    <dl class="details">
-      <dt>Next limit</dt><dd data-hud="next"></dd>
-      <dt data-hud="viaLabel">Passing</dt><dd data-hud="via"></dd>
-    </dl>
-    <div class="score" data-hud="scoring" role="group" aria-label="Score">
-      <p><b data-hud="score"></b><small data-hud="scoreLabel"></small></p>
-      <div data-hud="timePart"><span>Time</span><div class="time"><s data-hud="timeBar"></s></div><small data-hud="timeNote"></small></div>
-      <div data-hud="smoothPart"><span>Smooth</span><div class="time"><s data-hud="smoothBar"></s></div><small data-hud="smoothNote"></small></div>
-      <div data-hud="stopPart"><span>Stop</span><div class="time"><s data-hud="stopBar"></s></div><small data-hud="stopNote"></small></div>
-    </div>
+  </div>
+  <section class="panel" id="trip" aria-label="Next stop">
+    <p class="away"><b data-hud="away"></b> <span data-hud="place"></span></p>
+    <p class="fact"><small>Next limit</small><span data-hud="next"></span></p>
+    <p class="fact" data-hud="viaPart"><small data-hud="viaLabel"></small><span data-hud="via"></span></p>
   </section>
-  <section class="panel" id="train" aria-label="Speed">
-    <div class="speed"><b data-hud="speed">0</b><span>mph</span>
-      <div class="limits" data-hud="limits">
-        <p class="by-signal">Signal<i data-hud="cabLimit">0</i></p>
-        <p class="by-track">Track<i data-hud="limit">0</i></p>
+  <div id="corner">
+    <section class="panel score" data-hud="scoring" aria-label="Score"><b data-hud="score"></b><p><small data-hud="scoreLabel"></small><span data-hud="scoreNote"></span></p></section>
+    <button id="menu-button" type="button" aria-haspopup="dialog">Menu <kbd>Esc</kbd></button>
+  </div>
+  <div id="bottom">
+    <div class="lamps"><span class="warn" data-hud="slip">Wheel slip</span><span data-hud="sand">Sand</span><span data-hud="horn">Horn</span><span data-hud="bell">Bell</span><span data-hud="compressor">Compressor</span></div>
+    <section class="panel" id="details" aria-label="Details" hidden>
+      <dl>
+        <div title="Pull of the motors, or their braking"><dt>Motors</dt><dd data-hud="effort"></dd></div>
+        <div title="Equalizing reservoir, psi"><dt>Equal.</dt><dd data-hud="equalizing"></dd></div>
+        <div title="Brake pipe at the front, psi"><dt>Pipe</dt><dd data-hud="pipe"></dd></div>
+        <div title="Brake pipe at the back, psi"><dt>Last car</dt><dd data-hud="last"></dd></div>
+        <div title="Brake cylinders of the last coach, psi"><dt>Car cyl.</dt><dd data-hud="cylinder"></dd></div>
+        <div title="Brake cylinders of the locomotive, psi"><dt>Loco cyl.</dt><dd data-hud="loco"></dd></div>
+        <div title="Main reservoir, psi"><dt>Main</dt><dd data-hud="main"></dd></div>
+        <div title="Slope under the train"><dt>Grade</dt><dd data-hud="grade"></dd></div>
+        <div><dt>Rail</dt><dd data-hud="rail"></dd></div>
+        <div data-signal="traffic"><dt>Train ahead</dt><dd data-signal="ahead"></dd></div>
+        <div><dt>Direction</dt><dd data-hud="direction"></dd></div>
+      </dl>
+    </section>
+    <section class="panel" id="desk" aria-label="Driving desk">
+      <div class="levers">
+        <div class="power"><h2>Power</h2><output data-hud="throttleValue"></output><div class="time"><s data-hud="throttleBar"></s></div></div>
+        <div class="brake"><h2>Brake</h2><output data-hud="brakeValue"></output><div class="time"><s data-hud="brakeBar"></s></div></div>
+        <div class="brake"><h2>Loco brake</h2><output data-hud="independentValue"></output><div class="time"><s data-hud="independentBar"></s></div></div>
+        <button id="details-button" type="button" aria-expanded="false" aria-controls="details">Details <kbd>G</kbd></button>
+        <button id="direction-button" type="button" data-hud="directionButton" hidden>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17V3.5M4.5 9L10 3.5 15.5 9"/></svg><span data-hud="directionNow"></span> <kbd>R</kbd>
+        </button>
       </div>
-    </div>
-    <div class="cab" title="Cab signal" data-hud="cab"></div>
-  </section>
-  <section class="panel" id="dials" aria-label="Engine">
-    <div class="row">
-      <div class="power"><h2>Power</h2><svg data-dial="throttle"></svg><output data-hud="throttleValue"></output></div>
-      <div class="brake"><h2>Brake</h2><svg data-dial="brake"></svg><output data-hud="brakeValue"></output></div>
-      <div class="brake"><h2>Loco brake</h2><svg data-dial="independent"></svg><output data-hud="independentValue"></output></div>
-    </div>
-    <div class="row settings">
-      <p title="Pull of the motors, or their braking"><small>Motors</small><span data-hud="effort"></span></p>
-      <button id="rail-button" type="button" title="Change the rail and weather" data-hud="railButton">
-        <svg viewBox="0 0 20 20" aria-hidden="true">
-          <g class="dry"><circle cx="10" cy="10" r="3.6"/><path d="M10 1.5v2.6M10 15.9v2.6M1.5 10h2.6M15.9 10h2.6M4 4l1.8 1.8M14.2 14.2L16 16M16 4l-1.8 1.8M5.8 14.2L4 16"/></g>
-          <path class="wet" d="M10 2.5C7 7 5 9.3 5 12.2a5 5 0 0 0 10 0C15 9.3 13 7 10 2.5Z"/>
-          <path class="leaves" d="M3.5 16.5C3 8 8 3.5 16.5 3.5 17 12 12 16.5 6 14M3.5 16.5L11 9"/>
-        </svg>
-        <span><small>Rail</small><span data-hud="rail"></span></span><kbd>O</kbd>
-      </button>
-      <button id="direction-button" type="button" data-hud="directionButton">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17V3.5M4.5 9L10 3.5 15.5 9"/></svg>
-        <span><small>Direction</small><span data-hud="direction"></span></span><kbd>R</kbd>
-      </button>
-    </div>
-    <dl class="gauges" aria-label="Air pressures in psi">
-      <div><dt>Equal.</dt><dd data-hud="equalizing"></dd></div>
-      <div><dt>Pipe</dt><dd data-hud="pipe"></dd></div>
-      <div><dt>Last car</dt><dd data-hud="last"></dd></div>
-      <div><dt>Car cyl.</dt><dd data-hud="cylinder"></dd></div>
-      <div><dt>Loco cyl.</dt><dd data-hud="loco"></dd></div>
-      <div><dt>Main</dt><dd data-hud="main"></dd></div>
-    </dl>
-    <div class="lamps"><span class="warn" data-hud="slip">Wheel slip</span><span data-hud="sand">Sand</span><span data-hud="compressor">Compressor</span><span data-hud="horn">Horn</span><span data-hud="bell">Bell</span></div>
-  </section>
-  <section class="panel" id="signal" aria-label="Next signal">
-    <div class="head" role="img"><s class="green"></s><s class="yellow"></s><s class="red"></s></div>
-    <div class="about">
-      <h2>Next signal<span title="Slope under the train">Grade <span data-hud="grade"></span></span></h2>
-      <p><b data-signal="name"></b> <span data-signal="away"></span></p>
-      <p data-signal="reason"></p>
-    </div>
-    <div class="strip">
-      <svg viewBox="0 0 268 58" width="268" height="58" aria-hidden="true"></svg>
-      <p><span data-signal="ahead"></span><span>3 mi</span></p>
-    </div>
-  </section>
-  <nav class="menu">
-    <div>
-      <button id="info-button" type="button" aria-haspopup="dialog">Info <kbd>I</kbd></button>
-      <button id="help-button" type="button" aria-expanded="false" aria-controls="help">Help <kbd>H</kbd></button>
-      <button id="career-button" type="button" aria-haspopup="dialog">Career <kbd>C</kbd></button>
-    </div>
-    <div role="group" aria-label="Sound">
-      <button id="system-sounds" class="sounds" type="button" aria-label="System sounds">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path class="horn" d="M3 7.5h3L10 4v12l-4-3.5H3Z"/><path class="on" d="M12.8 7.3a4 4 0 0 1 0 5.4M15.2 5a7.2 7.2 0 0 1 0 10"/><path class="off" d="M13 7.8l4.4 4.4M17.4 7.8L13 12.2"/></svg>System <kbd>M</kbd>
-      </button>
-      <button id="train-sounds" class="sounds" type="button" aria-label="Train sounds">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path class="horn" d="M3 7.5h3L10 4v12l-4-3.5H3Z"/><path class="on" d="M12.8 7.3a4 4 0 0 1 0 5.4M15.2 5a7.2 7.2 0 0 1 0 10"/><path class="off" d="M13 7.8l4.4 4.4M17.4 7.8L13 12.2"/></svg>Train <kbd>K</kbd>
-      </button>
-    </div>
-  </nav>
+      <div class="pace">
+        <div class="speed"><p><b data-hud="speed">0</b><span>mph</span></p>
+          <div class="limits" data-hud="limits">
+            <p class="by-signal">Signal<i data-hud="cabLimit">0</i></p>
+            <p class="by-track">Track<i data-hud="limit">0</i></p>
+          </div>
+        </div>
+        <div class="cab" title="Cab signal" data-hud="cab"></div>
+      </div>
+      <div id="signal" role="group" aria-label="Next signal">
+        <div class="head" role="img"><s class="green"></s><s class="yellow"></s><s class="red"></s></div>
+        <div class="about">
+          <p><b data-signal="name"></b> <span data-signal="away"></span></p>
+          <p data-signal="reason"></p>
+          <svg class="strip" viewBox="0 4 268 52" aria-hidden="true"></svg>
+        </div>
+      </div>
+    </section>
+  </div>
+  <dialog id="menu" aria-labelledby="menu-title">
+    <header><h1 id="menu-title">Paused</h1><button class="main" id="menu-close" type="button" autofocus>Back to the train</button></header>
+    <h2>Trip</h2>
+    <p data-hud="trip"></p>
+    <p data-hud="scoreParts"></p>
+    <button id="trips-button" type="button">Main menu <kbd>N</kbd></button>
+    <button id="career-button" type="button">Career <kbd>C</kbd></button>
+    <fieldset><legend>Weather <kbd>O</kbd></legend>
+      <label><input type="radio" name="rail" value="dry">Dry</label>
+      <label><input type="radio" name="rail" value="wet">Wet</label>
+      <label><input type="radio" name="rail" value="leaves">Leaves</label>
+    </fieldset>
+    <h2>Sounds</h2>
+    <button id="system-sounds" class="sounds" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="horn" d="M3 7.5h3L10 4v12l-4-3.5H3Z"/><path class="on" d="M12.8 7.3a4 4 0 0 1 0 5.4M15.2 5a7.2 7.2 0 0 1 0 10"/><path class="off" d="M13 7.8l4.4 4.4M17.4 7.8L13 12.2"/></svg>System <kbd>M</kbd></button>
+    <button id="train-sounds" class="sounds" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="horn" d="M3 7.5h3L10 4v12l-4-3.5H3Z"/><path class="on" d="M12.8 7.3a4 4 0 0 1 0 5.4M15.2 5a7.2 7.2 0 0 1 0 10"/><path class="off" d="M13 7.8l4.4 4.4M17.4 7.8L13 12.2"/></svg>Train <kbd>K</kbd></button>
+    <h2>Learn</h2>
+    <button id="info-button" type="button">How everything works <kbd>I</kbd></button>
+    <button id="help-button" type="button">Keys <kbd>H</kbd></button>
+    <p class="version" data-version></p>
+  </dialog>
   <dialog id="trips" aria-labelledby="trips-title">
     <form>
       <h1 id="trips-title">Choose your trip</h1>
@@ -178,6 +172,7 @@
     </div>
   </dialog>
   <aside class="keys" id="help" aria-label="Controls" hidden>
+    <div>
     <h2>Drive</h2>
     <p><span><kbd>W</kbd><kbd>S</kbd></span> Power up / down</p>
     <p><span><kbd>D</kbd><kbd>A</kbd></span> Brakes on / off</p>
@@ -189,8 +184,12 @@
     <p><span><kbd>X</kbd></span> Sand for grip (hold)</p>
     <p><span><kbd>F</kbd></span> Horn (hold)</p>
     <p><span><kbd>B</kbd></span> Bell on / off</p>
+    </div>
+    <div>
     <h2>View</h2>
-    <p><span><kbd>N</kbd></span> Main menu</p>
+    <p><span><kbd>Esc</kbd></span> Menu: trip, weather, sounds</p>
+    <p><span><kbd>N</kbd></span> Main menu: choose a trip</p>
+    <p><span><kbd>G</kbd></span> Details: air, motors, grade</p>
     <p><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span> Cameras</p>
     <p><span><kbd>T</kbd></span> Track strip and train ahead</p>
     <p><span><kbd>O</kbd></span> Rail and weather</p>
@@ -199,7 +198,7 @@
     <p><span><kbd>C</kbd></span> Career: trips and top scores</p>
     <p><span><kbd>H</kbd></span> Show or hide this list</p>
     <p><span><kbd>I</kbd></span> How everything works</p>
-    <p class="version" data-version></p>
+    </div>
   </aside>
   <footer>
     <span><span data-hud="fps"></span> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, USGS 3DEP, USDA NAIP</span>

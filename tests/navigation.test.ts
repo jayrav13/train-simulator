@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { Train } from '../src/sim/train';
 import { SCORE } from '../src/sim/config';
-import { heading, reverserLock } from '../src/ui/navigation';
+import { heading, needsReverse, reverserLock } from '../src/ui/navigation';
 import { CONSIST, setSpeed, straightRoute } from './helpers';
 
 const next = { id: 'hamilton', name: 'Hamilton', s: 5000, mark: 5000, platform: [4700, 5020] as [number, number] };
@@ -60,4 +60,19 @@ it('never asks for a stop in open mode, but helps if you slow down for one', () 
   expect(heading({ ...open, train: at(5030, 60) }).hint).toBe('');
   expect(heading({ ...open, train: at(5030, 3) }).hint).toBe('Stop, then reverse to the mark');
   expect(heading({ ...open, train: at(4990), canFinish: true }).hint).toBe('Full brake to open the doors');
+});
+
+it('offers the direction only once a stop is overshot, or while in reverse', () => {
+  const offered = (m: number, more = {}) => needsReverse({ trip: { open: false }, next, doors: null, score: { result: null }, train: at(5000 + m), ...more });
+  expect(offered(-500)).toBe(false);
+  expect(offered(SCORE.stopNone - 0.5)).toBe(false);
+  expect(offered(SCORE.stopNone + 0.5)).toBe(true);
+  expect(offered(30, { doors: 12 })).toBe(false);
+  expect(offered(30, { score: { result: {} } })).toBe(false);
+  // Running through is fine in open mode.
+  expect(offered(30, { trip: { open: true }, score: null, train: at(5030, 60) })).toBe(false);
+  expect(offered(30, { trip: { open: true }, score: null })).toBe(true);
+  const train = at(1000);
+  train.controls.reverser = -1;
+  expect(offered(0, { train })).toBe(true);
 });

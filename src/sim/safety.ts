@@ -24,6 +24,10 @@ export class Safety {
   limit = 0;
   limitedBy: 'signal' | 'track' = 'track';
 
+  /** Seconds spent far enough over the track limit to be warned, and automatic stops, since the start */
+  over = 0;
+  stopped = 0;
+
   /** What Z must answer and the seconds left before the penalty brake; null if nothing is waiting */
   pending: Countdown | null = null;
   /** Time left to slow down for the cab signal; null if not speeding or already braking hard */
@@ -112,6 +116,7 @@ export class Safety {
     this.limitedBy = cab.mph < civil ? 'signal' : 'track';
     if (v > (civil + SAFETY.alarmOver) * MPH) {
       speed = 'track-speed';
+      this.over += dt;
       advised('track', (was) => overTrack(train, civil, this.rising, was));
     }
     if (v > (civil + SAFETY.penaltyOver) * MPH) penalty ??= 'track-speed';
@@ -150,6 +155,7 @@ export class Safety {
 
     if (penalty && !this.penalty) {
       this.penalty = penalty;
+      this.stopped++;
       train.penalty = true;
     }
     this.alarm = this.penalty ?? alarm;

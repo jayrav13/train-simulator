@@ -174,6 +174,9 @@ export class Simulation {
       this.score?.miss();
       this.goOn();
     }
+    if (this.score?.result) {
+      this.score.result.drive ??= { over: safety.over, stopped: safety.stopped, used: train.energyUsed, returned: train.energyReturned };
+    }
     if (trip.open) this.watchEnd();
 
     if (autopilot) {

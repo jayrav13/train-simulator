@@ -118,3 +118,26 @@ describe('in open mode', () => {
     expect(sim.train.speed).toBeGreaterThan(1);
   });
 });
+
+it('reports speeding, automatic stops and energy with the score, and nothing after it', () => {
+  const sim = stand(0, 1);
+  const { drive } = sim.score!.result!;
+  expect(drive).toMatchObject({ over: 0, stopped: 0 });
+  expect(drive!.used).toBeGreaterThan(1e7);
+  expect(drive!.returned).toBeGreaterThan(0);
+  expect(drive!.returned).toBeLessThan(drive!.used);
+  const before = { ...drive };
+  Object.assign(sim.train.controls, { brake: 0, throttle: 1 });
+  for (let i = 0; i < 20 / DT; i++) sim.step();
+  expect(sim.score!.result!.drive).toEqual(before);
+});
+
+it('counts time over the track limit and each automatic stop once', () => {
+  const slow = new Route({ ...base, speedLimits: [{ s: 0, mph: 20 }], stations: [station('A', 1000), station('B', 5000)] });
+  const sim = new Simulation(slow, { open: false, from: 'A', calls: [{ station: 'B', arrive: 300, depart: 340 }], coaches: 7, held: [], traffic: null });
+  Object.assign(sim.train.controls, { brake: 0, throttle: 1 });
+  for (let i = 0; i < 90 / DT && !sim.safety.stopped; i++) sim.step();
+  for (let i = 0; i < 5 / DT; i++) sim.step();
+  expect(sim.safety.over).toBeGreaterThan(0.5);
+  expect(sim.safety.stopped).toBe(1);
+});

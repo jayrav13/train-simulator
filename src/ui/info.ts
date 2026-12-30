@@ -55,13 +55,14 @@ ${about.invented ? `<p>${about.invented}</p>
     ['Stop', `${SCORE.stop}`, `Full points within ${SCORE.stopFull} m of the mark, falling to none at ${SCORE.stopNone} m. You can finish up to ${SCORE.finishWithin} m away, without these points.`],
   ])}</table>
 <p>The top right shows the score you are heading for, and its parts are in the menu. It expects a clear line ahead and a perfect stop, so time in hand shrinks when signals hold you up. The note beside it turns orange while you are late or the ride is too rough. The trip ends when you have stood within ${SCORE.finishWithin} m of the mark with the brake fully on for ${SCORE.settle} seconds. Then Main menu lets you choose another, Retry runs the same trip again, and Drive on keeps you in the train. The score goes away then: nothing you do after arriving is scored or saved.</p>
+<p>The last screen also tells how long you were ${SAFETY.alarmOver} mph or more over the track limit, how often the train stopped itself, and the energy it took from the wires and gave back by braking. Career keeps these with each trip. They cost no points themselves, but an automatic stop costs time and is rough.</p>
 <p>Career (<kbd>C</kbd>) lists every finished trip and your top score on each line. A line is one direction between two stations, local or express. Lines are grouped by region. Trips are saved only in this browser and at this web address, so clearing its site data removes them. Export saves them all to a file, and Import adds the trips in such a file that are not there yet, for a backup or to move to another browser. A trip can be saved only once it is finished, not partway. Trips that the autopilot drove any part of are not saved. The timetable and the points are this simulator's own rules, not Amtrak's.</p></section>
 
 <section id="driving"><h2>How to drive</h2>
 <ol>
 <li>When the signal clears, hold <kbd>A</kbd> until the brake reads 0%. Wait a few seconds for the coaches to release: watch “Car cyl.” fall to 0.</li>
 <li>Hold <kbd>W</kbd> for power. Power is cut whenever the train brake is applied.</li>
-<li>Stay under both limits: Signal is what the signals ahead allow, and Track is what the line allows. The larger one applies.</li>
+<li>Stay under both limits: Signal is what the signals ahead allow, and Track is what the line allows. The lower one applies, and is shown larger.</li>
 <li>Brake early with <kbd>D</kbd>. A full service stop from 100 mph takes roughly 1.2 km on dry rail. 30 to 60% is a comfortable stop.</li>
 <li>Ease the brake off as you slow, so the train stops gently at the mark.</li>
 </ol>

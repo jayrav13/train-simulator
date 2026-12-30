@@ -15,6 +15,17 @@ export interface Stop {
   off: number | null;
 }
 
+/** What else is reported about a trip. None of it changes the score. */
+export interface Drive {
+  /** Seconds over the track limit */
+  over: number;
+  /** Automatic stops */
+  stopped: number;
+  /** Energy taken from the wires and given back by braking, J */
+  used: number;
+  returned: number;
+}
+
 export interface Result extends Points {
   total: number;
   /** Seconds taken */
@@ -23,6 +34,8 @@ export interface Result extends Points {
   late: number;
   off: number;
   stops: Stop[];
+  /** Not kept for the earliest trips */
+  drive?: Drive;
 }
 
 export const total = (p: Points) => p.time + p.smooth + p.stop;

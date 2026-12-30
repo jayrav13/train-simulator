@@ -270,7 +270,7 @@ body > footer a { color: inherit; }
 /* After arriving: the total beside its parts */
 #done { width: min(760px, 94vw); padding: 26px 30px; }
 #done form { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 4px 32px; }
-#done :is(h1, footer, table) { grid-column: 1 / -1; }
+#done :is(h1, footer, table, .drive) { grid-column: 1 / -1; }
 #done .total { align-self: end; margin: 0; font-size: 17px; color: #dbe1e5; }
 #done .total b { display: block; font-size: 100px; line-height: 1; letter-spacing: -.03em; color: #fff; }
 #done .note { grid-row: 3; margin: 0; }
@@ -283,6 +283,7 @@ body > footer a { color: inherit; }
 #done table { margin-top: 10px; font-size: 14px; }
 #done td { padding: 3px 0; color: #cfd6da; }
 #done td + td { text-align: right; }
+#done .drive { margin: 10px 0 0; font-size: 14px; color: #cfd6da; }
 #done footer { margin-top: 14px; }
 #career .stops { color: #cfd6da; }
 

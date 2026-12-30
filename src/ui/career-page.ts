@@ -1,7 +1,7 @@
 import { between, journeys, same, stationOf, type Journey } from '../network';
 import { titleOf, type Region } from '../regions';
 import type { Career, Run } from './career';
-import { stopNotes } from './done';
+import { driveNotes, stopNotes } from './done';
 import { lateness, offMark } from './units';
 
 /** Regions with more journeys than this list only those driven */
@@ -132,12 +132,15 @@ export class CareerPage {
       cell('td', when), cell('td', String(r.total), best ? 'Top score' : ''), cell('td', String(r.time), lateness(r.late)),
       cell('td', String(r.smooth)), cell('td', String(r.stop), several ? `${r.stops.length} stops` : offMark(r.off)),
     );
-    if (!several) return;
     const n = this.regions.find((x) => x.id === region)!;
+    const notes: string[] = [];
     const more = cell('td', '');
     more.colSpan = 5;
     more.className = 'stops';
-    more.append(make('small', r.stops.map((s) => `${stationOf(n, s.station)?.name ?? s.station}: ${stopNotes(s).filter(Boolean).join(', ').toLowerCase()}`).join(' · ')));
+    if (several) notes.push(r.stops.map((s) => `${stationOf(n, s.station)?.name ?? s.station}: ${stopNotes(s).filter(Boolean).join(', ').toLowerCase()}`).join(' · '));
+    if (r.drive) notes.push(driveNotes(r.drive).join(' · '));
+    if (!notes.length) return;
+    more.append(...notes.map((t) => make('small', t)));
     body.insertRow().append(more);
   }
 }

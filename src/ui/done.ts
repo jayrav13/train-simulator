@@ -1,11 +1,20 @@
 import { stationOf, type Journey } from '../network';
 import { regionOf } from '../regions';
 import { SCORE } from '../sim/config';
-import type { Result, Stop } from '../sim/score';
+import type { Drive, Result, Stop } from '../sim/score';
 import { duration, lateness, offMark } from './units';
 
 /** How a stop went: against the timetable, and against the mark. */
 export const stopNotes = ({ late, off }: Stop) => (off === null ? ['', 'Missed'] : [lateness(late), offMark(off)]);
+
+const kWh = (joules: number) => `${Math.round(joules / 3.6e6)} kWh`;
+
+/** Speeding, automatic stops and energy, in a few words each. */
+export const driveNotes = ({ over, stopped, used, returned }: Drive) => [
+  over < 1 ? 'No speeding' : `${duration(over)} over the track limit`,
+  stopped === 0 ? 'No automatic stops' : stopped === 1 ? '1 automatic stop' : `${stopped} automatic stops`,
+  `${kWh(used)} used, ${kWh(returned)} returned by braking`,
+];
 
 /** Offers a run back at the end of the line, in open mode. */
 export class TurnScreen {
@@ -78,6 +87,7 @@ export class DoneScreen {
       set(part, `${r[part]} of ${SCORE[part]}`);
       this.dialog.querySelector<HTMLElement>(`[data-done=${part}Bar]`)!.style.width = `${(r[part] / SCORE[part]) * 100}%`;
     }
+    set('drive', r.drive ? driveNotes(r.drive).join(' · ') : '');
     this.dialog.returnValue = '';
     this.showing = true;
     this.dialog.showModal();

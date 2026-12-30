@@ -66,8 +66,9 @@ export interface SquareFile {
   decks: Deck[];
   /** Abutments and piers: x, y, angle of the thin side, thickness, width, bottom, top, and 1 for a pier made of columns */
   blocks: [x: number, y: number, angle: number, thick: number, across: number, bottom: number, top: number, columns?: 1][];
-  /** Roads and paths across the rails. `gates` are the lowered arms, each [x, y, angle, length, height] from its post. */
-  crossings: (Deck & { gates: [x: number, y: number, angle: number, length: number, z: number][] })[];
+  /** Roads and paths across the rails. `gates` are the lowered arms, each [x, y, angle, length, height] from its post;
+   *  `tracks` the pieces of track that lie in it, along the middle at the height of the rails. */
+  crossings: (Deck & { tracks: [x: number, y: number, z: number][][]; gates: [x: number, y: number, angle: number, length: number, z: number][] })[];
   /** Streets, driveways and paths to paint on the ground: kind (0 street, 1 driveway or car park, 2 path), width, and
    *  then x and y of each point. All in decimetres, from the south-west corner of the square. */
   streets: number[][];

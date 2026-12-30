@@ -21,13 +21,17 @@
     { "id": "san-mateo", "name": "San Mateo", "at": [37.5683723, -122.3241439], "service": "regular" },
     { "id": "burlingame", "name": "Burlingame", "at": [37.5798091, -122.3441488], "service": "regular" },
     { "id": "broadway", "name": "Broadway", "at": [37.5872628, -122.3618946], "service": "limited" },
-    { "id": "millbrae", "name": "Millbrae", "at": [37.6000540, -122.3869531], "service": "regular" }
+    { "id": "millbrae", "name": "Millbrae", "at": [37.6000540, -122.3869531], "service": "regular" },
+    { "id": "san-bruno", "name": "San Bruno", "at": [37.6301250, -122.4114420], "service": "regular" },
+    { "id": "south-san-francisco", "name": "South San Francisco", "at": [37.6550770, -122.4058540], "service": "regular" },
+    { "id": "bayshore", "name": "Bayshore", "at": [37.7076745, -122.4018345], "service": "regular" }
   ],
   "lines": [
     { "id": "caltrain", "name": "Caltrain", "stops": [
       "san-jose-diridon", "santa-clara", "lawrence", "sunnyvale", "mountain-view", "san-antonio",
       "california-avenue", "palo-alto", "menlo-park", "redwood-city",
-      "san-carlos", "belmont", "hillsdale", "hayward-park", "san-mateo", "burlingame", "broadway", "millbrae"
+      "san-carlos", "belmont", "hillsdale", "hayward-park", "san-mateo", "burlingame", "broadway", "millbrae",
+      "san-bruno", "south-san-francisco", "bayshore"
     ] }
   ]
 }

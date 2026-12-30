@@ -4,7 +4,7 @@ Drive an Amtrak ACS-64 and Amfleet coaches on real track, in the browser. There 
 
 - **Northeast Corridor: New Jersey:** Trenton, Hamilton and Princeton Junction
 - **Northeast Corridor: Maryland:** New Carrollton, Seabrook, Bowie State and Odenton, at up to 125 mph
-- **Caltrain:** 18 stations in the Bay Area, from San Jose Diridon to Millbrae
+- **Caltrain:** 21 stations in the Bay Area, from San Jose Diridon to Bayshore
 
 Play it at **https://jayravaliya.com/train-simulator/**, best on a desktop computer.
 

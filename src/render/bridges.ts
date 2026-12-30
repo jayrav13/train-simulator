@@ -6,11 +6,18 @@ import { asphalt, chainLink, concrete } from './textures';
 
 const PARAPET = 0.9;
 const SCREEN = 1.7;
+/** Half the distance between the middles of the rails, and half the width of a rail's head, m */
+const [RAIL, HEAD] = [0.7535, 0.037];
+/** Half the width of the panels that a track lies in at a crossing, m */
+const PANEL = 1.45;
 
 const materials = () => ({
   stone: new THREE.MeshStandardMaterial({ map: concrete(), color: 0xc2bcae, roughness: 0.95 }),
   road: new THREE.MeshStandardMaterial({ map: asphalt(), color: 0xc8c8c8, roughness: 0.95 }),
   paint: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+  // Just above the road and below the tops of the rails, so nudged forward by a hair to stay in order far away.
+  panel: new THREE.MeshStandardMaterial({ map: concrete(), color: 0x8f8a80, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -6 }),
+  groove: new THREE.MeshStandardMaterial({ color: 0x14120f, roughness: 1, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -12 }),
   plate: new THREE.MeshStandardMaterial({ color: 0x5b554c, roughness: 0.8, metalness: 0.2 }),
   gate: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }),
 });
@@ -22,7 +29,7 @@ export function bridges(): (square: Square) => Making {
 }
 
 function* build(square: Square, m: ReturnType<typeof materials>): Making {
-  const [stone, road, paint, plate, mesh, gate] = Array.from({ length: 6 }, () => new Builder());
+  const [stone, road, paint, plate, mesh, gate, panel, groove] = Array.from({ length: 8 }, () => new Builder());
   const yellow = new THREE.Color(0xd9a41c);
   const white = new THREE.Color(0xe8e6de);
   const red = new THREE.Color(0xb3201a);
@@ -92,8 +99,30 @@ function* build(square: Square, m: ReturnType<typeof materials>): Making {
       const [a, b] = [at[i - 1], at[i]];
       const [length, width] = [a.l.distanceTo(b.l), a.l.distanceTo(a.r)];
       (c.kind === 'road' ? road : stone).quad(a.r, b.r, b.l, a.l, [run / 4, 0, (run + length) / 4, width / 4]);
-      if (c.kind === 'road' && c.lanes) markings(c, a, b, width, i);
+      // No lines where the road is made of panels.
+      const [mx, my] = [0, 1].map((k) => (c.sections[i - 1][k] + c.sections[i - 1][k + 2] + c.sections[i][k] + c.sections[i][k + 2]) / 4);
+      const railed = c.tracks.some((t) => t.slice(1).some((q, k) => far(mx, my, t[k], q) < PANEL + length / 2));
+      if (c.kind === 'road' && c.lanes && !railed) markings(c, a, b, width, i);
       run += length;
+    }
+    for (const t of c.tracks) {
+      let along = 0;
+      for (let i = 1; i < t.length; i++) {
+        const [[x0, y0, z0], [x1, y1, z1]] = [t[i - 1], t[i]];
+        const length = Math.hypot(x1 - x0, y1 - y0);
+        const [sx, sy] = [-(y1 - y0) / length, (x1 - x0) / length];
+        const strip = (to: Builder, left: number, right: number, down: number) => to.quad(
+          toScene(x0 + sx * right, y0 + sy * right, z0 - down), toScene(x1 + sx * right, y1 + sy * right, z1 - down),
+          toScene(x1 + sx * left, y1 + sy * left, z1 - down), toScene(x0 + sx * left, y0 + sy * left, z0 - down),
+          [along / 2.4, right / 2.4, (along + length) / 2.4, left / 2.4]);
+        strip(panel, PANEL, -PANEL, 0.018);
+        for (const k of [-1, 1]) {
+          // Room for the flanges inside each rail, and a joint outside it.
+          const [flange, joint] = [k * (RAIL - HEAD - 0.07), k * (RAIL + HEAD + 0.03)];
+          strip(groove, Math.max(flange, joint), Math.min(flange, joint), 0.014);
+        }
+        along += length;
+      }
     }
     const [mx, my] = c.sections[c.sections.length >> 1];
     for (const [x, y, angle, reach, z] of c.gates) {
@@ -147,10 +176,17 @@ function* build(square: Square, m: ReturnType<typeof materials>): Making {
 
   for (const [b, material, shadows] of [
     [stone, m.stone, true], [road, m.road, true], [paint, m.paint, false],
-    [plate, m.plate, true], [mesh, screenMaterial(), false], [gate, m.gate, true],
+    [panel, m.panel, true], [groove, m.groove, false], [plate, m.plate, true], [mesh, screenMaterial(), false], [gate, m.gate, true],
   ] as const) if (!b.empty) yield b.mesh(material, shadows);
 }
 type Four = [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
+
+/** Distance from a point to a straight piece of track, m */
+function far(x: number, y: number, [ax, ay]: number[], [bx, by]: number[]) {
+  const [dx, dy] = [bx - ax, by - ay];
+  const t = Math.min(Math.max(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy), 0), 1);
+  return Math.hypot(ax + dx * t - x, ay + dy * t - y);
+}
 interface Edge { l: THREE.Vector3; r: THREE.Vector3 }
 
 let screen: THREE.Material | null = null;

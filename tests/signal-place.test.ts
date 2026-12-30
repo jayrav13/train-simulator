@@ -15,7 +15,8 @@ describe.each(REGIONS)('signals in $name', ({ id }) => {
     for (const { s } of route.data.signals) {
       const { head, post } = placeSignal(route, rails, s);
       expect(toTracks(rails, ...beside(route, s, post)), `post at ${s}`).toBeGreaterThanOrEqual(CLEAR);
-      expect(post, `arm at ${s}`).toBeLessThan(12);
+      // The longest reaches over the yard at South San Francisco.
+      expect(post, `arm at ${s}`).toBeLessThan(15);
       if (head === post) continue;
       hanging++;
       // The arm is lower than a bridge might be.

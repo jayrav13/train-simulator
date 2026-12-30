@@ -199,7 +199,8 @@ LONG_ARM = 11.0  # wider openings are closed from both sides
 def crossings(osm, geometry, mains, lines, tree, rail_z, ground):
     """Roads and paths that cross the rails on the level. Each is a strip that follows the road, at rail
     height over all the tracks and then down to the ground on each side. Gates are [x, y, angle, length,
-    height]: where the post stands, and which way and how far its arm reaches over the road."""
+    height]: where the post stands, and which way and how far its arm reaches over the road. `tracks` are the
+    pieces of track that lie in it."""
     points_at = {e["id"] for e in osm if e["type"] == "node" and "crossing" in e["tags"].get("railway", "")}
     tracks, everything = unary_union(mains), unary_union(lines)
     found = []
@@ -302,6 +303,14 @@ def crossings(osm, geometry, mains, lines, tree, rail_z, ground):
         land = np.max([ground(*np.array([spot(u, side) for u in along]).T) for side in (-half, -half / 2, 0, half / 2, half)], axis=0) + 0.06
         z = np.where(off > 0, np.maximum(rail * (1 - off) + land * off, land), rail)
         deck = slab(xy, z, half, "road" if f["road"] else "foot", 0.6, lanes=f["lanes"], oneway=f["oneway"])
+        # Each track through it, along the tops of the rails, for the panels it is laid in.
+        deck["tracks"] = []
+        for line in lines:
+            inside = line.intersection(strip)
+            for piece in getattr(inside, "geoms", [inside]):
+                if piece.geom_type == "LineString" and piece.length > 1:
+                    p = np.array(piece.simplify(0.02).coords)
+                    deck["tracks"].append(np.column_stack([p, rail_z[tree.query(p)[1]]]).round(3).tolist())
         deck["gates"] = [[*np.round([*p, angle, length], 3).tolist(), round(float(np.interp(u, along, z)), 2)] for u, p, angle, length in gates]
         out.append(deck)
         print(f"level crossing: {t.get('name', t['highway'])}, {2 * half:.0f} m wide over {b - a:.0f} m, {len(gates)} gates")

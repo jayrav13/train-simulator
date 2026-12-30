@@ -1,9 +1,9 @@
 {
-  "name": "Peninsula Corridor: San Jose to Millbrae",
+  "name": "Peninsula Corridor: San Jose to Bayshore",
   "line": "Caltrain Peninsula Subdivision",
   "crs": "EPSG:26910",
-  "bbox": [37.305, -122.43, 37.63, -121.885],
-  "coarse": [546000, 4129000, 600400, 4170000],
+  "bbox": [37.305, -122.44, 37.722, -121.885],
+  "coarse": [546000, 4129000, 600400, 4180000],
   "photoRes": 14,
   "haze": true,
   "levels": [[24, 46, 52], [236, 240, 250]],
@@ -11,8 +11,8 @@
     "Stanford": [37.4383017, -122.1561814]
   },
   "tracks": {
-    "1": [[37.3259, "1"], [37.3595, "2"], [37.3704, "1"], [37.3754, "3"], [37.5993, "1"], [37.60085, "4"], [90, "1"]],
-    "2": [[37.3258, "2"], [37.3595, "3"], [37.3704, "2"], [37.3754, "4"], [37.59925, "2"], [37.60083, "5"], [90, "2"]]
+    "1": [[37.3259, "1"], [37.3595, "2"], [37.3704, "1"], [37.3754, "3"], [37.5993, "1"], [37.60085, "4"], [37.68291, "1"], [37.7087, "3"], [90, "1"]],
+    "2": [[37.3258, "2"], [37.3595, "3"], [37.3704, "2"], [37.3754, "4"], [37.59925, "2"], [37.60083, "5"], [37.68291, "2"], [37.7087, "4"], [90, "2"]]
   },
   "directions": { "north": "1", "south": "2" },
   "sides": true,
@@ -20,13 +20,14 @@
   "moved": ["Hillsdale"],
   "platforms": [
     { "station": "Millbrae", "track": "1", "width": 11, "length": 213 },
-    { "station": "Millbrae", "track": "2", "width": 9, "length": 213 }
+    { "station": "Millbrae", "track": "2", "width": 9, "length": 213 },
+    { "station": "South San Francisco", "track": "1", "width": 14, "length": 213, "between": true }
   ],
   "homes": { "Diridon": [37.3318, -121.9033], "Coast": [37.3595, -121.9504] },
   "marginBefore": 900,
-  "marginAfter": 2500,
+  "marginAfter": 440,
   "blockLength": 1830,
-  "endSignalMargin": 350,
+  "endSignalMargin": 200,
   "minRadius": 150,
   "wireReach": 60,
   "look": { "wires": "modern", "platformHeight": 0.2, "canopyWidth": 4.6 }

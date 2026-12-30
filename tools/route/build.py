@@ -743,7 +743,8 @@ def main():
         at = np.arange(middle - w["length"] / 2, middle + w["length"] / 2, STEP)
         beside = LineString(np.column_stack([np.interp(at, np.arange(len(along)) * STEP, along[:, k]) for k in (0, 1)]))
         others = unary_union([LineString(t["q"]) for n, t in tracks.items() if n != w["track"]])
-        areas.append(max((beside.buffer(side * w["width"], single_sided=True) for side in (1, -1)), key=lambda a: a.centroid.distance(others)))
+        pick = min if w.get("between") else max
+        areas.append(pick((beside.buffer(side * w["width"], single_sided=True) for side in (1, -1)), key=lambda a: a.centroid.distance(others)))
     standing = unary_union(areas)
     for a in areas:
         d, i = tree.query(np.array(a.exterior.coords))

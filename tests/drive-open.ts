@@ -17,6 +17,8 @@ export function driveOpen(id: string, way: Direction) {
   const runs = openToDrive(region, (j) => directionOf(file, j) === way);
   const ids = choices(region).map((s) => s.id);
   if (way === 'south') ids.reverse();
+  /** Longest a run may take behind a train that stops everywhere, s */
+  const patience = Math.max(4000, prepare(file, runs[0]).route.length / 8);
   /** The shortest run to the end of the line */
   const nearest = runs.find((j) => j.from === ids.at(-2))!;
 
@@ -85,7 +87,7 @@ export function driveOpen(id: string, way: Direction) {
       const { sim, run, ahead } = begin(j);
       const steer = drive(sim, []);
       const met: string[] = [];
-      expect(run(4000, () => {
+      expect(run(patience, () => {
         steer();
         if (met.at(-1) !== sim.next.id) met.push(sim.next.id);
         if (sim.doors !== null) throw new Error('doors opened');
@@ -99,7 +101,7 @@ export function driveOpen(id: string, way: Direction) {
       const { sim, run, ahead } = begin(j);
       const steer = drive(sim, [ahead.at(-1)!]);
       const opened: string[] = [];
-      expect(run(4000, () => { steer(); if (sim.doors !== null) opened.push(sim.next.id); return sim.atEnd; })).toBe(true);
+      expect(run(patience, () => { steer(); if (sim.doors !== null) opened.push(sim.next.id); return sim.atEnd; })).toBe(true);
       expect(new Set(opened)).toEqual(new Set([ahead.at(-1)]));
     }, 120_000);
 

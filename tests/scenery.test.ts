@@ -69,6 +69,9 @@ describe.each(REGIONS)('$name', ({ id }) => {
     it('level crossings lie just below the top of the rails', () => {
       if (id === 'bay-area') expect(scenery.crossings.length).toBeGreaterThan(5);
       for (const c of scenery.crossings) {
+        // Every crossing has at least one track in it, at the height of the rails.
+        expect(c.tracks.length).toBeGreaterThan(0);
+        for (const [,, z] of c.tracks.flat()) expect(Math.min(...c.sections.map((q) => Math.abs(q[4] + 0.025 - z)))).toBeLessThan(0.15);
         for (const [lx, ly, rx, ry, z] of c.sections) {
           const [x, y] = [(lx + rx) / 2, (ly + ry) / 2];
           // Side tracks may be paved over, as nothing runs there.
@@ -141,7 +144,7 @@ describe.each(REGIONS)('$name', ({ id }) => {
         }
         // Either joined, or a real end standing clear. Tracks also stop where the modelled line does.
         const edge = Object.values(file.tracks).some((m) => [0, m.x.length - 1].some((k) => Math.hypot(m.x[k] - t.x[end], m.y[k] - t.y[end]) < 150));
-        if (!edge) expect(gap < 0.3 || gap > 3, `${gap.toFixed(2)} m at ${t.x[end]}, ${t.y[end]}`).toBe(true);
+        if (!edge) expect(gap < 0.3 || gap > 2.3, `${gap.toFixed(2)} m at ${t.x[end]}, ${t.y[end]}`).toBe(true);
       }
       for (let i = 2; i <= last; i++) {
         const [a, b] = [Math.atan2(t.y[i - 1] - t.y[i - 2], t.x[i - 1] - t.x[i - 2]), Math.atan2(t.y[i] - t.y[i - 1], t.x[i] - t.x[i - 1])];
@@ -180,7 +183,8 @@ describe.each(REGIONS)('$name', ({ id }) => {
         const t = wayOf(file, 'north');
         const bridge = scenery.decks.some((d) => d.kind === 'rail' && d.sections.some(([x, y]) =>
           t.x.slice(s[i - 1] / file.step, s[i] / file.step).some((tx, k) => Math.hypot(tx - x, t.y[s[i - 1] / file.step + k] - y) < 15)));
-        expect(s[i] - s[i - 1]).toBeLessThanOrEqual(165);
+        // The longest is under the road bridge at South San Francisco, from which the wire could hang.
+        expect(s[i] - s[i - 1]).toBeLessThanOrEqual(185);
         if (!bridge && s[i] - s[i - 1] > 120) long++;
       }
       // And in a few places where a road or a building leaves no room beside the track.

@@ -182,7 +182,11 @@ describe('enforcement', () => {
     expect(s.safety).toMatchObject({ alarm: 'track-speed', limitedBy: 'track', limit: 80, slowing: null });
     expect(alarmText('track-speed', s.safety)).toMatch(/80 mph track limit.*above 85 mph/);
     setSpeed(s.train, 86);
-    run(s, 0.1);
+    run(s, SAFETY.notice - 1);
+    expect(s.safety.penalty).toBeNull();
+    expect(s.safety.advice).toMatchObject({ cause: 'track' });
+    s.train.controls.throttle = 0.3;
+    run(s, 1.2);
     expect(s.safety.penalty).toBe('track-speed');
   });
 

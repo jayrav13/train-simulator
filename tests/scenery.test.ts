@@ -82,6 +82,29 @@ describe.each(REGIONS)('$name', ({ id }) => {
       }
     });
 
+    it('gates stand square to their road, clear of every track, and reach over the lanes they close', () => {
+      const roads = scenery.crossings.filter((c) => c.kind === 'road');
+      if (id === 'bay-area') expect(roads.length).toBeGreaterThan(25);
+      for (const c of roads) {
+        // Two ways in, or one for a one-way road, which is closed from both sides if wide.
+        expect([1, 2]).toContain(c.gates.length);
+        if (!c.oneway) expect(c.gates.length).toBe(2);
+        for (const [x, y, angle, length] of c.gates) {
+          const [ux, uy] = [Math.cos(angle), Math.sin(angle)];
+          for (let d = 0; d <= length; d += 0.5) expect(nearest(x + ux * d, y + uy * d).distance).toBeGreaterThan(4.3);
+          const middle = c.sections.map(([lx, ly, rx, ry]) => [(lx + rx) / 2, (ly + ry) / 2]);
+          const near = middle.reduce((best, [mx, my], i) => (Math.hypot(mx - x, my - y) < Math.hypot(middle[best][0] - x, middle[best][1] - y) ? i : best), 0);
+          const [a, b] = [middle[Math.max(near - 1, 0)], middle[Math.min(near + 1, middle.length - 1)]];
+          const along = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          expect(Math.abs(ux * (b[0] - a[0]) + uy * (b[1] - a[1])) / along).toBeLessThan(0.1);
+          const half = Math.hypot(c.sections[near][0] - c.sections[near][2], c.sections[near][1] - c.sections[near][3]) / 2;
+          expect(Math.hypot(middle[near][0] - x, middle[near][1] - y)).toBeGreaterThan(half);
+          expect(length).toBeGreaterThan(half);
+          expect(length).toBeLessThan(2 * half + 1.5);
+        }
+      }
+    });
+
     it('platforms, masts and fences leave room beside every track', () => {
       for (const p of scenery.platforms) for (const [x, y] of around(p.p)) expect(nearest(x, y).distance).toBeGreaterThan(1.65);
       for (const [, x, y, dx, dy, , right, left] of scenery.supports) {

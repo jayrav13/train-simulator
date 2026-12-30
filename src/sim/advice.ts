@@ -28,6 +28,12 @@ export function curveSpeed(target: number, distance: number, delay: number, a: n
 export const penaltySpeed = (target: number, distance: number, rate?: number) =>
   curveSpeed(target, distance, SAFETY.penaltyDelay, rate) + (target > 0 ? SAFETY.alarmOver * MPH : SAFETY.stopOver);
 
+/** Whether the train will be too fast for a lower limit or stop in `after` seconds if it keeps gaining speed like this. */
+export function willExceed(target: number, distance: number, v: number, rising: number, after: number, rate?: number): boolean {
+  const then = v + Math.max(rising, 0) * after;
+  return then > target && then > penaltySpeed(target, distance - ((v + then) / 2) * after, rate);
+}
+
 /** Mean slope from here to a stop, never counting on a climb: 0 or less. */
 export function slopeTo(train: Train, distance: number): number {
   const parts = 8;
@@ -70,8 +76,9 @@ function clears(train: Train, target: number, distance: number, brake: number, w
   return false;
 }
 
-/** Advice for one lower limit or stop ahead, or null if it is too early to matter. `was` is the advice given just before. */
-export function advise(train: Train, cause: 'limit' | 'stop', target: number, distance: number, was: Advice | null): Advice | null {
+/** Advice for one lower limit or stop ahead, or null if it is too early to matter. `was` is the advice given just before.
+ *  `now` gives it even if gentle braking would still do, as the train is gaining speed. */
+export function advise(train: Train, cause: 'limit' | 'stop', target: number, distance: number, was: Advice | null, now = false): Advice | null {
   const v = train.speed;
   const c = train.controls;
   if (v <= target + 0.2 || distance > (v * v - target * target) / (2 * ADVICE.furthest) + v * 10) return null;
@@ -82,7 +89,7 @@ export function advise(train: Train, cause: 'limit' | 'stop', target: number, di
   let tenths = 1;
   while (tenths < 10 && !ok(tenths / 10, ADVICE.react)) tenths++;
   const brake = tenths / 10;
-  if (!was && brake < ADVICE.from) return null;
+  if (!was && !now && brake < ADVICE.from) return null;
   // Full braking still works after waiting this long.
   let low = 0;
   let high = ADVICE.longest;

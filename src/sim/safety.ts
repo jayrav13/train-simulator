@@ -2,7 +2,7 @@
  * On-board protection: cab signals with speed control, civil speed and positive stop
  * enforcement (as ACSES does), and an alerter. It can only warn or apply the brakes.
  */
-import { advise, curveSpeed, overTrack, penaltySpeed, slopeTo, stopRate, urgent, type Advice } from './advice';
+import { advise, curveSpeed, overTrack, penaltySpeed, slopeTo, stopRate, urgent, willExceed, type Advice } from './advice';
 import { SAFETY } from './config';
 import { CAB, type CabAspect, type Signals } from './signals';
 import type { Train } from './train';
@@ -46,6 +46,8 @@ export class Safety {
   private rising = 0;
   /** Advice being given, by what it is for */
   private given = new Map<string, Advice>();
+  /** For each track limit being warned about: for how long, and whether the driver braked in time */
+  private warned = new Map<number, { time: number; braking: boolean }>();
 
   constructor(private readonly train: Train, private readonly signals: Signals) {
     this.cab = signals.cab(train.front);
@@ -114,20 +116,52 @@ export class Safety {
     this.track = civil;
     this.limit = Math.min(civil, cab.mph);
     this.limitedBy = cab.mph < civil ? 'signal' : 'track';
+    // Whether the driver has been warned for long enough about a limit, and has not answered by braking.
+    const firm = c.brake >= SAFETY.suppression || c.emergency;
+    const warned = new Map<number, { time: number; braking: boolean }>();
+    const warn = (mph: number) => {
+      const w = warned.get(mph) ?? this.warned.get(mph) ?? { time: 0, braking: false };
+      if (!warned.has(mph)) {
+        w.time += dt;
+        w.braking = firm && (w.braking || w.time <= SAFETY.notice);
+        warned.set(mph, w);
+      }
+      return { left: Math.max(SAFETY.notice - w.time, 0), over: w.time > SAFETY.notice && !w.braking };
+    };
+    /** The countdown never promises less time than there is. */
+    const allow = (a: Advice | null, left: number) => {
+      if (a?.left != null && a.left < left) Object.assign(a, { left, total: Math.max(a.total, left) });
+      return a;
+    };
     if (v > (civil + SAFETY.alarmOver) * MPH) {
       speed = 'track-speed';
       this.over += dt;
-      advised('track', (was) => overTrack(train, civil, this.rising, was));
+      const { left, over: late } = warn(civil);
+      const beyond = v > (civil + SAFETY.penaltyOver) * MPH;
+      advised('track', (was) => {
+        const a = overTrack(train, civil, this.rising, was);
+        return allow(beyond && !a.enough ? { ...a, left: 0 } : a, left);
+      });
+      if (beyond && late) penalty ??= 'track-speed';
     }
-    if (v > (civil + SAFETY.penaltyOver) * MPH) penalty ??= 'track-speed';
     for (const l of route.data.speedLimits) {
       if (l.s <= front || l.mph >= civil) continue;
       const target = l.mph * MPH;
-      if (v > curveSpeed(target, l.s - front, SAFETY.alarmDelay) + SAFETY.alarmOver * MPH) speed ??= 'curve';
-      if (v > penaltySpeed(target, l.s - front)) penalty ??= 'curve';
-      advised(`limit ${l.s}`, (was) => advise(train, 'limit', target, l.s - front, was));
+      const room = l.s - front;
+      const early = willExceed(target, room, v, this.rising, SAFETY.notice);
+      const soon = v > target && (early || v > curveSpeed(target, room, SAFETY.alarmDelay) + SAFETY.alarmOver * MPH);
+      if (soon) speed ??= 'curve';
+      advised(`limit ${l.s}`, (was) => {
+        const a = advise(train, 'limit', target, room, was, early);
+        return a && !a.enough ? allow(a, warn(l.mph).left) : a;
+      });
+      if (soon || v > penaltySpeed(target, room)) {
+        const { over: late } = warn(l.mph);
+        if (v > penaltySpeed(target, room) && late) penalty ??= 'curve';
+      }
     }
 
+    this.warned = warned;
     alarm = speed ?? alarm;
 
     // Positive stop at home signals.
@@ -135,9 +169,10 @@ export class Safety {
     if (stop) {
       const room = stop.s - front - SAFETY.stopMargin;
       const rate = stopRate(train.rail, v, slopeTo(train, room));
-      if (v > 0.2 && v > curveSpeed(0, room, SAFETY.alarmDelay, rate) + SAFETY.stopOver) alarm = 'stop';
+      const early = v > 0.2 && willExceed(0, room, v, this.rising, SAFETY.notice + 1, rate);
+      if (early || (v > 0.2 && v > curveSpeed(0, room, SAFETY.alarmDelay, rate) + SAFETY.stopOver)) alarm = 'stop';
       if (v > SAFETY.stopOver && v > penaltySpeed(0, room, rate)) penalty = 'stop';
-      advised(`stop ${stop.s}`, (was) => advise(train, 'stop', 0, room, was));
+      advised(`stop ${stop.s}`, (was) => advise(train, 'stop', 0, room, was, early));
     }
 
     // Alerter: any control movement counts as attention.

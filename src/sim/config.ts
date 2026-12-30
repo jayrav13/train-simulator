@@ -149,6 +149,9 @@ export const SAFETY = {
   usableGrip: 0.8, // [estimated]
   penaltyDelay: 3, // [estimated]
   alarmDelay: 8, // [sourced] S-603
+  /** Seconds of warning, at least, before an automatic stop for a track limit. A choice made for this simulator:
+   *  a driver of a real train knows the line. Stop signals come first, so for them the warning starts sooner instead. */
+  notice: 5, // [estimated]
   /** Positive stop point before a signal, m */
   stopMargin: 15, // [estimated]
   /** Speed allowed over the curve to a stop, m/s */

@@ -76,7 +76,7 @@ ${about.invented ? `<p>${about.invented}</p>
 <p>Details (<kbd>G</kbd>) opens a bar above the desk with the motors, air pressures, rail and direction. Lamps for wheel slip, sand, horn and bell appear above the desk only while they are on; the compressor’s shows with the details. The menu (<kbd>Esc</kbd>) pauses the train and holds everything else: other trips, Career, weather, sounds, this page and the list of keys. The screen is laid out for windows of 900 × 600 or larger; below about 1160 wide the strip of signals ahead is left out.</p>
 <table>${rows([
     ['Speed', 'Turns red when you are over the limit that applies.'],
-    ['Signal / Track', 'Your two speed limits. The lower one applies, and is shown larger. The track limit rises only once the whole train has passed into the faster section.'],
+    ['Signal / Track', 'Your two speed limits. The lower one applies, and is shown larger. A limit flashes when its number changes: green if it rose, orange if it fell. The signal limit keeps trains apart; the track limit comes from the line itself, such as a curve or the way through a station. The track limit rises only once the whole train has passed into the faster section.'],
     ['Colored bar', 'Name of the cab signal, which sets the signal limit.'],
     ['Equal.', 'Equalizing reservoir: the pressure your brake handle is asking for.'],
     ['Pipe / Last car', 'Brake pipe pressure at the front and back. The back lags behind.'],
@@ -107,8 +107,8 @@ ${about.invented ? `<p>${about.invented}</p>
 <table><tr><th>Alarm</th><th>What to do</th><th>If you don't</th></tr>${rows([
     ['Cab signal dropped', 'Press <kbd>Z</kbd>, or move the brake up', `The train stops itself after ${SAFETY.acknowledge} seconds`],
     ['Over the signal limit', `Get below it, or brake to at least ${n(SAFETY.suppression * 100)}%`, `Sounds at ${SAFETY.alarmOver} mph over. The train stops itself after ${SAFETY.brakeWithin} seconds`],
-    ['Over the track limit', 'Brake', `Sounds at ${SAFETY.alarmOver} mph over, and the train stops itself above ${SAFETY.penaltyOver} mph over. The countdown shows when that will be if you are still gaining speed`],
-    ['Lower limit ahead', 'Brake as much as the panel says', 'The train stops itself soon after the countdown ends'],
+    ['Over the track limit', 'Brake', `Sounds at ${SAFETY.alarmOver} mph over, and the train stops itself above ${SAFETY.penaltyOver} mph over. The countdown shows when that will be if you are still gaining speed. You always get at least ${SAFETY.notice} seconds of warning first`],
+    ['Lower limit ahead', 'Brake as much as the panel says', `The train stops itself soon after the countdown ends, and never within ${SAFETY.notice} seconds of the first warning. Braking to ${n(SAFETY.suppression * 100)}% or more in that time counts as an answer`],
     ['Controlled signal at stop ahead', 'Brake as much as the panel says', `Stops itself about ${SAFETY.stopMargin} m or more before the signal`],
     ['Alerter', 'Press <kbd>Z</kbd> or move a control', `Sounds after ${SAFETY.alerter} seconds without input, and stops the train ${SAFETY.alerterWarning} seconds later`],
   ])}</table>
@@ -135,8 +135,8 @@ ${about.invented ? `<p>${about.invented}</p>
     ['Two clicks', 'Direction or rail changed, or the emergency brake reset'],
     ['Air', 'Penalty brake'],
     ['Thump and air', 'Emergency brake'],
-    ['Whine that rises with speed', 'Motors pulling or braking; louder the harder they work'],
-    ['Tone that keeps dropping back', 'The electronics that feed the motors, changing step as you speed up'],
+    ['Soft whine that rises with speed', 'The gears of the motors, pulling or braking; louder the harder they work'],
+    ['Steady note and deep hum', 'The electronics and transformer feeding the motors, clearest as you set off'],
     ['Rushing hum', 'Cooling fans, which wind up slowly when the motors work hard'],
     ['Rumble, roar and hiss', 'Wheels on the rails, pulsing as they turn, and wind. Louder under bridges'],
     ['Quick knocks', 'Each axle crossing the insulated joint in the rails at a signal'],
@@ -182,7 +182,7 @@ ${about.invented ? `<p>${about.invented}</p>
 <section id="accuracy"><h2>What is real and what is estimated</h2>
 <p><b>From published sources:</b> track layout, speed limits, ground heights, aerial photos, positions of trees and road bridges, the locomotive's weight, pull and power, and cab signal codes and speeds. From Amtrak's own manuals and standards: brake pipe pressure and reductions, the ${SAFETY.acknowledge} seconds to acknowledge a signal and the ${SAFETY.brakeWithin} to slow for it, and the ${SAFETY.alarmDelay}-second, 25% margin that warns you about limits and stops ahead. Coach size comes from federal reports.</p>
 <p><b>Checked against published figures:</b> full service braking works out at about 2 mph per second and emergency at about 2.6, which meets Amtrak's specification for its coaches and stays under the limit in a federal study of Amfleet cars.</p>
-<p><b>Estimated:</b> brake cylinder pressures and timings, how braking is shared between vehicles, grip levels, running resistance, passengers' weight, the speeds at which the train stops itself, and the alerter, whose timing each railroad chooses. ${about.signals} Most building heights are guesses. Bridge shapes and supports, tree heights, fences, wall colors and windows, and the canopies, signs and benches on the platforms are placed by rule. Roads are lifted where needed to clear the trains and wires.</p>
+<p><b>Estimated:</b> brake cylinder pressures and timings, how braking is shared between vehicles, grip levels, running resistance, passengers' weight, the speeds at which the train stops itself, the ${SAFETY.notice} seconds of warning you always get before it does so for a track limit, and the alerter, whose timing each railroad chooses. ${about.signals} Most building heights are guesses. Bridge shapes and supports, the gates and road markings at level crossings, tree heights, fences, wall colors and windows, and the canopies, signs and benches on the platforms are placed by rule. Roads are lifted where needed to clear the trains and wires.</p>
 <p><b>Sky and light:</b> the sky is calculated from how air scatters sunlight, with clouds made by rule. The sun always stands where it would on a summer morning, about ${n(SUN_HEIGHT)}° up in the south-east, and does not move. The aerial photos were taken in sunlight, so some shadows in them do not match the ones drawn here.</p>
 <p><b>Overhead wires:</b> the contact wire runs at the height of the raised pantograph. ${about.wires}</p>
 <p><b>Trains:</b> the models are the work of hobbyists, adjusted here to the real length, width and height. The wheels turn at the simulated wheel speed, so you can see them slip or slide. The spacing of the trucks follows the models and differs slightly from the physics.</p>

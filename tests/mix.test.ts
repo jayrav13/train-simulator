@@ -47,13 +47,24 @@ it('hums with the motors only while they work', () => {
   const s = setup(40);
   expect(listen(s, 1).at(-1)!.levels.motor.loud).toBe(0);
   s.train.controls.throttle = 1;
-  expect(listen(s, 5).at(-1)!.levels.motor.loud).toBeGreaterThan(0.3);
+  expect(listen(s, 5).at(-1)!.levels.motor.loud).toBeGreaterThan(0.25);
 });
 
-it('keeps the inverter tone in a comfortable range', () => {
+it('does not sound like a car: no steps in the electronics, and nothing revs as the train sets off', () => {
   for (let v = 0; v < 56; v += 0.5) {
     expect(inverterHz(v)).toBeGreaterThan(250);
-    expect(inverterHz(v)).toBeLessThanOrEqual(900);
+    expect(inverterHz(v)).toBeLessThan(700);
+    expect(inverterHz(v + 0.5) - inverterHz(v)).toBeLessThan(5);
+  }
+  for (const rail of ['dry', 'leaves'] as const) {
+    const s = setup(0);
+    s.train.rail = rail;
+    Object.assign(s.train.controls, { brake: 0, throttle: 1 });
+    const all = listen(s, 40);
+    // The whine comes in only once the train rolls along, and the fans and hum are always louder.
+    for (const { levels: { motor, hum, fans } } of all) if (motor.hz < 100) expect(motor.loud).toBeLessThan(0.05 + 0.2 * (hum.loud + fans.loud));
+    // Slipping wheels do not make it howl.
+    all.slice(1).forEach((m, i) => expect(Math.abs(m.levels.motor.hz - all[i].levels.motor.hz)).toBeLessThan(3));
   }
 });
 

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { REGIONS } from '../src/regions';
 import { routeFor, type RouteFile } from '../src/route-file';
 import type { Advice } from '../src/sim/advice';
-import { ADVICE } from '../src/sim/config';
+import { ADVICE, SAFETY } from '../src/sim/config';
 import { Route } from '../src/sim/route';
 import { Safety } from '../src/sim/safety';
 import { Signals } from '../src/sim/signals';
@@ -102,6 +102,75 @@ describe('on the real lines', () => {
     const route = new Route({ ...routeFor(file, way).data, signals: CLEAR });
     expect(obey(route, start, s, mph).penalty).toBeNull();
   });
+});
+
+/** Drive on at full power or a steady speed whatever the warnings say: seconds from the first of them to the automatic stop. */
+function ignore(route: Route, start: number, mph: number, power: boolean, held = '') {
+  const train = new Train(route, CONSIST, start);
+  setSpeed(train, mph);
+  train.controls.brake = 0;
+  const signals = new Signals(route);
+  if (held) signals.held.add(held);
+  signals.update([]);
+  const safety = new Safety(train, signals);
+  let first = NaN;
+  for (let i = 0; train.time < 200; i++) {
+    if (i % 24 === 0) {
+      safety.step(24 * DT);
+      if (safety.penalty) return { time: train.time - first, why: safety.penalty };
+      safety.acknowledge();
+      train.controls.throttle = power ? 1 : train.speed < mph * MPH ? 0.4 : 0;
+      const { alarm, advice } = safety;
+      if (Number.isNaN(first) && (advice || (alarm && alarm !== 'signal'))) first = train.time;
+    }
+    train.step();
+  }
+  return null;
+}
+
+describe('at least 5 seconds between the first warning and an automatic stop', () => {
+  it.each([15, 40, 79, 110])('at full power over a limit of %i mph', (mph) => {
+    const result = ignore(limits(mph, mph), 3000, mph - 5, true)!;
+    expect(result.why).toBe('track-speed');
+    expect(result.time).toBeGreaterThan(SAFETY.notice - 0.01);
+    expect(result.time).toBeLessThan(SAFETY.notice + 2);
+  });
+  it.each([20, 28])('from %i mph at full power towards a stop signal', (mph) => {
+    const route = new Route({ ...straightRoute().data, signals: [{ s: 8000, name: 'Home', kind: 'home' }] });
+    for (const start of [7300, 7500, 7700]) {
+      const result = ignore(route, start, mph, true, 'Home');
+      if (result?.why === 'stop') expect(result.time).toBeGreaterThan(SAFETY.notice - 0.01);
+    }
+  });
+  describe.each(REGIONS.flatMap(({ id }) => (['north', 'south'] as const).map((way) => ({ id, way }))))('$id $way', ({ id, way }) => {
+    const file: RouteFile = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
+    const route = new Route({ ...routeFor(file, way).data, signals: [140, 141, 142, 143].map((k) => ({ s: k * 1000, name: '', kind: 'block' as const })) });
+    const { speedLimits } = route.data;
+    it.each([true, false])('before every lower limit, at full power: %s', (power) => {
+      speedLimits.forEach((l, i) => {
+        const before = speedLimits[i - 1];
+        if (!before || l.mph >= before.mph || l.s - before.s < 700) return;
+        const start = Math.max(before.s + 260, l.s - (power ? 900 : 2500));
+        const result = ignore(route, start, power ? Math.max(before.mph - 25, 5) : before.mph, power);
+        // Where the start itself is already too close, the first warning comes at once.
+        if (result) expect(result.time, `${before.mph} to ${l.mph} mph at ${l.s} m, ${result.why}`).toBeGreaterThan(SAFETY.notice - 0.01);
+      });
+    });
+  });
+});
+
+it('takes firm braking in time as an answer', () => {
+  const train = new Train(limits(79, 70), CONSIST, 7900);
+  setSpeed(train, 82);
+  const signals = new Signals(train.route);
+  signals.update([]);
+  const safety = new Safety(train, signals);
+  train.controls.brake = 0;
+  for (let i = 0; train.time < 25; i++) {
+    if (i % 24 === 0) { safety.step(24 * DT); if (train.time > 4) train.controls.brake = SAFETY.suppression; }
+    expect(safety.penalty).toBeNull();
+    train.step();
+  }
 });
 
 it('says nothing on an open line, or when already braking enough', () => {

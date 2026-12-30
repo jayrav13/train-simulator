@@ -48,7 +48,7 @@ describe('taking over part way', () => {
 
   it('resets a penalty brake and goes on', () => {
     const { sim, train, run, engage } = trip(2500, 90);
-    run(1);
+    run(6);
     expect(train.penalty).toBe(true);
     engage();
     expect(run(900, () => sim.score!.result !== null)).toBe(true);

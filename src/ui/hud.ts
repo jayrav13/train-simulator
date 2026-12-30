@@ -60,6 +60,17 @@ export class Hud {
     if (e.textContent !== text) e.textContent = text;
   }
 
+  /** A limit flashes when its number changes: green if higher, orange if lower. */
+  private limit(key: 'limit' | 'cabLimit', mph: number) {
+    const e = this.out[key];
+    const was = Number(e.textContent);
+    if (mph === was) return;
+    this.set(key, String(mph));
+    const color = mph > was ? '#5cc489' : '#ffb02e';
+    const lit = { background: color, color: '#11171c', boxShadow: `0 0 0 5px ${color}` };
+    e.animate([lit, { offset: 0.2 }, { ...lit, offset: 0.4 }, { offset: 0.6 }, { ...lit, offset: 0.8 }, {}], { duration: 1500, easing: 'ease-out' });
+  }
+
   /** Show a short message for a moment, unless something more urgent is up. */
   say(text: string, seconds = 2.5) {
     this.message = text;
@@ -112,8 +123,8 @@ export class Hud {
     const mph = Math.abs(speed) / MPH;
     const limit = route.limitOver(rear, front);
     this.set('speed', mph.toFixed(0));
-    this.set('limit', String(limit));
-    this.set('cabLimit', String(safety.cab.mph));
+    this.limit('limit', limit);
+    this.limit('cabLimit', safety.cab.mph);
     this.out.limits.dataset.by = safety.limitedBy;
     this.out.speed.classList.toggle('over', mph > safety.limit + 1);
     const { cab } = safety;
@@ -152,8 +163,8 @@ export class Hud {
     const at = sim.calls.indexOf(call);
     const then = at < 0 ? undefined : sim.calls[at + 1];
     this.out.viaPart.hidden = !via && !then;
-    this.set('viaLabel', via ? 'Passing' : 'Then');
-    if (via) this.set('via', `${via.name} in ${distance(via.mark - front)}, no stop`);
+    this.set('viaLabel', via ? `Passing ${via.name}` : 'Then');
+    if (via) this.set('via', `in ${distance(via.mark - front)}, no stop`);
     else if (then) this.set('via', then.name);
     const stops = sim.score?.stops ?? [];
     if (stops.length !== this.stops) {

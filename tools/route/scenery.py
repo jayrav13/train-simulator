@@ -125,6 +125,7 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses):
     ways = [e for e in osm if e["type"] == "way" and "highway" in e["tags"] and e["tags"].get("bridge", "no") != "no"]
     foot = {"footway", "path", "cycleway", "steps"}
     roads = join_ways([w for w in ways if w["tags"]["highway"] not in foot])
+    spans = [LineString(geometry(w)) for w in roads]
     paths = join_ways([w for w in ways if w["tags"]["highway"] in foot])
     for w in roads + paths:
         g = geometry(w)
@@ -152,6 +153,8 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses):
         decks.append(slab(xy, z, width / 2, kind, ROAD_DEPTH, lanes=lanes, oneway=t.get("oneway") == "yes"))
         taken.append(line)
         for k in (0, -1):
+            if kind == "road" and any(o.distance(Point(g[k])) < 1 for o in spans if not o.equals(line)):
+                continue  # it goes on as another bridge, or joins one
             gap, far = tops[k] - ends[k], np.arange(0, 130, 5.0)
             wall = block(*(xy[k] - out[k] * 0.5), out[k], width, 1.0, ends[k] - 9, tops[k] - ROAD_DEPTH + 0.05)
             if footprint(wall).distance(tracks) < 2.7:
@@ -177,7 +180,7 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses):
                 along = left(d)
             top = np.interp(v, at, z) - ROAD_DEPTH + 0.05
             ground = float(dem(*p[:, None])[0])
-            b = block(*p, left(along), (width - 1) / max(abs(turn(d, along)), 0.45), 1.0, ground - 1.5, top)
+            b = [*block(*p, left(along), (width - 1) / max(abs(turn(d, along)), 0.45), 1.0, ground - 1.5, top), 1]
             if top - ground > 2.5 and footprint(b).distance(tracks) > 2.7:
                 choice = (v, b)
             if v - last >= SPAN and choice and choice[0] > last + 6:
@@ -188,9 +191,14 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses):
     return decks, blocks
 
 
+GATE_CLEAR = 4.5  # from the middle of any track to the nearest part of a gate
+LONG_ARM = 11.0  # wider openings are closed from both sides
+
+
 def crossings(osm, geometry, mains, lines, tree, rail_z, ground):
-    """Roads and paths that cross the rails on the level: a strip at rail height over all the
-    tracks, then down to the ground on each side."""
+    """Roads and paths that cross the rails on the level. Each is a strip that follows the road, at rail
+    height over all the tracks and then down to the ground on each side. Gates are [x, y, angle, length,
+    height]: where the post stands, and which way and how far its arm reaches over the road."""
     points_at = {e["id"] for e in osm if e["type"] == "node" and "crossing" in e["tags"].get("railway", "")}
     tracks, everything = unary_union(mains), unary_union(lines)
     found = []
@@ -201,38 +209,101 @@ def crossings(osm, geometry, mains, lines, tree, rail_z, ground):
         line = LineString(geometry(w))
         if not points_at & set(w["nodes"]) or not line.intersects(tracks):
             continue
-        middle = np.array(line.intersection(tracks).centroid.coords[0])
+        # The crossing nearest the middle of them all, as a winding path can cross in two places.
+        met = line.intersection(tracks)
+        met = [p for p in getattr(met, "geoms", [met]) if p.geom_type == "Point"]
+        if not met:
+            continue
+        middle = np.array(min(met, key=unary_union(met).centroid.distance).coords[0])
         if any(np.hypot(*(np.array(x.coords[k]) - middle)) < 40 for x in mains for k in (0, -1)):
             continue  # where the modelled tracks begin or end
-        v = line.project(Point(middle))
-        d = unit(np.array(line.interpolate(v + 2).coords[0]) - np.array(line.interpolate(max(v - 2, 0)).coords[0]))
         foot = t["highway"] in {"footway", "path", "cycleway", "steps", "pedestrian"}
         width, lanes = road_width(t)
-        found.append((not foot, width, lanes, middle, d, t))
-    found.sort(key=lambda f: (-f[0], -f[1]))
-    out, taken = [], []
-    for road, width, lanes, middle, d, t in found:
-        # As far as rails go on, sideways along the road.
-        cut = everything.intersection(LineString([middle - d * 45, middle + d * 45]))
-        o = sorted((np.array(p.coords[0]) - middle) @ d for p in getattr(cut, "geoms", [cut]) if p.geom_type == "Point")
-        if not o:
+        # The road by distance from the middle, straight on where the mapped piece ends, and without sharp corners.
+        g = np.array(line.coords)
+        g = np.vstack([g[0] + unit(g[0] - g[1]) * 80, g, g[-1] + unit(g[-1] - g[-2]) * 80])
+        long = LineString(g)
+        at = np.arange(-60, 60.5, 1.0)
+        v = long.project(Point(middle))
+        path = np.array([long.interpolate(np.clip(v + k, 0, long.length)).coords[0] for k in at])
+        path = np.column_stack([gaussian_filter(path[:, k], 3, mode="nearest") for k in (0, 1)])
+        found.append({"road": not foot, "width": width, "lanes": lanes, "at": at, "path": path, "t": t,
+                      "middle": middle, "d": unit(path[63] - path[57]), "oneway": t.get("oneway") == "yes"})
+    found.sort(key=lambda f: (-f["road"], -f["width"]))
+
+    # The same road mapped twice is drawn once. The two ways of a divided road share the space between their middles.
+    kept = []
+    for f in found:
+        gap = [abs(turn(f["d"], f["middle"] - o["middle"])) if abs(f["d"] @ o["d"]) > 0.9 and np.hypot(*(f["middle"] - o["middle"])) < 60 else 99.0 for o in kept]
+        if any(g < 2.5 and o["road"] == f["road"] for g, o in zip(gap, kept)):
             continue
-        # Level until well clear of the rails, which takes longer where the road crosses them at a slant.
-        clear = lambda v, way: next((v + way * k for k in np.arange(3.2, 20, 0.4) if everything.distance(Point(middle + d * (v + way * k))) > 3), v + way * 3.2)
-        a, b = clear(o[0], -1), clear(o[-1], 1)
-        strip = LineString([middle + d * a, middle + d * b]).buffer(width / 2, cap_style="flat")
-        if any(strip.intersection(x).area > 0.3 * strip.area for x in taken):
-            continue  # the same road, mapped in pieces, or its pavement
+        kept.append(f)
+    for i, f in enumerate(kept):
+        for o in kept[:i]:
+            if not (f["road"] and o["road"]) or abs(f["d"] @ o["d"]) < 0.9:
+                continue
+            gap = abs(turn(f["d"], f["middle"] - o["middle"]))
+            both = (f["width"] + o["width"]) / 2
+            if gap < both and np.hypot(*(f["middle"] - o["middle"])) < 60:
+                f["width"], o["width"] = f["width"] * gap / both, o["width"] * gap / both
+
+    out, taken = [], []
+    for f in kept:
+        at, path, half, t = f["at"], f["path"], f["width"] / 2, f["t"]
+        right = -left(unit(np.gradient(path, axis=0)))
+        spot = lambda u, side=0.0: np.array([np.interp(u, at, path[:, k] + right[:, k] * side) for k in (0, 1)])
+        room = lambda u, s0, s1: everything.distance(LineString([spot(u, s0), spot(u, s1)]))
+        # Out from the middle, over every track that follows within a few metres of the one before.
+        met = [u for u in np.arange(-45, 45.5, 0.5) if tracks.distance(Point(spot(u))) < 0.5]
+
+        def edge(way):
+            last = max([way * u for u in met], default=0.0)
+            for u in np.arange(0, 45, 0.5):
+                if room(way * u, -half, half) < 0.8:
+                    last = max(last, u)
+                elif u > max(last, 0) + 9:
+                    break
+            return way * last
+        first, last = edge(-1), edge(1)
+        clear = lambda u, way, s0, s1, need: next((u + way * k for k in np.arange(0, 45, 0.5) if room(u + way * k, s0, s1) >= need), None)
+        # Level until all of its width is well clear of the rails, which takes longer at a slant.
+        a, b = clear(first, -1, -half, half, 3.0), clear(last, 1, -half, half, 3.0)
+        if a is None or b is None:
+            print(f"left out: {t.get('name', t['highway'])}, which runs along the rails and never gets clear of them")
+            continue
+        strip = LineString([spot(u) for u in np.linspace(a, b, 8)]).buffer(half, cap_style="flat")
+        if not f["road"] and any(strip.intersection(x).area > 0.3 * strip.area for x in taken):
+            continue  # the pavement of a road
         taken.append(strip)
-        at = np.concatenate([np.arange(a - 14, a, 2.0), np.linspace(a, b, max(int((b - a) / 3), 1) + 1), np.arange(b + 2, b + 15, 2.0)])
-        xy = middle + d * at[:, None]
+
+        # Traffic keeps right, so an arm closes the right half of the road, or all of a one-way road, where cars arrive.
+        gates = []
+        for way in ([-1] if f["oneway"] else [-1, 1]) if f["road"] else []:
+            near = -way * (half + 0.8)  # to the right of those arriving
+            arms = [(near, 0.0)] if not f["oneway"] else \
+                [(near, 0.0), (-near, 0.0)] if 2 * half > LONG_ARM else [(near, -near + 0.8 * np.sign(near))]
+            u = clear(first if way < 0 else last, way, min(min(x) for x in arms), max(max(x) for x in arms), GATE_CLEAR)
+            if u is None:
+                print(f"no room for a gate at {t.get('name', t['highway'])}")
+                continue
+            for post, end in arms:
+                p, e = spot(u, post), spot(u, end)
+                gates.append((u, p, np.arctan2(*(e - p)[::-1]), np.hypot(*(e - p))))
+        low = min([a - 14, *(g[0] - 5 for g in gates)])
+        high = max([b + 14, *(g[0] + 5 for g in gates)])
+        along = np.concatenate([np.linspace(low, a, max(int((a - low) / 2), 1), endpoint=False),
+                                np.linspace(a, b, max(int((b - a) / 3), 1) + 1),
+                                np.linspace(b, high, max(int((high - b) / 2), 1) + 1)[1:]])
+        xy = np.array([spot(u) for u in along])
         rail = rail_z[tree.query(xy)[1]] - 0.025
-        off = np.clip(np.maximum(a - at, at - b) / 14, 0, 1)
-        z = rail * (1 - off) + (ground(*xy.T) + 0.04) * off
-        z = np.maximum(z, np.where(off > 0, ground(*xy.T) + 0.04, z))
-        out.append(slab(xy, z, width / 2, "road" if road else "foot", 0.6, lanes=lanes, oneway=t.get("oneway") == "yes",
-                        gates=[round(float(np.abs(at - v).argmin())) for v in (a, b)] if road else []))
-        print(f"level crossing: {t.get('name', t['highway'])}, {width:.0f} m wide over {b - a:.0f} m")
+        off = np.clip(np.maximum(a - along, along - b) / 14, 0, 1)
+        # Over the highest ground across its width, so that none pokes through.
+        land = np.max([ground(*np.array([spot(u, side) for u in along]).T) for side in (-half, -half / 2, 0, half / 2, half)], axis=0) + 0.06
+        z = np.where(off > 0, np.maximum(rail * (1 - off) + land * off, land), rail)
+        deck = slab(xy, z, half, "road" if f["road"] else "foot", 0.6, lanes=f["lanes"], oneway=f["oneway"])
+        deck["gates"] = [[*np.round([*p, angle, length], 3).tolist(), round(float(np.interp(u, along, z)), 2)] for u, p, angle, length in gates]
+        out.append(deck)
+        print(f"level crossing: {t.get('name', t['highway'])}, {2 * half:.0f} m wide over {b - a:.0f} m, {len(gates)} gates")
     return out
 
 

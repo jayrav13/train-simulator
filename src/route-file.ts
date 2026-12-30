@@ -64,10 +64,10 @@ export interface SquareFile {
   buildings: Building[];
   platforms: Platform[];
   decks: Deck[];
-  /** Abutments and piers: x, y, angle of the thin side, thickness, width, bottom, top */
-  blocks: [number, number, number, number, number, number, number][];
-  /** Roads and paths across the rails. `gates` lists the sections where gates stand. */
-  crossings: (Deck & { gates: number[] })[];
+  /** Abutments and piers: x, y, angle of the thin side, thickness, width, bottom, top, and 1 for a pier made of columns */
+  blocks: [x: number, y: number, angle: number, thick: number, across: number, bottom: number, top: number, columns?: 1][];
+  /** Roads and paths across the rails. `gates` are the lowered arms, each [x, y, angle, length, height] from its post. */
+  crossings: (Deck & { gates: [x: number, y: number, angle: number, length: number, z: number][] })[];
   /** Ground points along each fence */
   fences: [number, number, number][][];
   /** Chunk x, chunk y and first height of each terrain chunk */

@@ -5,7 +5,7 @@ import { RUNNING, type Mix, type Running, type Strike } from './mix';
 export const HORN = [311, 370, 415, 494, 622];
 /** How loud each is at most. Alarms must still stand out: `Sounds` also turns the train down for them. */
 const VOLUME: Record<Running, number> = {
-  motor: 0.34, inverter: 0.13, hum: 0.12, fans: 0.2, roll: 0.85, roar: 1.1, sing: 0.36, wind: 0.4, air: 0.55, squeal: 0.08, flange: 0.07,
+  motor: 0.16, inverter: 0.09, hum: 0.2, fans: 0.2, roll: 0.85, roar: 1.1, sing: 0.36, wind: 0.4, air: 0.55, squeal: 0.08, flange: 0.07,
   compressor: 0.36, sand: 0.22, rain: 0.22, horn: 0.62,
 };
 const STRIKES = 2.6;
@@ -85,8 +85,9 @@ export class Engine {
     this.wander.start();
 
     this.voices = {
-      motor: this.tones([['sawtooth', 1], ['triangle', 2.01], ['sine', 0.5]], 1800, 0, 0.12),
-      inverter: this.tones([['square', 1], ['sine', 2], ['sine', 1.03]], 2600),
+      // Smooth tones only: buzzing ones that climb with speed sound like a car's engine.
+      motor: this.tones([['sine', 1], ['sine', 1.007], ['sine', 2.01]], 1500, 0, 0.25),
+      inverter: this.tones([['sine', 1], ['sine', 1.012], ['triangle', 2]], 1400, 0, 0.2),
       hum: this.tones([['sine', 1], ['sine', 2], ['triangle', 0.5]], 600),
       fans: this.fans(),
       roll: this.hiss({ noise: this.pink, type: 'lowpass', hz: 120, q: 0.7, uneven: 0.3, wide: true }),

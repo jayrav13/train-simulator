@@ -49,7 +49,10 @@ function* build(square: Square, m: ReturnType<typeof materials>): Making {
         if (!walls[k]) return;
         const [pi, qi] = [p.clone().lerp(p2, thick / p.distanceTo(p2)), q.clone().lerp(q2, thick / q.distanceTo(q2))];
         const low = [p, pi, qi, q].map((v) => down(v, 0.02));
-        sides.box(low, low.map((v) => down(v, -high)), 4);
+        // The walls of a ramp run out where it meets the ground.
+        const end = (n: number) => (d.kind === 'ramp' ? Math.min((at.length - 1 - n) / 3, 1) * high + 0.03 : high);
+        const [hp, hq] = k ? [end(i), end(i - 1)] : [end(i - 1), end(i)];
+        sides.box(low, low.map((v, n) => down(v, -(n === 0 || n === 1 ? hp : hq))), 4);
         if (d.kind === 'road' || d.kind === 'foot') {
           const [m, n] = [p.clone().lerp(pi, 0.5), q.clone().lerp(qi, 0.5)];
           mesh.quad(down(m, -high), down(n, -high), down(n, -high - SCREEN), down(m, -high - SCREEN), [run / 3, 0, (run + length) / 3, 1]);
@@ -68,11 +71,12 @@ function* build(square: Square, m: ReturnType<typeof materials>): Making {
       paint.tint = color;
       paint.quad(q(0.06, from), q(0.06, to), q(-0.06, to), q(-0.06, from));
     };
-    const half = (d.lanes! * 3.5) / 2;
+    const lane = Math.min(3.5, (width - 0.4) / d.lanes!);
+    const half = (d.lanes! * lane) / 2;
     strip(half, white);
     strip(-half, d.oneway ? yellow : white);
     for (let k = 1; k < d.lanes!; k++) {
-      const o = k * 3.5 - half;
+      const o = k * lane - half;
       if (!d.oneway && k * 2 === d.lanes) { strip(-0.12, yellow); strip(0.12, yellow); }
       else if (i % 2) strip(o, white, 0, 0.55);
     }
@@ -88,21 +92,32 @@ function* build(square: Square, m: ReturnType<typeof materials>): Making {
       const [a, b] = [at[i - 1], at[i]];
       const [length, width] = [a.l.distanceTo(b.l), a.l.distanceTo(a.r)];
       (c.kind === 'road' ? road : stone).quad(a.r, b.r, b.l, a.l, [run / 4, 0, (run + length) / 4, width / 4]);
+      if (c.kind === 'road' && c.lanes) markings(c, a, b, width, i);
       run += length;
     }
-    c.gates.forEach((i, k) => {
-      const [lx, ly, rx, ry, z] = c.sections[i];
-      // Drivers keep right, so each gate closes the right half of the road for those arriving.
-      const [px, py, qx, qy] = k ? [lx, ly, rx, ry] : [rx, ry, lx, ly];
-      const width = Math.hypot(qx - px, qy - py);
-      const [ux, uy] = [(qx - px) / width, (qy - py) / width];
-      const [x, y, angle] = [px - ux * 0.8, py - uy * 0.8, Math.atan2(uy, ux)];
+    const [mx, my] = c.sections[c.sections.length >> 1];
+    for (const [x, y, angle, reach, z] of c.gates) {
+      const [ux, uy] = [Math.cos(angle), Math.sin(angle)];
+      // Cars stop at a line a little before the arm.
+      const away = -uy * (x - mx) + ux * (y - my) > 0 ? 1 : -1;
+      const line = (d: number, o: number) => {
+        const [px, py] = [x + ux * d - uy * o * away, y + uy * d + ux * o * away];
+        const height = c.sections.reduce((best, [lx, ly, rx, ry, h]) => {
+          const far = Math.hypot((lx + rx) / 2 - px, (ly + ry) / 2 - py);
+          return far < best[0] ? [far, h] : best;
+        }, [Infinity, z])[1];
+        return toScene(px, py, height + 0.05);
+      };
+      paint.tint = white;
+      const ends = [line(1.1, 2.5), line(reach - 0.2, 2.5), line(reach - 0.2, 3.1), line(1.1, 3.1)] as Four;
+      paint.quad(...(away > 0 ? ends : ends.reverse() as Four));
       plate.post(x, y, angle, 0.12, 0.12, z - 0.5, z + 3.6);
       plate.post(x, y, angle, 1.1, 0.12, z + 2.3, z + 2.42);
-      const reach = c.oneway || !c.lanes || c.lanes < 2 ? width : width / 2;
-      for (let d = 0; d < reach; d += 0.6) {
-        gate.tint = Math.round(d / 0.6) % 2 ? white : red;
-        gate.post(x + ux * (d + 0.3), y + uy * (d + 0.3), angle, 0.6, 0.06, z + 1.05, z + 1.17);
+      const bands = Math.max(Math.round(reach / 0.6), 1);
+      const band = reach / bands;
+      for (let k = 0; k < bands; k++) {
+        gate.tint = k % 2 ? white : red;
+        gate.post(x + ux * band * (k + 0.5), y + uy * band * (k + 0.5), angle, band, 0.06, z + 1.05, z + 1.17);
       }
       for (const turn of [0.7, -0.7]) {
         const [cx, cy] = [Math.cos(turn) * 0.6, Math.sin(turn) * 0.6];
@@ -116,10 +131,19 @@ function* build(square: Square, m: ReturnType<typeof materials>): Making {
         gate.tint = red;
         gate.post(x + ux * o, y + uy * o, angle, 0.24, 0.2, z + 2.24, z + 2.48);
       }
-    });
+    }
   }
 
-  for (const [x, y, angle, thick, across, z0, z1] of square.blocks) stone.post(x, y, angle, thick, across, z0, z1, 4);
+  for (const [x, y, angle, thick, across, z0, z1, pier] of square.blocks) {
+    if (!pier) { stone.post(x, y, angle, thick, across, z0, z1, 4); continue; }
+    // A road bridge stands on rows of columns under a beam.
+    stone.post(x, y, angle, thick * 1.2, across, z1 - 1.1, z1, 4);
+    const columns = Math.max(Math.round(across / 5), 2);
+    for (let k = 0; k < columns; k++) {
+      const o = ((k + 0.5) / columns - 0.5) * across;
+      stone.post(x - Math.sin(angle) * o, y + Math.cos(angle) * o, angle, thick, thick, z0, z1 - 1.1, 4);
+    }
+  }
 
   for (const [b, material, shadows] of [
     [stone, m.stone, true], [road, m.road, true], [paint, m.paint, false],

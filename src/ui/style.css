@@ -132,9 +132,12 @@ dt, .panel small, .panel h2 { color: #b7c1c7; }
 dd { margin: 0; text-align: right; }
 #trip { position: fixed; top: var(--edge); left: var(--edge); display: flex; align-items: center; gap: 18px; height: var(--top); padding: 0 20px; white-space: nowrap; }
 .away { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 17px; color: #dbe1e5; }
-.away b { font-size: 32px; line-height: 1; letter-spacing: -.02em; color: #fff; }
+/* Wide enough for any distance, so that nothing moves when miles become metres */
+#trip { font-variant-numeric: tabular-nums; }
+.away b { min-width: 3.4em; font-size: 32px; line-height: 1; letter-spacing: -.02em; color: #fff; }
 .fact { display: flex; flex-direction: column; margin: 0; padding-left: 18px; border-left: 1px solid #ffffff24; font-size: 15px; font-weight: 600; }
 .fact small { font-weight: 400; }
+.fact [data-hud=next] { min-width: 8.6em; }
 .fact[hidden] { display: none; }
 #corner { position: fixed; top: var(--edge); right: var(--edge); display: flex; gap: 12px; height: var(--top); }
 #menu-button { padding: 0 18px; font-size: 16px; border-color: #ffffff24; border-radius: 12px; background: #11171ce6; }

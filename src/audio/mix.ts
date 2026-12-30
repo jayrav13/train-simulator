@@ -29,12 +29,14 @@ const NEAR = 40;
 const fade = (d: number) => Math.min((NEAR / Math.max(d, 1)) ** 1.3, 1);
 const SOUND = 343;
 
-/** Motor whine and inverter figures, chosen by ear from how such trains sound. All estimated. */
-const WHINE = 13; // Hz per m/s
-const ELECTRIC = 2.2; // Hz per m/s
-/** The inverter's switching steps down through these as the motors speed up, which sounds like changing gear. */
-const RATIOS = [60, 33, 21, 15, 9, 5];
-const SWITCHING = 900;
+/** Gears and motor electronics, chosen by ear from how such trains sound. All estimated. */
+const WHINE = 21; // Hz per m/s
+/** The electronics hold one steady note while the train starts, and rise only a little: a note that climbed or
+ *  stepped with speed would sound like an engine being revved through its gears. */
+const SWITCHING = 440; // Hz
+const DRIFT = 2.5; // Hz per m/s
+/** Seconds for the sound of the motors to follow a change of power */
+const EASE = 0.7;
 /** Fans: how much of the way to a new speed they go in a second */
 const FAN = 0.35;
 /** Across a coach wheel, m */
@@ -51,10 +53,7 @@ const WARNING = 25;
 /** Crossings further off than this are not heard, m */
 const EARSHOT = 300;
 
-export const inverterHz = (v: number) => {
-  const f = v * ELECTRIC;
-  return Math.max((RATIOS.find((r) => r * f <= SWITCHING) ?? RATIOS[RATIOS.length - 1]) * f, v < 5 ? 560 : 0);
-};
+export const inverterHz = (v: number) => SWITCHING + DRIFT * v;
 
 type Heard = Pick<Simulation, 'train' | 'route' | 'time'>;
 
@@ -69,6 +68,7 @@ export class Listener {
   private distance = NaN;
   private pitch = 1;
   private fan = 0.2;
+  private work = 0;
   private cylinder: Float64Array;
   private compressor: boolean;
   /** Chainage of each crossing met so far */
@@ -103,7 +103,6 @@ export class Listener {
     const jumped = dt > 0.5;
     const v = Math.abs(train.speed);
     const loco = vehicles[0];
-    const rim = loco.rim.reduce((a, b) => a + Math.abs(b), 0) / loco.rim.length;
 
     const near = (s: number) => {
       const p = route.position(s);
@@ -135,11 +134,13 @@ export class Listener {
     const pace = clamp(v / 45, 0, 1);
     const curve = Math.abs(route.curvature(loco.s));
     const level = (loud: number, hz = 0): Level => ({ loud: clamp(loud, 0, 1), hz });
-    const working = Math.sqrt(clamp(pull, 0, 1)) * byLoco;
+    this.work += (Math.sqrt(clamp(pull, 0, 1)) - this.work) * Math.min(dt / EASE, 1);
+    const working = this.work * byLoco;
+    // Pitch follows the train and not its wheels, which can spin up for a moment and would then howl.
     const levels: Mix['levels'] = {
-      motor: level(0.55 * working * clamp(rim / 3, 0, 1), rim * WHINE * pitch),
-      inverter: level(0.5 * working * (1 - 0.6 * clamp(v / 40, 0, 1)), inverterHz(rim) * pitch),
-      hum: level(0.25 * byLoco, 120),
+      motor: level(0.5 * working * clamp((v - 4) / 14, 0, 1), v * WHINE * pitch),
+      inverter: level(0.5 * working * (1 - 0.85 * clamp(v / 22, 0, 1)), inverterHz(v) * pitch),
+      hum: level(0.25 * byLoco + 0.35 * working, 120),
       fans: level((0.15 + 0.6 * this.fan) * byLoco, 80 + this.fan * 260),
       roll: level(0.8 * pace ** 0.8 * byTrain * (under ? 1.25 : 1), 90 + v * 3),
       roar: level(0.65 * pace ** 1.4 * byTrain * (under ? 1.5 : 1), 260 + v * 13),

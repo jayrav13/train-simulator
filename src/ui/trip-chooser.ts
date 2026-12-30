@@ -59,7 +59,10 @@ export class TripChooser {
     private readonly best: (j: Journey) => number | null, start: (j: Journey) => void,
     /** Told when the menu opens, and when the player goes back to the train instead of starting a trip */
     private readonly shown: (open: boolean) => void,
+    /** Show past trips, starting with the one picked */
+    career: (j: Journey) => void,
   ) {
+    this.part('career').addEventListener('click', () => career(this.journey));
     this.journey = this.endToEnd(regions[0]);
     this.part('region').append(...regions.map((r) => this.radio('region', r.id, r.name, () => this.show(this.endToEnd(r)))));
     this.dialog.querySelector('form')!.addEventListener('submit', (e) => {
@@ -173,6 +176,9 @@ export class TripChooser {
     const best = this.best(journey);
     this.part('about').textContent = `${s ? `${distance(s.metres)} ${s.direction}, track ${s.track}, due in ${duration(s.schedule ?? 0)}` : 'Working out the timetable…'}\n${best === null ? 'No score yet' : `Top score ${best}`}`;
   }
+
+  /** Look again at the top scores. */
+  renew() { this.show(this.journey); }
 
   /** `note` explains why the player is here, such as an address that did not work. */
   launch(note = '') { this.ask('Choose your trip', note); }

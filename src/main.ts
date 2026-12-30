@@ -82,7 +82,8 @@ async function main() {
   const sounds = new Sounds();
   for (const event of ['keydown', 'click']) addEventListener(event, () => void sounds.wake(), true);
   document.addEventListener('visibilitychange', () => { if (document.hidden) sounds.sleep(); else void sounds.wake(); });
-  const careerPage = new CareerPage(career, REGIONS);
+  // Scores may have been imported.
+  const careerPage = new CareerPage(career, REGIONS, () => { if (chooser.open) chooser.renew(); });
 
   /** The region in use. */
   interface Place { region: Region; file: RouteFile; world: World; supports: [number, number][]; covers: { at: [number, number]; half: number }[]; rails: Rails[] }
@@ -204,7 +205,7 @@ async function main() {
   }, (open) => {
     // Without a trip in the address, reloading shows the main menu again.
     history.replaceState(null, '', open ? location.pathname : writeAddress(run!.choice, auto));
-  });
+  }, (journey) => openCareer(journey));
   const openMenu = () => { if (run!.sim.score?.result || run!.sim.atEnd) chooser.next(run!.choice); else chooser.change(); };
   const done = new DoneScreen(() => begin(run!.choice), openMenu);
   const turn = new TurnScreen(() => begin(nextTrip(regionOf(run!.choice.region), run!.choice)), openMenu);
@@ -217,9 +218,8 @@ async function main() {
     if (!sim.assisted) career.add({ ...choice, pattern, at: new Date().toISOString(), train: 'acs-64-amfleet', rail: sim.train.rail, rules: SCORE.rules, result });
     done.show(choice, result, best, !sim.assisted);
   };
-  const openCareer = () => {
-    const { choice } = run!;
-    careerPage.toggle(choice.pattern === 'open' ? tidy(regionOf(choice.region), { ...choice, pattern: 'express' }) : choice);
+  const openCareer = (choice = run!.choice) => {
+    careerPage.show(choice.pattern === 'open' ? tidy(regionOf(choice.region), { ...choice, pattern: 'express' }) : choice);
   };
 
   let paused = false;
@@ -301,7 +301,7 @@ async function main() {
     KeyG: () => menus.toggleDetails(),
     KeyH: leave(() => menus.toggleHelp()),
     KeyI: leave(() => menus.toggleInfo()),
-    KeyC: leave(openCareer),
+    KeyC: leave(() => { if (careerPage.open) careerPage.close(); else openCareer(); }),
     KeyN: leave(openMenu),
     Escape: showMenu,
     KeyP: () => pause(!paused),
@@ -310,7 +310,7 @@ async function main() {
   for (const [id, key] of [['trips', 'KeyN'], ['career', 'KeyC'], ['info', 'KeyI'], ['help', 'KeyH']]) button(`#${id}-button`, actions[key]);
   // Nothing to act on until the first trip has begun.
   const keyboard = new Keyboard({
-    ...Object.fromEntries(Object.entries(actions).map(([key, act]) => [key, () => { if (run && !loading.open) act(); }])),
+    ...Object.fromEntries(Object.entries(actions).map(([key, act]) => [key, () => { if (careerPage.open || (run && !loading.open)) act(); }])),
     KeyM: muteSystem,
     KeyK: muteTrain,
   }, takeOver);

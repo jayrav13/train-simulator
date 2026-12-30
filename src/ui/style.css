@@ -61,6 +61,8 @@ kbd { display: inline-block; min-width: 24px; padding: 3px 6px; margin-right: 4p
 #alarm[data-kind=info] { background: #11171ccc; color: #fff; }
 
 #trips, #done, #turn { width: min(560px, 94vw); padding: 26px 30px 22px; color: #e9edef; background: #161d23f2; border: 1px solid #ffffff26; border-radius: 12px; }
+#trips header { position: static; display: flex; align-items: center; justify-content: space-between; padding: 0; background: none; border: 0; }
+#trips header button { padding: 6px 14px; font-size: 14px; }
 #trips::backdrop, #done::backdrop, #turn::backdrop { background: #0006; }
 #trips h1, #done h1, #turn h1 { margin: 0; font-size: 26px; }
 #trips .note, #done .note, #turn .note { margin: 6px 0 0; color: #cfd6da; }

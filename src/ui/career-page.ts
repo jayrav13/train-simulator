@@ -23,7 +23,8 @@ export class CareerPage {
   private readonly note = this.dialog.querySelector<HTMLElement>('[data-career=note]')!;
   private shown: Journey | null = null;
 
-  constructor(private readonly career: Career, private readonly regions: Region[]) {
+  constructor(private readonly career: Career, private readonly regions: Region[], closed: () => void) {
+    this.dialog.addEventListener('close', closed);
     const on = (id: string, act: () => void) => this.dialog.querySelector(id)!.addEventListener('click', act);
     on('#career-close', () => this.dialog.close());
     this.dialog.addEventListener('click', (e) => { if (e.target === this.dialog) this.dialog.close(); });
@@ -39,10 +40,11 @@ export class CareerPage {
 
   get open() { return this.dialog.open; }
 
-  /** Open at the line now being driven, or close. */
-  toggle(line: Journey) {
-    if (this.dialog.open) { this.dialog.close(); return; }
-    this.show(line);
+  close() { this.dialog.close(); }
+
+  /** Open at a line, such as the one now being driven. */
+  show(line: Journey) {
+    this.fill(line);
     this.count();
     this.dialog.showModal();
   }
@@ -66,7 +68,7 @@ export class CareerPage {
   private async import(file: File) {
     try {
       const { added, known, unreadable } = this.career.import(await file.text());
-      if (this.shown) this.show(this.shown);
+      if (this.shown) this.fill(this.shown);
       this.count();
       this.note.textContent = [`${added} ${added === 1 ? 'trip' : 'trips'} added`, known ? `${known} already here` : '', unreadable ? `${unreadable} could not be read` : ''].filter(Boolean).join(', ');
     } catch (e) {
@@ -79,7 +81,7 @@ export class CareerPage {
     return between(n, j.from, j.to).length ? (j.pattern === 'local' ? 'Local' : 'Express') : '';
   }
 
-  private show(line: Journey) {
+  private fill(line: Journey) {
     this.shown = line;
     const { career } = this;
     const { runs } = career;
@@ -95,7 +97,7 @@ export class CareerPage {
       b.append(name, top);
       if (same(l, line)) b.setAttribute('aria-current', 'true');
       b.addEventListener('click', () => {
-        this.show(l);
+        this.fill(l);
         this.list.querySelector<HTMLElement>('[aria-current]')!.focus();
       });
       return b;
@@ -103,6 +105,8 @@ export class CareerPage {
     this.list.replaceChildren(...this.regions.flatMap((r) => {
       const all = journeys(r);
       const some = all.length <= MOST ? all : all.filter((j) => same(j, line) || runs.some((x) => same(x, j)));
+      const driven = (j: Journey) => Number(runs.some((x) => same(x, j)));
+      some.sort((a, b) => driven(b) - driven(a));
       return some.length ? [make('h2', r.name), ...some.map(lineButton)] : [];
     }));
 

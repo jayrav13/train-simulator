@@ -22,7 +22,8 @@ export class Keyboard {
         return;
       }
       // While a page is open, only its own keys work; the rest scroll or type as normal.
-      const page = document.querySelector('dialog[open]');
+      // Career can be open over the main menu, which comes before it.
+      const page = [...document.querySelectorAll('dialog[open]')].at(-1);
       if (page) {
         if (OWN[page.id]?.includes(e.code) && !e.repeat) actions[e.code]?.();
         return;

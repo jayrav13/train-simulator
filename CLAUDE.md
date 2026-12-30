@@ -35,7 +35,7 @@
 
 ## Verifying
 
-- After visual changes, look at them in Chrome: `npx vite --port 5199 --strictPort`. Check the console too.
+- **Localhost first, then the live site.** While working, and before every push, test in Chrome on localhost: `npx vite --port 5199 --strictPort` (it may already be running). Check the console too. After the push, wait for the publish to finish (`gh run watch`), then check the same thing on https://jayravaliya.com/train-simulator/. Never use the live site to try out a change.
 - In dev builds, `window.sim.skip(seconds)` runs the scripted driver ahead quickly, and `sim.cameras.mode`, `sim.train` and `sim.world` (the `Simulation`) are available. Trips it helps with are not saved to Career. `/?auto` drives itself, and `?from=Hamilton&to=Trenton` skips the launch screen (the stations decide the region).
 - Vite reloads the page while `npm run route` is rebuilding, which can log errors about missing or NaN data. Reload before believing them.
 - To look around freely, replace `sim.cameras.update` with a function that places `sim.camera`.

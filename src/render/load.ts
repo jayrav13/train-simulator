@@ -1,8 +1,13 @@
+import published from '../../data/published.json';
 import type { LineFile, RouteFile } from '../route-file';
 import { readFar, readSquare } from './world-file';
 
+/** The version is there so that browsers never mix files kept from an earlier build with new ones. */
+export const addressOf = (region: string, path: string) =>
+  `${import.meta.env.BASE_URL}route/${region}/${path}?v=${(published as Record<string, string | undefined>)[region] ?? ''}`;
+
 async function get(region: string, path: string): Promise<Response> {
-  const r = await fetch(`${import.meta.env.BASE_URL}route/${region}/${path}`);
+  const r = await fetch(addressOf(region, path));
   const type = r.headers.get('content-type') ?? '';
   // Vite answers unknown paths with index.html, so a missing file looks like HTML.
   if (!r.ok || type.includes('text/html')) throw new Error(`Missing route data (${region}/${path}). Run: npm run route`);

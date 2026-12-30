@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { WorldData } from './load';
+import { addressOf, type WorldData } from './load';
 import { share } from './free';
 import { toScene, type Making } from './geometry';
 import type { Square } from './world-file';
@@ -149,7 +149,7 @@ export class Ground {
   /** The land out to the horizon, coarse, which also fills in for chunks that are not there */
   readonly far: THREE.Mesh;
   private readonly chunks: Chunk[] = [];
-  private readonly photos: string;
+  private readonly region: string;
   private readonly detail = grain();
   private busy = 0;
   private closed = false;
@@ -170,7 +170,7 @@ export class Ground {
   }
 
   private constructor({ region, file, far }: WorldData, private readonly coarse: THREE.Texture, private readonly anisotropy: number) {
-    this.photos = `${import.meta.env.BASE_URL}route/${region}/photo`;
+    this.region = region;
     const { chunk, keys, cells, photo, far: f } = file.terrain;
     this.size = chunk;
     // The part of the coarse photo that covers a rectangle. Copies share one image on the GPU.
@@ -327,7 +327,7 @@ export class Ground {
     c.loading = true;
     this.busy++;
     try {
-      const photo = await load(`${this.photos}/${c.key}.webp`, this.anisotropy);
+      const photo = await load(addressOf(this.region, `photo/${c.key}.webp`), this.anisotropy);
       if (this.closed) { this.unload(photo); return; }
       c.photo = photo;
       c.material.map = c.photo;

@@ -90,7 +90,7 @@ describe('a stop on the way', () => {
     move(sim, 3000 + PLAN.missed + 1);
     run(sim, 0.2);
     expect(sim.next.id).toBe('C');
-    expect(sim.score!.stops).toEqual([{ station: 'B', late: 0, off: null }]);
+    expect(sim.score!.stops).toMatchObject([{ station: 'B', late: 0, off: null }]);
   });
 });
 

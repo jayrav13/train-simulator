@@ -13,6 +13,12 @@ export interface Stop {
   late: number;
   /** Metres short of the mark; negative if past it */
   off: number | null;
+  /** Seconds since the start on arrival, or on passing. This and what follows are not kept for the earliest trips */
+  at?: number;
+  /** Points for a smooth ride since the stop before, if that stretch were a trip of its own */
+  smooth?: number;
+  /** Seconds over the track limit since the stop before */
+  over?: number;
 }
 
 /** What else is reported about a trip. None of it changes the score. */
@@ -49,6 +55,7 @@ export const stopPoints = (off: number) =>
 /** A stop to be made: its mark, m, and when the timetable says to be there, s */
 export interface Due { station: string; mark: number; arrive: number }
 
+const tenth = (x: number) => Math.round(x * 10) / 10;
 const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
 
 /** Watches one trip and scores it. Time and stop points are the average over its stops. */
@@ -63,6 +70,8 @@ export class Score {
   readonly stops: Stop[] = [];
 
   private lost = 0;
+  /** What had been lost, and the seconds over the limit, at the stop before */
+  private before = { lost: 0, over: 0 };
   private speed = 0;
   /** What a passenger feels, m/s^2 */
   private felt = 0;
@@ -90,17 +99,25 @@ export class Score {
     };
   }
 
-  /** The train ran past the next stop. */
-  miss() {
-    this.stops.push({ station: this.due[this.stops.length].station, late: 0, off: null });
+  /** How the stretch since the stop before went. */
+  private stretch(at: number, over: number) {
+    const smooth = Math.round(Math.max(SCORE.smooth - (this.lost - this.before.lost), 0));
+    const more = { at: tenth(at), smooth, over: tenth(over - this.before.over) };
+    this.before = { lost: this.lost, over };
+    return more;
+  }
+
+  /** The train ran past the next stop. `over` is the seconds over the limit so far. */
+  miss(time: number, over: number) {
+    this.stops.push({ station: this.due[this.stops.length].station, late: 0, off: null, ...this.stretch(time, over) });
     this.sinceEstimate = Infinity;
   }
 
   /**
    * `arrived` is whether the train is standing at the next stop, and `wait` how many seconds it still has
-   * to stand at the last one, or null. Returns true when a stop has just been made.
+   * to stand at the last one, or null. `over` is the seconds over the limit so far. Returns true when a stop has just been made.
    */
-  step(dt: number, time: number, arrived: boolean, wait: number | null = null): boolean {
+  step(dt: number, time: number, arrived: boolean, wait: number | null = null, over = 0): boolean {
     if (this.result) return false;
     const { train } = this;
 
@@ -129,7 +146,7 @@ export class Score {
     this.late = seconds - arrive;
     this.rough = false;
     const off = mark - train.front;
-    this.stops.push({ station, late: this.late, off });
+    this.stops.push({ station, late: this.late, off, ...this.stretch(seconds, over) });
     this.sinceEstimate = Infinity;
     if (this.stops.length === this.due.length) {
       const { points } = this;

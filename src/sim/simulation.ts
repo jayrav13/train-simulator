@@ -160,7 +160,7 @@ export class Simulation {
     signals.update(this.traffic ? [this.traffic] : []);
     this.moved ||= train.speed > 1;
     safety.step(dt);
-    if (this.score ? this.score.step(dt, time, this.arrived, this.doors) && !this.score.result : this.stood(dt)) {
+    if (this.score ? this.score.step(dt, time, this.arrived, this.doors, safety.over) && !this.score.result : this.stood(dt)) {
       this.doors = PLAN.doors;
       train.doorsOpen = true;
     } else if (this.doors !== null) {
@@ -171,7 +171,7 @@ export class Simulation {
         this.goOn();
       }
     } else if (!this.lastCall && this.ranPast()) {
-      this.score?.miss();
+      this.score?.miss(time, safety.over);
       this.goOn();
     }
     if (this.score?.result) {

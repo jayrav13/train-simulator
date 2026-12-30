@@ -97,8 +97,23 @@ describe('several stops', () => {
     expect(score.points.time).toBe(Math.round((timePoints(60) + SCORE.time) / 2));
 
     const passed = new Score(train, due);
-    passed.miss();
+    passed.miss(130, 4);
     expect(passed.points).toMatchObject({ stop: SCORE.stop / 2, time: SCORE.time / 2 });
-    expect(passed.stops).toEqual([{ station: 'a', late: 0, off: null }]);
+    expect(passed.stops).toEqual([{ station: 'a', late: 0, off: null, at: 130, smooth: SCORE.smooth, over: 4 }]);
+  });
+  it('keeps when each was reached, and how smooth and fast the way there was', () => {
+    const train = new Train(straightRoute(), CONSIST, 1990);
+    const score = new Score(train, due);
+    const shake = (from: number) => { for (let i = 0; i < 40; i++) { for (const u of train.vehicles) u.v = i % 2 ? 1 : 0; score.step(0.05, from + i * 0.05, false, null, 7); } };
+    const stand = (from: number, over: number) => { for (const u of train.vehicles) u.v = 0; for (let i = 0; i < 100; i++) if (score.step(0.05, from + i * 0.05, true, null, over)) return; };
+    shake(10);
+    stand(160, 7);
+    for (let i = 0; i < 100; i++) score.step(0.05, 200 + i * 0.05, false, null, 7);
+    stand(400, 9.5);
+    const [a, b] = score.stops;
+    expect(a.at).toBeCloseTo(160, 0);
+    expect(b.at).toBeCloseTo(400, 0);
+    expect([a.over, b.over]).toEqual([7, 2.5]);
+    expect(a.smooth).toBeLessThan(b.smooth!);
   });
 });

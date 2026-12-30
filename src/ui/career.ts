@@ -24,7 +24,8 @@ interface File { version: number; runs: unknown[] }
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
 const NUMBERS = ['total', 'time', 'smooth', 'stop', 'seconds', 'late', 'off'];
 const hasResult = (r: Record<string, unknown>) => NUMBERS.every((k) => Number.isFinite(r[k]));
-const isStop = (s: unknown) => isObject(s) && typeof s.station === 'string' && Number.isFinite(s.late) && (s.off === null || Number.isFinite(s.off));
+const isStop = (s: unknown) => isObject(s) && typeof s.station === 'string' && Number.isFinite(s.late) && (s.off === null || Number.isFinite(s.off))
+  && ['at', 'smooth', 'over'].every((k) => s[k] === undefined || Number.isFinite(s[k]));
 const isRun = (x: unknown): x is Run => isObject(x)
   && ['id', 'region', 'from', 'to'].every((k) => typeof x[k] === 'string') && (x.pattern === 'local' || x.pattern === 'express')
   && Number.isFinite(x.rules) && !Number.isNaN(Date.parse(String(x.at)))

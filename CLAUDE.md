@@ -31,7 +31,12 @@
 - End the commit message with `Closes #N` so the push closes the issue. Use `Refs #N` for partial work.
 - Write back to the issue: comment with findings, decisions, measurements and anything left over. Open a new issue for every bug or follow-up found on the way, so nothing lives only in a chat.
 - Tick an issue's checkboxes as they are done.
-- Screenshots for an issue go in `assets/screenshots/github-issues/<number>/`, named for what they show, and are linked from the issue once pushed. Only the game may be in them, as the repo is public.
+- **Pictures in issues, pull requests and comments,** for every agent, subagents too: `gh` cannot attach files, so
+  1. save each picture as a file: `save_to_disk: true` on the Chrome screenshot or zoom gives its path. Copy it to a name that says what it shows, like `road-over-rails.jpg`
+  2. look at it: the repo is public, so only the game may be in it
+  3. `npm run pictures -- <number> <files>` puts them on `main` in `assets/screenshots/github-issues/<number>/` and prints the Markdown to paste. An issue or pull request needs to exist first, for its number: create it, then add the pictures with `gh issue edit` or a comment
+
+  Up to about 15 that each prove something. This does not publish the site, so there is no run to wait for. When briefing a subagent that will file or comment, tell it whether pictures are wanted.
 - `history` holds a person's own Claude Code conversations, if they chose that (`npm run history:on`, which uses `.githooks/post-commit`). It is private and git-ignored: never commit it, quote it in issues, or switch it on for someone who did not ask.
 
 ## Info and Help must stay current

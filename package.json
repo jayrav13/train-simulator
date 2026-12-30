@@ -4,6 +4,7 @@
   "version": "0.3.0",
   "type": "module",
   "scripts": {
+    "pictures": "node tools/github/pictures.mjs",
     "history": "python3 tools/history/save.py",
     "history:on": "git config core.hooksPath .githooks && npm run history",
     "history:off": "git config --unset core.hooksPath",

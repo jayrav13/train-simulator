@@ -42,7 +42,12 @@ export class Keyboard {
       }
       actions[e.code]?.();
     });
-    window.addEventListener('keyup', (e) => this.held.delete(e.code));
+    window.addEventListener('keyup', (e) => {
+      this.held.delete(e.code);
+      // While Command is down, macOS does not tell when other keys are let go.
+      if (e.key === 'Meta') this.held.clear();
+    });
+    document.addEventListener('visibilitychange', () => this.held.clear());
     window.addEventListener('blur', () => this.held.clear());
   }
 

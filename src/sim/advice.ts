@@ -52,6 +52,34 @@ const force = (brake: number) => brake > 0
 
 const STEP = 0.2;
 
+/** Brake handle position, in tenths, that stops the train within `distance`: 0 if gentle braking will do or it is too early
+ *  to matter, 1 if nothing less will. For stations, which nothing enforces. */
+export function stationBrake(train: Train, distance: number): number {
+  const { vehicles, brakes, route, front } = train;
+  const start = train.speed;
+  if (start < 2 || distance <= 0 || distance > (start * start) / (2 * ADVICE.furthest) + start * 10) return 0;
+  const mass = vehicles.reduce((m, u) => m + u.spec.mass * (1 + u.spec.rotating), 0);
+  const full = vehicles.reduce((f, u) => f + u.spec.serviceBrake, 0) / mass;
+  const stops = (brake: number) => {
+    let share = brakes.cylinder[brakes.count - 1] / AIR.fullCylinder;
+    let v = start;
+    // Time to read it and move the lever, unless that has been done.
+    let gone = train.controls.brake >= brake ? 0 : v * ADVICE.react;
+    for (let t = 0; v > 0; t += STEP) {
+      if (gone > distance || t > 200) return false;
+      if (t >= ADVICE.lag) share = approach(share, force(brake), (AIR.reduceRate / (AIR.fullReduction - AIR.dead)) * STEP);
+      const grip = peakAdhesion(v, train.rail, false) * G;
+      const slowing = Math.min(share * full * (1 - (BRAKE_FADE * v) / (TRACTION.maxSpeed * MPH)), grip) + G * route.grade(front - train.length / 2 + gone);
+      v -= slowing * STEP;
+      gone += Math.max(v, 0) * STEP;
+    }
+    return true;
+  };
+  let tenths = 1;
+  while (tenths < 10 && !stops(tenths / 10)) tenths++;
+  return tenths === 1 ? 0 : tenths / 10;
+}
+
 /** Whether braking at `brake`, begun after `wait` seconds at this speed, avoids the automatic stop. */
 function clears(train: Train, target: number, distance: number, brake: number, wait: number): boolean {
   const { vehicles, brakes, route, front } = train;

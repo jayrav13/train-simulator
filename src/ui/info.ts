@@ -38,6 +38,15 @@ export function infoHtml({ route, train, trip, origin, destination, calls }: Pic
     [`${i ? `From ${n(l.s / 1000, 1)} km` : 'Start of route'}`, `${l.mph} mph`]);
 
   return `
+<section id="first"><h2>Your first trip</h2>
+<ol>
+<li>Hold <kbd>A</kbd> to release the brake, then hold <kbd>W</kbd> for power. The letters beside each dial are its keys: left for less, right for more. A note at the top says what to do until the train moves.</li>
+<li>Stay under both limits on the desk. When a panel at the top says to brake, hold <kbd>D</kbd> until the dial shows what it asks for.</li>
+<li>If an alarm asks for <kbd>Z</kbd>, press it.</li>
+<li>${trip.open ? 'To stop at a station, brake' : 'A note says when to brake for your stop. Brake'} early, ease off as you slow, and stand still within the green light at the mark. Then hold <kbd>D</kbd> to 100%.</li>
+</ol>
+<p><kbd>Space</kbd> is the emergency brake, not “go”. If you press it, wait until the train stands still, press it again and release the brake. To just watch, press <kbd>L</kbd>: the autopilot drives.</p></section>
+
 <section id="run"><h2>The run</h2>
 <p>You drive an Amtrak ACS-64 electric locomotive with ${coaches} Amfleet I coaches ${way} from ${origin.name} to ${destination.name} on the ${about.railway}, ${n(km, 1)} km (${n(km / 1.609344, 1)} miles). The train is ${n(train.length)} m long and weighs about ${n(tonnes)} tonnes.</p>
 ${about.invented ? `<p>${about.invented}</p>
@@ -56,7 +65,7 @@ ${about.invented ? `<p>${about.invented}</p>
   ])}</table>
 <p>The top right shows the score you are heading for, and its parts are in the menu. It expects a clear line ahead and a perfect stop, so time in hand shrinks when signals hold you up. The note beside it turns orange while you are late or the ride is too rough. The trip ends when you have stood within ${SCORE.finishWithin} m of the mark with the brake fully on for ${SCORE.settle} seconds. Then Main menu lets you choose another, Retry runs the same trip again, and Drive on keeps you in the train. The score goes away then: nothing you do after arriving is scored or saved.</p>
 <p>The last screen also tells how long you were ${SAFETY.alarmOver} mph or more over the track limit, how often the train stopped itself, and the energy it took from the wires and gave back by braking. Career keeps these with each trip. They cost no points themselves, but an automatic stop costs time and is rough.</p>
-<p>Career (<kbd>C</kbd>) lists every finished trip and your top score on each line. A line is one direction between two stations, local or express. Lines are grouped by region, those you have driven first. The main menu has a button for it too. Trips are saved only in this browser and at this web address, so clearing its site data removes them. Export saves them all to a file, and Import adds the trips in such a file that are not there yet, for a backup or to move to another browser. A trip can be saved only once it is finished, not partway. Trips that the autopilot drove any part of are not saved. The timetable and the points are this simulator's own rules, not Amtrak's.</p></section>
+<p>Career (<kbd>C</kbd>) lists every finished trip and your top score on each line. A line is one direction between two stations, local or express. Lines are grouped by region. Regions and lines you have driven come first. The main menu has a button for it too. Trips are saved only in this browser and at this web address, so clearing its site data removes them. Export saves them all to a file, and Import adds the trips in such a file that are not there yet, for a backup or to move to another browser. A trip can be saved only once it is finished, not partway. Trips that the autopilot drove any part of are not saved. The timetable and the points are this simulator's own rules, not Amtrak's.</p></section>
 
 <section id="driving"><h2>How to drive</h2>
 <ol>
@@ -72,7 +81,7 @@ ${about.invented ? `<p>${about.invented}</p>
 <p>While it drives, the address ends in <code>&amp;auto</code>, so reloading or sharing it starts the trip with the autopilot. Open <a href="profile.html?region=${region.id}" target="_blank">the route profile</a> for a map, grades and curves.</p></section>
 
 <section id="panel"><h2>Reading the panel</h2>
-<p>The desk along the bottom has what you drive by: dials for how much power, train brake and locomotive brake you are asking for, then your speed and limits, then the next signal and the grade. At the top left is how far it is to your next stop and the next change of limit; at the top right are your score and the menu. Alarms and advice appear between them.</p>
+<p>The desk along the bottom has what you drive by: dials for how much power, train brake and locomotive brake you are asking for, then your speed and limits, then the next signal and the grade. While an automatic stop is braking, the brake dial shows 100% and power reads “Cut off”, wherever the levers are. At the top left is how far it is to your next stop and the next change of limit; at the top right are your score and the menu. Alarms and advice appear between them.</p>
 <p>Details (<kbd>G</kbd>) opens a bar above the desk with the motors, air pressures, rail and direction. Lamps for wheel slip, sand, horn and bell appear above the desk only while they are on; the compressor’s shows with the details. The menu (<kbd>Esc</kbd>) pauses the train and holds everything else: other trips, Career, weather, sounds, this page and the list of keys. The screen is laid out for windows of 900 × 600 or larger; below about 1160 wide the strip of signals ahead is left out.</p>
 <table>${rows([
     ['Speed', 'Turns red when you are over the limit that applies.'],

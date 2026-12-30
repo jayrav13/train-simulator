@@ -35,6 +35,9 @@ export class Menus {
   /** Whether a page is open that pauses the train */
   get reading() { return this.info.open || this.menu.open; }
 
+  /** Whether the Help list is showing */
+  get helping() { return !this.help.hidden; }
+
   openMenu() { this.menu.showModal(); }
   closeMenu() { this.menu.close(); }
 

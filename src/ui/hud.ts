@@ -4,6 +4,7 @@ import type { Alarm, Countdown, Safety } from '../sim/safety';
 import type { Simulation } from '../sim/simulation';
 import { total } from '../sim/score';
 import { MPH } from '../sim/units';
+import { Coach } from './coach';
 import { Dial } from './dial';
 import { heading, needsReverse, reverserLock } from './navigation';
 import { distance, duration } from './units';
@@ -49,6 +50,9 @@ export class Hud {
   private roughUntil = 0;
   private message = '';
   private messageUntil = 0;
+  private readonly coach = new Coach();
+  /** The stop ahead when last looked at */
+  private ahead = '';
 
   constructor(root: HTMLElement) {
     root.querySelectorAll<HTMLElement>('[data-hud]').forEach((e) => { this.out[e.dataset.hud!] = e; });
@@ -74,6 +78,8 @@ export class Hud {
   /** A new trip has a clock of its own, so nothing timed by the old one may stay. */
   begin() {
     this.slipUntil = this.roughUntil = this.messageUntil = 0;
+    this.coach.begin();
+    this.ahead = '';
   }
 
   /** Show a short message for a moment, unless something more urgent is up. */
@@ -159,7 +165,13 @@ export class Hud {
     this.set('away', away);
     this.set('place', place);
     // What to do is the autopilot's business, except that the doors are open.
-    this.set('hint', sim.score?.result || (sim.autopilot && sim.doors === null) ? '' : hint);
+    const told = this.coach.next(sim, !!wait);
+    this.set('hint', sim.score?.result || (sim.autopilot && sim.doors === null) ? '' : hint || told);
+    if (sim.trip.open && call.id !== this.ahead) {
+      const passed = this.ahead && route.data.stations.find((st) => st.id === this.ahead);
+      if (passed && Math.abs(speed) > 0.5 && front > passed.mark) this.say(`Passed ${passed.name}. Next: ${call.name}`);
+      this.ahead = call.id;
+    }
     this.out.autopilot.hidden = !sim.autopilot;
     this.out.auto.setAttribute('aria-pressed', String(sim.autopilot !== null));
     this.set('autoNote', sim.autopilot ? 'Driving now'
@@ -209,12 +221,15 @@ export class Hud {
     direction.setAttribute('aria-disabled', String(lock !== null));
     const title = lock ?? 'Change direction';
     if (direction.title !== title) direction.title = title;
-    this.set('throttleValue', `${Math.round(c.throttle * 100)}%`);
+    // An automatic stop works the brake and cuts the power, wherever the levers are.
+    const cut = train.penalty && c.throttle > 0;
+    this.set('throttleValue', cut ? 'Cut off' : `${Math.round(c.throttle * 100)}%`);
+    this.out.throttleValue.classList.toggle('forced', cut);
     this.set('brakeValue', c.emergency ? 'Emergency' : train.penalty ? 'Penalty' : `${Math.round(c.brake * 100)}%`);
     this.set('independentValue', `${Math.round(c.independent * 100)}%`);
     this.out.brakeValue.classList.toggle('forced', c.emergency || train.penalty);
-    this.dials.throttle.set(c.throttle);
-    this.dials.brake.set(c.emergency ? 1 : c.brake);
+    this.dials.throttle.set(cut ? 0 : c.throttle);
+    this.dials.brake.set(c.emergency || train.penalty ? 1 : c.brake);
     this.dials.independent.set(c.independent);
     this.set('fps', `${fps.toFixed(0)} fps`);
   }

@@ -26,10 +26,12 @@ export function heading({ trip: { open }, next, lastCall, doors, train, canFinis
   const far = Math.abs(left);
   const stopped = far < 1000 && Math.abs(train.speed) < 0.01;
   const away = stopped && far < 100 ? `${far.toFixed(1)} m` : far < 100 ? `${far.toFixed(0)} m` : distance(far);
+  // Creeping at the mark looks the same as standing there.
+  const there = canFinish || (far <= zoneOf(open) && !stopped && Math.abs(train.speed) < 0.25);
   const finish = lastCall ? 'Full brake to finish here' : 'Full brake to open the doors';
   // Further away than this, it is probably waiting at a signal.
   const short = stopped && far > zoneOf(open) && far < 200 ? `Too far to ${lastCall ? 'finish' : 'open the doors'}: move up to the mark` : '';
-  if (left >= 0) return { away, place: `to ${next.name}`, hint: canFinish ? finish : short };
+  if (left >= 0) return { away, place: `to ${next.name}`, hint: there ? finish : short };
   // Nobody has to stop in open mode.
   if (open && train.speed > PLAN.through) return { away, place: `past ${next.name}`, hint: '' };
   const back = train.controls.reverser === -1;

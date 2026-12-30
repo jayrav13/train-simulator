@@ -102,7 +102,8 @@ export class CareerPage {
       });
       return b;
     };
-    this.list.replaceChildren(...this.regions.flatMap((r) => {
+    const here = (r: Region) => Number(runs.some((x) => x.region === r.id));
+    this.list.replaceChildren(...[...this.regions].sort((a, b) => here(b) - here(a)).flatMap((r) => {
       const all = journeys(r);
       const some = all.length <= MOST ? all : all.filter((j) => same(j, line) || runs.some((x) => same(x, j)));
       const driven = (j: Journey) => Number(runs.some((x) => same(x, j)));

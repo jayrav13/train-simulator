@@ -224,7 +224,17 @@ async function main() {
   };
 
   let paused = false;
-  const pause = (on: boolean) => { paused = on; };
+  /** Paused only while Help, opened from the menu, is showing */
+  let forHelp = false;
+  const pause = (on: boolean) => { paused = on; forHelp = false; };
+  const showHelp = () => {
+    const inMenu = menus.reading;
+    menus.closeMenu();
+    menus.toggleHelp();
+    if (inMenu && menus.helping && !paused) { pause(true); forHelp = true; }
+    helpGone();
+  };
+  const helpGone = () => { if (forHelp && !menus.helping) pause(false); };
   const look = (m: CameraMode) => () => { cameras.mode = m; };
   const RAILS = ['dry', 'wet', 'leaves'] as const;
   const weather = [...document.querySelectorAll<HTMLInputElement>('#menu [name=rail]')];
@@ -234,6 +244,7 @@ async function main() {
     const { train } = run!.sim;
     train.rail = RAILS[(RAILS.indexOf(train.rail) + 1) % RAILS.length];
     showRail();
+    hud.say({ dry: 'Dry rail', wet: 'Wet rail: less grip', leaves: 'Leaves on the rail: very little grip' }[train.rail]);
   };
   const showMenu = () => { showRail(); menus.openMenu(); };
   /** For what the menu leads to: it makes way. */
@@ -285,7 +296,11 @@ async function main() {
       b.setAttribute('aria-pressed', String(!sounds.muted(group)));
       b.title = `${sounds.muted(group) ? 'Turn on' : 'Mute'} ${group} sounds`;
     };
-    const toggle = () => { sounds.toggle(group); show(); };
+    const toggle = () => {
+      sounds.toggle(group);
+      show();
+      hud.say(`${group === 'system' ? 'System' : 'Train'} sounds ${sounds.muted(group) ? 'off' : 'on'}`);
+    };
     show();
     button(`#${group}-sounds`, toggle);
     return toggle;
@@ -299,8 +314,8 @@ async function main() {
     KeyL: toggleAuto,
     KeyZ: () => run!.sim.safety.acknowledge(),
     KeyT: () => signalPanel.toggleStrip(),
-    KeyG: () => menus.toggleDetails(),
-    KeyH: leave(() => menus.toggleHelp()),
+    KeyG: () => { menus.toggleDetails(); helpGone(); },
+    KeyH: showHelp,
     KeyI: leave(() => menus.toggleInfo()),
     KeyC: leave(() => { if (careerPage.open) careerPage.close(); else openCareer(); }),
     KeyN: leave(openMenu),

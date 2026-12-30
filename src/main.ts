@@ -9,6 +9,7 @@ import { installHaze } from './render/haze';
 import { loadRouteFile, loadWorld } from './render/load';
 import { loadModels, type TrainModels } from './render/models';
 import { Picture } from './render/picture';
+import { toTracks } from './render/signal-place';
 import { SignalsView } from './render/signals-view';
 import { StopMarker } from './render/stop-marker';
 import { Sky } from './render/sky';
@@ -153,7 +154,7 @@ async function main() {
     }
     sim.train.rail = rail;
     scene.add(group);
-    cameras.begin(route.locate(supports), world.sight);
+    cameras.begin(route.locate(supports), world.sight, (x, y) => toTracks(rails, x, y));
     keyboard.train = sim.train;
     menus.describe(sim, region);
     if (auto) sim.autopilot = new Driver(sim.train, sim.next);

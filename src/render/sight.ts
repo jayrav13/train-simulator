@@ -1,4 +1,6 @@
 import type { Building, Deck } from '../route-file';
+import type { Route } from '../sim/route';
+import type { Square } from './world-file';
 
 /** A place in route coordinates: east, north, up */
 export type Place = [number, number, number];
@@ -8,7 +10,7 @@ type Solid = Pick<Building, 'p' | 'z' | 'top'>;
 /** Height of the walls and fences along a bridge, m */
 const PARAPET = 1.5;
 
-interface Obstacles { buildings: Solid[]; decks: Pick<Deck, 'depth' | 'sections'>[] }
+interface Obstacles { buildings: Solid[]; decks: Pick<Deck, 'depth' | 'sections'>[]; blocks: Square['blocks'] }
 
 /** Finds whether buildings or bridges stand between two places. */
 export class Sight {
@@ -17,7 +19,7 @@ export class Sight {
   remove(square: Obstacles) { this.solids.delete(square); }
 
   add(square: Obstacles) {
-    const { buildings, decks } = square;
+    const { buildings, decks, blocks } = square;
     const spans = decks.flatMap(({ depth, sections }) => sections.slice(1).map((b, i): Solid => {
       const a = sections[i];
       return {
@@ -25,7 +27,15 @@ export class Sight {
         z: Math.min(a[4], b[4]) - depth, top: Math.max(a[4], b[4]) + PARAPET,
       };
     }));
-    this.solids.set(square, [...buildings, ...spans].map((b) => {
+    // Bridge piers and abutments: a box turned by an angle.
+    const piers = blocks.map(([x, y, angle, along, across, z, top]): Solid => {
+      const [c, s] = [Math.cos(angle) / 2, Math.sin(angle) / 2];
+      return {
+        p: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => [x + u * along * c - v * across * s, y + u * along * s + v * across * c]),
+        z, top,
+      };
+    });
+    this.solids.set(square, [...buildings, ...spans, ...piers].map((b) => {
       const [x, y] = [b.p.map((q) => q[0]), b.p.map((q) => q[1])];
       return { b, x0: Math.min(...x), x1: Math.max(...x), y0: Math.min(...y), y1: Math.max(...y) };
     }));
@@ -96,4 +106,46 @@ export function clearOrbit(sight: Sight, focus: Place, behind: [number, number],
     }
   }
   return wanted;
+}
+
+/** Height of the trackside camera above the rails, m */
+const STAND = 3;
+/** Distance of the trackside camera from the player's track, and the least from any track, m */
+const [BESIDE, CLEAR] = [11, 5];
+
+export interface Spot { s: number; place: Place; seen: number }
+
+/**
+ * A place beside the line to watch the train pass, midway between two wire supports near a chainage.
+ * The first choice is to the right of the train; others are the left, beyond any other tracks, and the
+ * spans around it. `seen` is the share of the way past that the locomotive is in sight.
+ */
+export function trackside(sight: Sight, route: Route, near: number, masts: number[], toTrack: (x: number, y: number) => number): Spot {
+  const first = Math.min(Math.max(masts.findIndex((m) => m > near), 1), masts.length - 1);
+  let best: Spot | null = null;
+  for (const step of [0, 1, -1, 2, 3]) {
+    const i = first + step;
+    if (i < 1 || i >= masts.length) continue;
+    const s = (masts[i - 1] + masts[i]) / 2;
+    const p = route.position(s);
+    const q = route.position(s + 5);
+    const d = Math.hypot(q.x - p.x, q.y - p.y);
+    const right = [(q.y - p.y) / d, -(q.x - p.x) / d];
+    for (const side of [1, -1]) {
+      let away = BESIDE;
+      const at = (): Place => [p.x + right[0] * side * away, p.y + right[1] * side * away, p.z + STAND];
+      while (away < 40 && toTrack(at()[0], at()[1]) < CLEAR) away += 1;
+      const place = at();
+      let [seen, all] = [0, 0];
+      for (let ds = -160; ds <= 160; ds += 10) {
+        const t = route.position(s + ds);
+        all++;
+        if (sight.clear(place, [t.x, t.y, t.z + 2.5])) seen++;
+      }
+      const spot = { s, place, seen: seen / all };
+      if (spot.seen > 0.95) return spot;
+      if (!best || spot.seen > best.seen) best = spot;
+    }
+  }
+  return best!;
 }

@@ -1,8 +1,7 @@
 import * as THREE from 'three';
-import type { Route } from '../sim/route';
 import type { Train } from '../sim/train';
-import { clearOrbit, orbitPlace, type Orbit, type Place, type Sight } from './sight';
-import { at, type TrainView } from './train-view';
+import { clearOrbit, orbitPlace, trackside, type Orbit, type Place, type Sight } from './sight';
+import type { TrainView } from './train-view';
 
 /** Beyond this the chase view is an overview, and is left where the player put it, m. */
 const FAR = 120;
@@ -27,6 +26,7 @@ export class Cameras {
   /** Chainages of the wire supports, in order */
   private masts: number[] = [];
   private sight: Sight | null = null;
+  private toTrack: (x: number, y: number) => number = () => Infinity;
 
   constructor(readonly camera: THREE.PerspectiveCamera, el: HTMLElement) {
     el.addEventListener('pointerdown', (e) => el.setPointerCapture(e.pointerId));
@@ -68,8 +68,9 @@ export class Cameras {
   }
 
   /** Start again beside another train. */
-  begin(masts: number[], sight: Sight) {
+  begin(masts: number[], sight: Sight, toTrack: (x: number, y: number) => number) {
     this.sight = sight;
+    this.toTrack = toTrack;
     this.mode = 'chase';
     this.masts = masts;
     this.spot = null;
@@ -99,7 +100,10 @@ export class Cameras {
       this.subject = orbit.distance;
     } else {
       const s = train.front;
-      if (!this.spot || s > this.spot.s + train.length + 60 || s < this.spot.s - 400) this.spot = place(train.route, s + 180, this.masts);
+      if (!this.spot || s > this.spot.s + train.length + 60 || s < this.spot.s - 400) {
+        const { s: there, place: [x, y, z] } = trackside(this.sight!, train.route, s + 180, this.masts, this.toTrack);
+        this.spot = { s: there, position: new THREE.Vector3(x, z, -y) };
+      }
       camera.position.copy(this.spot.position);
       view.centre(this.focus).y += 2;
       camera.lookAt(this.focus);
@@ -110,14 +114,4 @@ export class Cameras {
       camera.updateProjectionMatrix();
     }
   }
-}
-
-function place(route: Route, near: number, masts: number[]) {
-  // Midway between two masts.
-  const i = Math.max(masts.findIndex((m) => m > near), 1);
-  const s = (masts[i - 1] + masts[i]) / 2;
-  const p = at(route, s);
-  const d = at(route, s + 5).sub(p).normalize();
-  // To the right of the player track, clear of the masts.
-  return { s, position: p.add(new THREE.Vector3(-d.z, 0, d.x).multiplyScalar(11)).setY(p.y + 3) };
 }

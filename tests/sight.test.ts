@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { clearOrbit, orbitPlace, Sight, type Place } from '../src/render/sight';
+import { clearOrbit, orbitPlace, Sight, trackside, type Place } from '../src/render/sight';
 import { REGIONS } from '../src/regions';
+import { toTracks } from '../src/render/signal-place';
 import { routeFor, type Building, type Direction } from '../src/route-file';
 import { readRegion } from './world';
 
@@ -8,7 +9,7 @@ const box: Building = { p: [[0, 0], [10, 0], [10, 10], [0, 10]], z: 5, top: 10, 
 
 it('sees over, under and past a building, but not through it', () => {
   const sight = new Sight();
-  const square = { buildings: [box], decks: [] };
+  const square = { buildings: [box], decks: [], blocks: [] };
   sight.add(square);
   expect(sight.clear([-5, 5, 7], [15, 5, 7])).toBe(false);
   expect(sight.clear([-5, 5, 2], [15, 5, 2])).toBe(true);
@@ -21,7 +22,7 @@ it('sees over, under and past a building, but not through it', () => {
 });
 
 describe.each(REGIONS)('chase view in $name', ({ id }) => {
-  const { file, squares } = readRegion(id);
+  const { file, line, squares } = readRegion(id);
   const sight = new Sight();
   for (const s of squares) sight.add(s);
   const wanted = { yaw: 0.35, pitch: 0.22, distance: 38 };
@@ -44,4 +45,15 @@ describe.each(REGIONS)('chase view in $name', ({ id }) => {
     // The station building at Trenton is over the tracks there going south.
     if (id === 'new-jersey' && way === 'south') expect(moved).toBeGreaterThan(0);
   });
+
+  it.each(['north', 'south'] as Direction[])('has a trackside view of the train all along the line, going %s', (way) => {
+    const route = routeFor(file, way);
+    const masts = route.locate(line.supports.map(([, x, y]) => [x, y]));
+    const rails = [...Object.values(file.tracks), ...line.sides];
+    for (let s = 300; s < route.length - 700; s += 400) {
+      const spot = trackside(sight, route, s, masts, (x, y) => toTracks(rails, x, y));
+      expect(spot.seen, `${s}`).toBeGreaterThan(0.9);
+      expect(toTracks(rails, spot.place[0], spot.place[1]), `${s}`).toBeGreaterThan(4);
+    }
+  }, 60_000);
 });

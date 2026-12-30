@@ -36,6 +36,7 @@ export class Safety {
   private speeding = 0;
   private idle = 0;
   private lastControls = 0;
+  private lastBrake: number;
   private lastSpeed = 0;
   /** Smoothed acceleration, m/s^2 */
   private rising = 0;
@@ -44,6 +45,7 @@ export class Safety {
 
   constructor(private readonly train: Train, private readonly signals: Signals) {
     this.cab = signals.cab(train.front);
+    this.lastBrake = train.controls.brake;
   }
 
   acknowledge() {
@@ -67,12 +69,14 @@ export class Safety {
     let alarm: Alarm | null = null;
     let penalty: Alarm | null = null;
 
-    // Cab signal: acknowledge every downgrade, and brake if over its speed.
+    // Cab signal: acknowledge every downgrade, and brake if over its speed. Moving the brake up shows it was seen.
+    const braked = c.brake > this.lastBrake || c.emergency;
+    this.lastBrake = c.brake;
     const cab = signals.cab(front);
     if (cab.mph < this.cab.mph) {
       this.unacknowledged = true;
       this.sinceDowngrade = 0;
-    } else if (cab.mph > this.cab.mph) this.unacknowledged = false;
+    } else if (cab.mph > this.cab.mph || (braked && !this.penalty)) this.unacknowledged = false;
     this.cab = cab;
     if (this.unacknowledged) {
       // The time runs only while moving, and starts afresh after a stop.

@@ -1,7 +1,7 @@
-import { PLAN, SCORE } from '../sim/config';
+import { PLAN, SCORE, zoneOf } from '../sim/config';
 import type { Simulation } from '../sim/simulation';
 import type { Train } from '../sim/train';
-import { distance, duration } from './units';
+import { distance, duration, offMark } from './units';
 
 /** Why the direction cannot be changed now, or null if it can. */
 export function reverserLock(train: Train): string | null {
@@ -21,13 +21,15 @@ export interface Heading { away: string; place: string; hint: string }
 
 /** Where the next stop is, and what to do if the train is standing near it or has passed it. */
 export function heading({ trip: { open }, next, lastCall, doors, train, canFinish }: Pick<Simulation, 'next' | 'lastCall' | 'doors' | 'train' | 'canFinish'> & { trip: { open: boolean } }): Heading {
-  if (doors !== null) return { away: duration(Math.ceil(doors)), place: `at ${next.name}`, hint: 'Doors open. The brakes are held until they close' };
   const left = next.mark - train.front;
+  if (doors !== null) return { away: duration(Math.ceil(doors)), place: `at ${next.name}`, hint: `Doors open, ${offMark(left).replace('On', 'on')}. The brakes are held until they close` };
   const far = Math.abs(left);
   const stopped = far < 1000 && Math.abs(train.speed) < 0.01;
   const away = stopped && far < 100 ? `${far.toFixed(1)} m` : far < 100 ? `${far.toFixed(0)} m` : distance(far);
   const finish = lastCall ? 'Full brake to finish here' : 'Full brake to open the doors';
-  if (left >= 0) return { away, place: `to ${next.name}`, hint: canFinish ? finish : '' };
+  // Further away than this, it is probably waiting at a signal.
+  const short = stopped && far > zoneOf(open) && far < 200 ? `Too far to ${lastCall ? 'finish' : 'open the doors'}: move up to the mark` : '';
+  if (left >= 0) return { away, place: `to ${next.name}`, hint: canFinish ? finish : short };
   // Nobody has to stop in open mode.
   if (open && train.speed > PLAN.through) return { away, place: `past ${next.name}`, hint: '' };
   const back = train.controls.reverser === -1;

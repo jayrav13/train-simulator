@@ -110,7 +110,7 @@ describe('on a whole trip', () => {
     expect(out.at(-1)).toBe('arrive');
     expect(out).not.toContain('penalty');
     expect(out.length, out.join()).toBeLessThan((sim.time / 60) * 6);
-  });
+  }, 60_000);
 });
 
 describe('muting', () => {

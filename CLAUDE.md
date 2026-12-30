@@ -24,6 +24,7 @@
 
 - All work is tracked as GitHub issues (`gh issue list`), grouped into milestones 6 to 8 plus unscheduled ideas. Start by reading the issue. If the work has no issue, create one first.
 - Commit straight to `main` and push. No branches or pull requests. **Every push publishes** to https://jayravaliya.com/train-simulator/ if the checks pass (`gh run watch`).
+- **After every push, poll until the publish has finished** (`gh run view <id> --json status,conclusion`, for the run of that commit; `gh run watch` can end early). Never report work as live, or end the turn, before it has succeeded. If it fails, fixing it comes before any other work: read `gh run view <id> --log-failed`, as the live site stays on the old build until then.
 - The repo is public, and so are its issues and history: no personal details, local paths or keys.
 - End the commit message with `Closes #N` so the push closes the issue. Use `Refs #N` for partial work.
 - Write back to the issue: comment with findings, decisions, measurements and anything left over. Open a new issue for every bug or follow-up found on the way, so nothing lives only in a chat.

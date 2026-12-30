@@ -36,7 +36,7 @@ A region's world loads around the train as it runs: about 4 km each way, in squa
 | D / A | Apply / release brakes |
 | E / Q | Apply / release the locomotive-only brake |
 | X (hold) | Sand, for grip on slippery rail |
-| Z | Acknowledge cab signals and the alerter; reset a penalty brake once stopped |
+| Z | Acknowledge cab signals (moving the brake up does too) and the alerter; reset a penalty brake once stopped |
 | F (hold) | Horn |
 | B | Bell on / off |
 | T | Show or hide the track strip and train ahead |
@@ -56,7 +56,7 @@ A region's world loads around the train as it runs: about 4 km each way, in squa
 
 ## Signals
 
-The desk along the bottom shows power and brakes, speed and limits, and the next signal, with why it shows what it does, the train ahead and the grade. The next stop is at the top left, the score and the menu at the top right, and alarms in between. Windows of 900 × 600 or larger work; phones do not yet. You have two limits, Signal and Track; the lower one applies and is shown larger. Acknowledge every drop with Z within 8 seconds (a countdown shows the time left) and brake below the new speed, or the train stops itself. It also enforces speed limits ahead and signals at stop; a panel at the top says how much to brake, to what speed, and how long is left (`src/sim/advice.ts`). Trips from Trenton and San Jose Diridon start with the signal at stop for 20 seconds.
+The desk along the bottom shows power and brakes, speed and limits, and the next signal, with why it shows what it does, the train ahead and the grade. A floating arrow marks where to stop, with light along the track for how far off still counts: 50 m in Career, 10 m in open mode. The next stop is at the top left, the score and the menu at the top right, and alarms in between. Windows of 900 × 600 or larger work; phones do not yet. You have two limits, Signal and Track; the lower one applies and is shown larger. Acknowledge every drop with Z within 8 seconds (a countdown shows the time left) and brake below the new speed, or the train stops itself. It also enforces speed limits ahead and signals at stop; a panel at the top says how much to brake, to what speed, and how long is left (`src/sim/advice.ts`). Trips from Trenton and San Jose Diridon start with the signal at stop for 20 seconds.
 
 ## Sound
 

@@ -216,12 +216,15 @@ export const SCORE = {
   jerkCost: 30,
   /** Bumps shorter than about this are not felt, s */
   evenOut: 0.5,
-  /** Standing this close to the mark, either side, with the brake fully on ends the trip, m.
+  /** Standing this close to the mark, either side, with the brake fully on ends a scored trip, m.
    *  All but the first few metres of the coaches are then at the platform. */
   finishWithin: 50,
   /** For this long, s */
   settle: 2,
 };
+
+/** How far from the mark a stop counts, either side, m. Open mode has no points to lose, so it asks for a good stop. */
+export const zoneOf = (open: boolean) => (open ? SCORE.stopNone : SCORE.finishWithin);
 
 export const COUPLER = {
   stiffness: 2e7, // N/m [estimated]

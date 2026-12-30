@@ -93,3 +93,28 @@ describe('a stop on the way', () => {
     expect(sim.score!.stops).toEqual([{ station: 'B', late: 0, off: null }]);
   });
 });
+
+describe('in open mode', () => {
+  /** Run up to B, then stand `off` metres past its mark with the brake fully on. */
+  const stop = (off: number) => {
+    const sim = new Simulation(route, { open: true, from: 'A', calls: [{ station: 'B', arrive: 300, depart: 340 }], coaches: 7, held: [], traffic: null });
+    const run = (seconds: number) => { for (let i = 0; i < seconds / DT; i++) sim.step(); };
+    Object.assign(sim.train.controls, { brake: 0, throttle: 1 });
+    run(25);
+    Object.assign(sim.train.controls, { brake: 1, throttle: 0 });
+    run(25);
+    const shift = sim.next.mark + off - sim.train.front;
+    for (const u of sim.train.vehicles) u.s += shift;
+    run(SCORE.settle + 0.5);
+    return { sim, run };
+  };
+
+  it.each([-9.5, 9.5])('opens the doors %d m from the mark', (off) => expect(stop(off).sim.doors).not.toBeNull());
+  it.each([-10.5, 10.5, 45])('leaves the train free to move %d m from it, with the same stop still ahead', (off) => {
+    const { sim, run } = stop(off);
+    expect([sim.doors, sim.canFinish, sim.next.id]).toEqual([null, false, 'B']);
+    Object.assign(sim.train.controls, { brake: 0, throttle: 0.6 });
+    run(20);
+    expect(sim.train.speed).toBeGreaterThan(1);
+  });
+});

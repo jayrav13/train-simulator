@@ -10,6 +10,7 @@ import { loadRouteFile, loadWorld } from './render/load';
 import { loadModels, type TrainModels } from './render/models';
 import { Picture } from './render/picture';
 import { SignalsView } from './render/signals-view';
+import { StopMarker } from './render/stop-marker';
 import { Sky } from './render/sky';
 import { TrainView } from './render/train-view';
 import { soak } from './render/wet';
@@ -97,6 +98,7 @@ async function main() {
     if (run) {
       rail = run.sim.train.rail;
       scene.remove(run.group);
+      run.marker.dispose();
       run = keyboard.train = null;
     }
     place?.world.dispose();
@@ -137,11 +139,15 @@ async function main() {
     const view = new TrainView(sim.train, models!);
     const leader = sim.traffic ? new TrainView(sim.traffic, models!) : null;
     const signals = new SignalsView(route, rails, sim.signals);
+    const marker = new StopMarker(route);
     const group = new THREE.Group().add(view.group, signals.group);
     if (leader) group.add(leader.group);
     soak(group);
+    // Not part of the world, so it does not get wet.
+    group.add(marker.group);
     if (run) {
       scene.remove(run.group);
+      run.marker.dispose();
       rail = run.sim.train.rail;
     }
     sim.train.rail = rail;
@@ -151,7 +157,7 @@ async function main() {
     menus.describe(sim, region);
     if (auto) sim.autopilot = new Driver(sim.train, sim.next);
     owed = 0;
-    run = { sim, view, leader, signals, group, choice, cues: new Cues(sim), listener: new Listener(sim, covers.map(({ at, half }) => {
+    run = { sim, view, leader, signals, marker, group, choice, cues: new Cues(sim), listener: new Listener(sim, covers.map(({ at, half }) => {
       const [s] = route.locate([at]);
       return [s - half, s + half];
     })), reported: false, turned: false };
@@ -167,7 +173,7 @@ async function main() {
   };
   const begin = (choice: Journey) => { start(choice).catch(failed); };
   type Run = {
-    sim: Simulation; view: TrainView; leader: TrainView | null; signals: SignalsView; group: THREE.Group;
+    sim: Simulation; view: TrainView; leader: TrainView | null; signals: SignalsView; marker: StopMarker; group: THREE.Group;
     choice: Journey; cues: Cues; listener: Listener;
     /** Whether the score has been shown and saved */
     reported: boolean;
@@ -342,6 +348,7 @@ async function main() {
     }
     signals.update();
     cameras.update(train, view, owed);
+    run.marker.update(sim, camera.position);
     sky.update(train.rail, camera.position, train.time);
     place.world.update(camera.position, cameras.subject);
     const horn = running && keyboard.holding('KeyF');

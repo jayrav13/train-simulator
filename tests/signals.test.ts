@@ -117,6 +117,37 @@ describe('enforcement', () => {
     expect(s.safety.pending).toBeNull();
   });
 
+  it('takes moving the brake up as an answer, but nothing else', () => {
+    const answered = (before: object, after: object) => {
+      const s = setup(2000, 60);
+      Object.assign(s.train.controls, before);
+      run(s, 1);
+      downgrade(s);
+      run(s, 1);
+      expect(s.safety.pending).not.toBeNull();
+      Object.assign(s.train.controls, after);
+      run(s, 0.2);
+      return s.safety.pending === null;
+    };
+    expect(answered({}, { brake: 0.1 })).toBe(true);
+    expect(answered({ brake: 0.3 }, { brake: 0.5 })).toBe(true);
+    expect(answered({}, { emergency: true })).toBe(true);
+    expect(answered({ brake: 0.3 }, {})).toBe(false);
+    expect(answered({ brake: 0.3 }, { brake: 0.1 })).toBe(false);
+    expect(answered({}, { throttle: 0.5 })).toBe(false);
+  });
+
+  it('leaves a penalty brake on when the brake is moved', () => {
+    const s = setup(2000, 60);
+    downgrade(s);
+    run(s, SAFETY.acknowledge + 1);
+    expect(s.safety.penalty).toBe('signal');
+    run(s, 60);
+    s.train.controls.brake = 0.5;
+    run(s, 1);
+    expect(s.train.penalty).toBe(true);
+  });
+
   it('still asks for acknowledgement when a stop alarm is showing', () => {
     const s = setup(3850, 60, line(4500));
     s.signals.held.add('Home');

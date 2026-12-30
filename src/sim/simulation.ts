@@ -1,4 +1,4 @@
-import { PLAN, SCORE } from './config';
+import { PLAN, SCORE, zoneOf } from './config';
 import { Driver } from './driver';
 import { trainOf, type Trip } from './plan';
 import type { Route, Station } from './route';
@@ -80,7 +80,7 @@ export class Simulation {
   /** Standing near enough to the next stop to call there, having run to it. */
   get canFinish() {
     return this.moved && this.next !== this.end && Math.abs(this.train.speed) < 0.01
-      && Math.abs(this.next.mark - this.train.front) <= SCORE.finishWithin;
+      && Math.abs(this.next.mark - this.train.front) <= zoneOf(this.trip.open);
   }
 
   /** The driver has also put the brake fully on. Until then they may still be moving up to the mark. */
@@ -112,7 +112,7 @@ export class Simulation {
   private ranPast() {
     if (this.next === this.end) return false;
     const past = this.train.front - this.next.mark;
-    return past > PLAN.missed || (this.trip.open && past > SCORE.finishWithin && this.train.speed > PLAN.through);
+    return past > PLAN.missed || (this.trip.open && past > zoneOf(true) && this.train.speed > PLAN.through);
   }
 
   private watchEnd() {

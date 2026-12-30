@@ -76,3 +76,15 @@ it('offers the direction only once a stop is overshot, or while in reverse', () 
   train.controls.reverser = -1;
   expect(offered(0, { train })).toBe(true);
 });
+
+it('says when a stop is too far short, and how far off it was once the doors are open', () => {
+  const stand = (open: boolean, off: number, doors: number | null = null) =>
+    heading({ trip: { open }, next, lastCall: false, doors, train: at(5000 + off), canFinish: Math.abs(off) <= (open ? 10 : 50) }).hint;
+  expect(stand(true, -30)).toBe('Too far to open the doors: move up to the mark');
+  expect(stand(false, -30)).toBe('Full brake to open the doors');
+  expect(stand(false, -60)).toContain('Too far');
+  expect(stand(false, -400)).toBe('');
+  expect(stand(true, 30)).toBe('Press R, then back up to the mark');
+  expect(stand(true, 3.5, 20)).toBe('Doors open, 3.5 m past. The brakes are held until they close');
+  expect(stand(true, 0, 20)).toContain('Doors open, on the mark.');
+});

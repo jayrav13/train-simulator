@@ -21,7 +21,7 @@ export interface Network {
   name: string;
   /** Ids it had before, so that old addresses keep working */
   formerly: string[];
-  /** Coaches behind the locomotive; every platform must have room for them */
+  /** Coaches behind the locomotive; a platform may be shorter, and then only the first ones are beside it */
   coaches: number;
   stations: StationInfo[];
   lines: LineInfo[];

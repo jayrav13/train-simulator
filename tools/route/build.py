@@ -407,7 +407,8 @@ def direction(name, track, north, stops, stop_xy, mileposts, platforms, osm, ref
             raise SystemExit(f"{stop}, {name}: expected one platform beside track {ref}, found {len(spans)}")
         # Trains stop with the nose 20 m short of the far platform end, and of any signal near it.
         a, b = spans[0]
-        mark = min([b, *(v["s"] for v in sites if (a + b) / 2 < v["s"] < b + 20)]) - 20
+        # A platform much shorter than the train is used to its end.
+        mark = min([b, *(v["s"] for v in sites if (a + b) / 2 < v["s"] < b + 20)]) - (20 if b - a > 120 else 5)
         stations.append({"id": IDS[stop], "name": stop, "s": round(float(s), 1), "platform": r([a, b], 1), "mark": round(float(mark), 1)})
     print(f"{name}: track {ref}, limits {limits}")
     print("  stations", stations)
@@ -526,9 +527,13 @@ def main():
     stop_xy = np.vstack([project([a], [b]) for a, b in stops.values()])
 
     tracks, errors = {}, []
-    for ref, wanted in conf["tracks"].items():
+    # A path is how trains run one way where they change tracks. The tracks themselves stay as they are.
+    paths = conf.get("paths", {})
+    for ref, wanted in [*conf["tracks"].items(), *((k, v["follow"]) for k, v in paths.items())]:
         if isinstance(wanted, str):
-            (raw, tags), edges = stitch([w for w in rails if w["tags"].get("railway:track_ref") == wanted]), set()
+            own = [w for w in rails if w["tags"].get("railway:track_ref") == wanted and w["tags"].get("name") == conf["line"]]
+            raw, tags = stitch(own)
+            edges = {frozenset(e) for w in own for e in zip(w["nodes"], w["nodes"][1:])}
         else:
             raw, tags, edges = follow(rails, conf["line"], wanted)
         mine = {id(t) for _, _, t in tags}
@@ -548,8 +553,9 @@ def main():
             if t.get("bridge", "no") != "no":
                 bridge |= (s > sa - 15) & (s < sb + 15)
                 spans.append((sa, sb))
-            limit = mph(t.get("maxspeed")) or last
-            if sb > 0 and sa < s[-1] and limit and limit != last:
+            crossing = paths[ref]["crossoverMph"] if ref in paths and t.get("service") == "crossover" else None
+            limit = mph(t.get("maxspeed")) or crossing or last
+            if sb > 0 and sa < s[-1] and limit and (limit != last or not limits):
                 limits.append({"s": round(float(sa), 1), "mph": limit})
             last = limit
         limits[0]["s"] = 0
@@ -562,6 +568,7 @@ def main():
         if shift > MAX_SHIFT:
             errors.append(f"track {ref}: smoothing moved it {shift:.2f} m")
 
+    paths = {k: tracks.pop(k) for k in paths}
     every = np.vstack([t["q"] for t in tracks.values()])
     tree = cKDTree(every)
     pad = np.array([[dx, dy] for dx in (-100, 0, 100) for dy in (-100, 0, 100)])
@@ -575,7 +582,7 @@ def main():
     ref = tracks[conf["directions"]["north"]]
     zref, gref, zraw = profile(ref["q"], ref["bridge"], dem)
     ref_tree = cKDTree(ref["q"])
-    for t in tracks.values():
+    for t in [*tracks.values(), *paths.values()]:
         i = ref_tree.query(t["q"])[1]
         t["z"], t["grade"] = zref[i], gref[i]
     print(f"max grade {np.abs(gref).max():.2%}, profile vs DEM: median {np.median(np.abs(zref - zraw)):.2f} m, "
@@ -585,7 +592,15 @@ def main():
 
     sides = []
     if conf.get("sides"):
-        sides = side_tracks(rails, list(tracks.values()), dem, np.concatenate([t["z"] for t in tracks.values()]))
+        mains = [*tracks.values(), *paths.values()]
+        sides = side_tracks(rails, mains, dem, np.concatenate([t["z"] for t in mains]))
+        # Where a path crosses over, its own line is the track, so that wheels and rails agree.
+        for t in paths.values():
+            off = tree.query(t["q"])[0]
+            alone = np.min([nearest_s(m["q"], t["q"])[:, 1] for m in tracks.values()], axis=0) > 0.12
+            for a, b in np.flatnonzero(np.diff(np.concatenate([[0], alone, [0]]))).reshape(-1, 2):
+                a, b = max(a - 3, 0), min(b + 3, len(off))
+                sides.append({"q": t["q"][a:b], "z": t["z"][a:b] - 0.03, "bridge": t["bridge"][a:b], "spans": []})
         print(f"{len(sides)} side tracks, {sum(len(t['q']) for t in sides) * STEP / 1000:.1f} km")
     # Everything with rails on it, for whatever must keep clear of trains or carry them.
     laid = {**tracks, **{f"side {i}": t for i, t in enumerate(sides)}}
@@ -594,12 +609,20 @@ def main():
 
     q = ref["q"]
     stations = [{"name": n, "s": round(float(v[0]), 1)} for n, v in zip(stops, nearest_s(q, stop_xy))]
-    miles = {}
+    miles, loose = {}, 0.005
     for e in osm:
         if e["type"] == "node" and e["tags"].get("railway") == "milestone":
             v, d = nearest_s(q, project([e["lat"]], [e["lon"]]))[0]
             if d < 25 and 0 < v < len(q) * STEP - 10:
                 miles.setdefault(int(e["tags"]["railway:position"][3:]), []).append(v)
+    if len(miles) > 1 and max(miles) - min(miles) >= len(miles):
+        # Only some are mapped here, so the ones between are spaced evenly.
+        # One marker 67 m out, as in Maryland, then weighs more.
+        known, loose = sorted(miles), 0.01
+        at = [float(np.mean(miles[m])) for m in known]
+        slope = (at[-1] - at[0]) / (known[-1] - known[0])
+        place = lambda m: float(np.interp(m, known, at)) + slope * (min(m - known[0], 0) + max(m - known[-1], 0))
+        miles = {m: [place(m)] for m in range(known[0] - 20, known[-1] + 21) if 0 < place(m) < len(q) * STEP - 10}
     if conf.get("milesFromStations"):
         # The mapped markers are up to 600 m off here, but the mileposts of the stations fit the track.
         known = [(float(e["tags"]["railway:position"][3:]), *nearest_s(q, project([e["lat"]], [e["lon"]]))[0])
@@ -617,7 +640,7 @@ def main():
     gaps = np.diff([m["s"] for m in mileposts])
     print("milepost spacing", gaps.round())
     # Single markers can be misplaced (MP 54 is about 250 m off), but the total must agree.
-    if abs(gaps.mean() / 1609.34 - 1) > 0.005 or np.abs(gaps - 1609.34).max() > 300:
+    if abs(gaps.mean() / 1609.34 - 1) > loose or np.abs(gaps - 1609.34).max() > 300:
         errors.append("track length disagrees with the mileposts")
     if errors:
         raise SystemExit("ROUTE INVALID\n" + "\n".join(errors))
@@ -814,8 +837,13 @@ def main():
         index.append([*k, len(body)])
 
     points = [{"mile": m["mile"], "at": [np.interp(m["s"], np.arange(len(q)) * STEP, q[:, i]) for i in (0, 1)]} for m in mileposts]
-    directions = {k: direction(k, tracks[v], k == "north", stops, stop_xy, points, platforms, osm, v, conf)
+    directions = {k: direction(k, paths.get(k, tracks[v]), k == "north", stops, stop_xy, points, platforms, osm,
+                               conf["paths"][k]["name"] if k in paths else v, conf)
                   for k, v in conf["directions"].items()}
+
+    def points_of(t):
+        return {"x": r(t["q"][:, 0]), "y": r(t["q"][:, 1]), "z": r(t["z"]), "grade": r(t["grade"], 6), "curvature": r(t["curv"], 7)}
+
     (tmp / "line.json").write_text(json.dumps({
         "sides": [{"x": r(t["q"][:, 0]), "y": r(t["q"][:, 1]), "z": r(t["z"])} for t in sides],
         "supports": masts, "under": scenery.under(ref, structures, STEP),
@@ -829,8 +857,8 @@ def main():
         "files": {n: (tmp / n).stat().st_size for n in ("line.json", "far.bin", "photo/far.webp")},
         "world": {"square": SQUARE, "squares": index},
         "directions": directions,
-        "tracks": {k: {"x": r(t["q"][:, 0]), "y": r(t["q"][:, 1]), "z": r(t["z"]), "grade": r(t["grade"], 6),
-                       "curvature": r(t["curv"], 7)} for k, t in tracks.items()},
+        "tracks": {k: points_of(t) for k, t in tracks.items()},
+        **({"paths": {k: points_of(t) for k, t in paths.items()}} if paths else {}),
         "terrain": {"chunk": CHUNK, "keys": keys,
                     "cells": [FINE_CELL if k in fine else CELL for k in keys],
                     "photo": {"x0": COARSE_BOUNDS[0] - OX, "y0": COARSE_BOUNDS[1] - OY,

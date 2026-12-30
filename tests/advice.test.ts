@@ -86,16 +86,21 @@ describe('on the real lines', () => {
     return (['north', 'south'] as const).flatMap((way) => {
       const route = routeFor(file, way);
       const { speedLimits } = route.data;
-      return speedLimits.flatMap((l, i) => (i && l.mph < speedLimits[i - 1].mph
-        ? [{ id, way, s: l.s, from: speedLimits[i - 1].mph, to: l.mph, begin: speedLimits[i - 1].s }] : []));
+      // Nothing runs at speed on a short stretch where the modelled line begins.
+      return speedLimits.flatMap((l, i) => (i && l.mph < speedLimits[i - 1].mph && (i > 1 || l.s >= 700)
+        ? [{
+          id, way, s: l.s, from: speedLimits[i - 1].mph, to: l.mph, begin: speedLimits[i - 1].s,
+          // On a short stretch a train is still about as fast as the one before it allowed.
+          mph: l.s - speedLimits[i - 1].s < 700 && i > 1 ? Math.min(speedLimits[i - 1].mph, speedLimits[i - 2].mph) : speedLimits[i - 1].mph,
+        }] : []));
     });
   });
-  it.each(places)('$id $way: $from to $to mph at $s m', ({ id, way, s, from, begin }) => {
+  it.each(places)('$id $way: $from to $to mph at $s m', ({ id, way, s, mph, begin }) => {
     const file: RouteFile = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
     const start = Math.max(begin + 250, s - 3500);
     if (s - start < 100) return;
     const route = new Route({ ...routeFor(file, way).data, signals: CLEAR });
-    expect(obey(route, start, s, from).penalty).toBeNull();
+    expect(obey(route, start, s, mph).penalty).toBeNull();
   });
 });
 

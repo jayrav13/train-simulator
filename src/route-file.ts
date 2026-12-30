@@ -8,6 +8,7 @@ export interface TrackFile extends Rails {
 }
 /** One way of running along the line. All its chainages are measured in the direction of travel. */
 export interface DirectionFile {
+  /** Number of the track, or of those it uses in turn */
   track: string;
   /** Whether trains run against the order of the track's points */
   reversed: boolean;
@@ -36,6 +37,8 @@ export interface RouteFile {
   directions: Record<Direction, DirectionFile>;
   /** Points of every track, from south to north */
   tracks: Record<string, TrackFile>;
+  /** The way trains run in a direction where they change from one track to another */
+  paths?: Partial<Record<Direction, TrackFile>>;
   terrain: {
     chunk: number;
     keys: [number, number][];
@@ -101,10 +104,13 @@ export interface Deck {
   walls?: [number, number];
 }
 
+/** The rails a train follows one way: a track, or a path that changes from one to another. */
+export const wayOf = (f: RouteFile, direction: Direction) => f.paths?.[direction] ?? f.tracks[f.directions[direction].track];
+
 /** The line as seen by a train running one way. */
 export function routeFor(f: RouteFile, direction: Direction): Route {
   const { track, reversed, ...rest } = f.directions[direction];
-  const { x, y, z, grade, curvature } = f.tracks[track];
+  const { x, y, z, grade, curvature } = wayOf(f, direction);
   const run = (a: number[], sign = 1) => (reversed ? a.map((_, i) => sign * a[a.length - 1 - i]) : a);
   const data: RouteData = {
     name: f.name, attribution: f.attribution, step: f.step, track, ...rest,

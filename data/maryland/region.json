@@ -1,0 +1,20 @@
+{
+  "name": "Northeast Corridor: New Carrollton to Odenton",
+  "line": "Northeast Corridor",
+  "crs": "EPSG:26918",
+  "bbox": [38.925, -76.905, 39.125, -76.665],
+  "coarse": [332000, 4307000, 358000, 4333000],
+  "photoRes": 7,
+  "levels": [[18, 27, 32], [240, 239, 230]],
+  "passing": {},
+  "tracks": { "1": "1", "2": "2", "3": "3" },
+  "directions": { "north": "1", "south": "3" },
+  "paths": { "north": { "name": "2, then 1", "follow": [[38.9539, "2"], [90, "1"]], "crossoverMph": 50 } },
+  "sides": true,
+  "marginBefore": 2600,
+  "marginAfter": 2500,
+  "blockLength": 1830,
+  "endSignalMargin": 350,
+  "minRadius": 250,
+  "look": { "wires": "pennsylvania", "platformHeight": 1.22, "canopyWidth": 6 }
+}

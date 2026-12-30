@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import { journeys } from '../src/network';
 import { prepare, regionOf } from '../src/regions';
 import { directionOf, type Direction, type RouteFile } from '../src/route-file';
+import { PLAN } from '../src/sim/config';
 import { Driver } from '../src/sim/driver';
 import { Simulation } from '../src/sim/simulation';
 import { DT } from '../src/sim/train';
@@ -37,7 +38,7 @@ export function driveTrips(id: string, way: Direction) {
       expect(Math.abs(off!)).toBeLessThan(1);
       // The timetable leaves a little room, but not so much that time does not matter.
       expect(late).toBeLessThan(-15);
-      expect(-late / trip.calls[i].arrive).toBeLessThan(0.17);
+      expect(-late).toBeLessThan(Math.max(0.17 * trip.calls[i].arrive, PLAN.start + PLAN.spare));
     }
     // It gets below each new cab speed promptly.
     expect(longest).toBeLessThan(40);

@@ -64,7 +64,15 @@ export class TripChooser {
   ) {
     this.part('career').addEventListener('click', () => career(this.journey));
     this.journey = this.endToEnd(regions[0]);
-    this.part('region').append(...regions.map((r) => this.radio('region', r.id, r.name, () => this.show(this.endToEnd(r)))));
+    this.part('region').append(...regions.map((r) => {
+      // The line, with the place in smaller type below it.
+      const [line, place] = r.name.split(': ');
+      const label = this.radio('region', r.id, '', () => this.show(this.endToEnd(r)), r.name);
+      const text = make('span', '', line);
+      if (place) text.append(make('small', '', place));
+      label.append(text);
+      return label;
+    }));
     this.dialog.querySelector('form')!.addEventListener('submit', (e) => {
       e.preventDefault();
       this.canClose = this.starting = true;
@@ -161,7 +169,7 @@ export class TripChooser {
     this.part('pattern').hidden = this.free || !way.length;
     this.part('scores').textContent = this.free ? '' : 'Top score';
     this.part('goal').textContent = this.free ? 'Toward' : 'Go to';
-    this.part('local').textContent = way.length === 1 ? `Stops at ${way[0].name}` : `Stops at all ${way.length} stations between`;
+    this.part('local').textContent = way.length === 1 ? `Stops at ${way[0].name}` : way.length === 2 ? 'Stops at both stations between' : `Stops at all ${way.length} stations between`;
     this.refresh();
   }
 

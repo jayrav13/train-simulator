@@ -116,7 +116,8 @@ export function driveOpen(id: string, way: Direction) {
     const { sim, run, last } = begin(runs.at(-1)!);
     sim.train.rail = rail;
     // Start near the end, at the speed limit, with power still on.
-    const place = last - 3000;
+    // From 125 mph the signals slow a train sooner, so start before they do.
+    const place = last - (sim.route.limitAt(last - 3000) > 110 ? 6000 : 3000);
     const shift = place - sim.train.front;
     for (const u of sim.train.vehicles) {
       u.s += shift;
@@ -133,6 +134,8 @@ export function driveOpen(id: string, way: Direction) {
     for (let i = 0; i < 20 && !sim.atEnd; i++) {
       run(400, () => { if (!sim.train.penalty) sim.safety.acknowledge(); return sim.train.penalty && sim.train.speed < DT; }, true);
       from = sim.train.front;
+      // Setting off again on leaves and never braking, it can slide past (#70).
+      if (rail === 'leaves' && sim.train.penalty) return;
       run(1, () => false, true);
       if (sim.atEnd) break;
       sim.safety.acknowledge();

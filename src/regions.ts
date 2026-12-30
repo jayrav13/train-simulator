@@ -1,4 +1,5 @@
 import bayArea from '../data/bay-area/network.json';
+import maryland from '../data/maryland/network.json';
 import newJersey from '../data/new-jersey/network.json';
 import { callsOf, stationOf, type Journey, type Network } from './network';
 import { directionOf, routeFor, type RouteFile } from './route-file';
@@ -34,6 +35,18 @@ export const REGIONS: Region[] = [
       wires: 'Supports stand every 80 m or so, closer to or further from a bridge as needed, in the style the Pennsylvania Railroad built here. The lines at the very top carry power along the railway.',
       missing: 'switches and side tracks (only the four main tracks are drawn)',
       owners: 'Amtrak, NJ Transit or Siemens',
+    },
+  },
+  {
+    ...maryland,
+    about: {
+      railway: 'Northeast Corridor',
+      tracks: 'All three main tracks are shown. New Carrollton’s one platform is between tracks 2 and 3, and the northbound platforms of the other stations are beside track 1. So trains going north start on track 2 and cross over to track 1 just past New Carrollton, as they must in reality, and trains going south use track 3 all the way. Other switches and side tracks are drawn, but nothing uses them.',
+      invented: 'The trains that stop at Seabrook, Bowie State and Odenton are really MARC commuter trains, which this simulator does not have. The platforms at Seabrook and Bowie State are only about 76 m long, so just the front of your train is beside them.',
+      signals: 'Only a few signals near New Carrollton are on the map, among them those at Carroll, where trains change tracks. The others are placed by rule about 1.8 km apart. The 50 mph limit through the crossover there is an estimate: it is that of the track it joins.',
+      wires: 'Supports stand every 80 m or so, closer to or further from a bridge as needed, in the style the Pennsylvania Railroad built here. Side tracks and the crossovers have no wires.',
+      missing: 'working switches, wires over the crossovers and side tracks, the Washington Metro beside the line at New Carrollton, MARC’s own trains',
+      owners: 'Amtrak, MARC or Siemens',
     },
   },
   {

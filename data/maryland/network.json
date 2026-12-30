@@ -1,0 +1,15 @@
+{
+  "id": "maryland",
+  "name": "Northeast Corridor: Maryland",
+  "formerly": [],
+  "coaches": 6,
+  "stations": [
+    { "id": "new-carrollton", "name": "New Carrollton", "at": [38.9481252, -76.8722877], "service": "regular" },
+    { "id": "seabrook", "name": "Seabrook", "at": [38.9731895, -76.8432265], "service": "regular" },
+    { "id": "bowie-state", "name": "Bowie State", "at": [39.0177025, -76.7649489], "service": "regular" },
+    { "id": "odenton", "name": "Odenton", "at": [39.0877782, -76.7059047], "service": "regular" }
+  ],
+  "lines": [
+    { "id": "northeast-corridor", "name": "Northeast Corridor", "stops": ["new-carrollton", "seabrook", "bowie-state", "odenton"] }
+  ]
+}

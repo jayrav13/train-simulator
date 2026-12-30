@@ -19,7 +19,7 @@ import { World } from './render/world';
 import { readAddress, writeAddress } from './address';
 import { stationOf, tidy, type Journey } from './network';
 import { prepare, regionOf, REGIONS, type Region } from './regions';
-import type { Rails, RouteFile } from './route-file';
+import { wayOf, type Rails, type RouteFile } from './route-file';
 import type { RailCondition } from './sim/adhesion';
 import { SCORE } from './sim/config';
 import { Driver } from './sim/driver';
@@ -116,7 +116,7 @@ async function main() {
     scene.add(world.group);
     world.resize(renderer.domElement.height);
     const { supports, sides, under } = data.line;
-    const line = file.tracks[file.directions.north.track];
+    const line = wayOf(file, 'north');
     const covers = under.map(([a, b]) => {
       const i = Math.round((a + b) / 2 / file.step);
       return { at: [line.x[i], line.y[i]] as [number, number], half: (b - a) / 2 };

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CONTACT } from '../src/render/catenary';
 import { REGIONS } from '../src/regions';
+import { wayOf } from '../src/route-file';
 import { TREE_FIELDS, type Square } from '../src/render/world-file';
 import { readRegion } from './world';
 
@@ -152,7 +153,7 @@ describe.each(REGIONS)('$name', ({ id }) => {
       expect(s[0]).toBeLessThan(200);
       for (let i = 1; i < s.length; i++) {
         // Longer only across a bridge that carries the tracks, where no pole can stand.
-        const t = file.tracks[file.directions.north.track];
+        const t = wayOf(file, 'north');
         const bridge = scenery.decks.some((d) => d.kind === 'rail' && d.sections.some(([x, y]) =>
           t.x.slice(s[i - 1] / file.step, s[i] / file.step).some((tx, k) => Math.hypot(tx - x, t.y[s[i - 1] / file.step + k] - y) < 15)));
         expect(s[i] - s[i - 1]).toBeLessThanOrEqual(bridge ? 165 : 120);

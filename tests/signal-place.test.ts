@@ -25,7 +25,8 @@ describe.each(REGIONS)('signals in $name', ({ id }) => {
         expect(Math.hypot((ax + bx) / 2 - p.x, (ay + by) / 2 - p.y), `bridge at ${s}`).toBeGreaterThan(8);
       }
     }
-    expect(hanging > 0).toBe(id === 'bay-area');
+    // Where the track is between others, there is no room for a post right beside it.
+    expect(hanging > 0).toBe(id === 'bay-area' || (id === 'maryland' && way === 'north'));
   });
 });
 

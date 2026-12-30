@@ -73,6 +73,8 @@ kbd { display: inline-block; min-width: 24px; padding: 3px 6px; margin-right: 4p
 .regions label:has(:checked) { background: #24435a; border-color: #7fc4f5; }
 :is(.regions, .map) label:has(:focus-visible) { outline: 2px solid #fff; outline-offset: 2px; }
 .regions[hidden] { display: none; }
+[data-trips=region] { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 10px; }
+[data-trips=region] label { gap: 7px; padding-inline: 8px 4px; font-size: 14px; }
 .regions small { display: block; font-size: 12px; color: #cfd6da; }
 #trips input { color-scheme: dark; margin: 0; accent-color: #7fc4f5; outline: none; }
 /* The line, with a dot for each station: start on the left, destination on the right */
@@ -331,8 +333,14 @@ body > footer a { color: inherit; }
   .regions, .heads, #trips footer { margin-top: 11px; }
   .regions legend { padding-bottom: 4px; }
   .regions label { padding-block: 6px; }
-  .station { height: 40px; }
+  .station { height: 36px; }
   #menu { padding-block: 9px; }
   #menu .version { padding-top: 0; }
   #menu > button, .pair > button, #menu label { min-height: 36px; }
+}
+@media (max-height: 640px) {
+  #trips { padding-block: 10px; }
+  .regions, .heads, #trips footer { margin-top: 8px; }
+  .station { height: 32px; }
+  #trips footer p { font-size: 13px; }
 }

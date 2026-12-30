@@ -1,6 +1,6 @@
 {
   "id": "bay-area",
-  "name": "Bay Area",
+  "name": "Caltrain: Bay Area",
   "formerly": ["caltrain-sj-mv"],
   "coaches": 5,
   "stations": [

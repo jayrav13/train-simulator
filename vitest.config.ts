@@ -1,7 +1,7 @@
 import { globSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { rolldown } from 'rolldown';
-import { defineConfig, mergeConfig, type Plugin } from 'vitest/config';
+import { configDefaults, defineConfig, mergeConfig, type Plugin } from 'vitest/config';
 import base from './vite.config';
 
 /**
@@ -33,4 +33,8 @@ function plainModules(): Plugin {
 }
 const name = (f: string) => relative('src', f).replace(/\.ts$/, '').replaceAll('/', '-');
 
-export default mergeConfig(base, defineConfig({ plugins: process.argv.includes('run') ? [plainModules()] : [] }));
+// Other checkouts of this project, where agents work, have tests of their own.
+export default mergeConfig(base, defineConfig({
+  test: { exclude: [...configDefaults.exclude, '.claude/**'] },
+  plugins: process.argv.includes('run') ? [plainModules()] : [],
+}));

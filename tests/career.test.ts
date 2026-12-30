@@ -1,44 +1,105 @@
 import { expect, it } from 'vitest';
+import type { Journey } from '../src/network';
+import { REGIONS } from '../src/regions';
+import { SCORE } from '../src/sim/config';
 import { Career, type Run } from '../src/ui/career';
 
-const run = (from: string, to: string, total: number): Run =>
-  ({ from, to, total, time: 40, smooth: 0, stop: 0, seconds: 300, late: -5, off: 0.2, at: '2026-12-28T12:00:00.000Z' });
-const memory = (start?: string) => {
-  const m = new Map<string, string>(start === undefined ? [] : [['train-simulator.career.v1', start]]);
-  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); } };
+const V1 = 'train-simulator.career.v1';
+const V2 = 'train-simulator.career.v2';
+const north: Journey = { region: 'new-jersey', from: 'trenton', to: 'princeton-junction', pattern: 'express' };
+const local: Journey = { ...north, pattern: 'local' };
+const south: Journey = { ...north, from: north.to, to: north.from };
+const run = (j: Journey, total: number, more: Partial<Run> = {}): Omit<Run, 'id'> => ({
+  ...j, at: '2026-12-28T12:00:00.000Z', train: 't', rail: 'dry', rules: SCORE.rules,
+  result: { total, time: 40, smooth: 0, stop: 0, seconds: 300, late: -5, off: 0.2, stops: [{ station: j.to, late: -5, off: 0.2 }] }, ...more,
+});
+const memory = (start: Record<string, unknown> = {}) => {
+  const m = new Map(Object.entries(start).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)]));
+  return { m, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); } };
 };
+const open = (store: ReturnType<typeof memory>) => new Career(REGIONS, () => store);
+/** As the first version saved them */
+const old = (from: string, to: string, total: number) => ({ from, to, total, time: 40, smooth: 28, stop: 30, seconds: 301.5, late: -23.5, off: 0.31, at: '2026-12-28T20:15:00.000Z' });
 
-it('keeps every trip and the top score of each line, one direction at a time', () => {
+it('keeps every trip and the top score of each line, direction and pattern', () => {
   const store = memory();
-  const career = new Career(() => store);
-  expect(career.best({ from: 'A', to: 'B' })).toBeNull();
-  for (const r of [run('A', 'B', 70), run('A', 'B', 90), run('A', 'B', 80), run('B', 'A', 95)]) career.add(r);
-  const reopened = new Career(() => store);
-  expect(reopened.on({ from: 'A', to: 'B' }).map((r) => r.total)).toEqual([70, 90, 80]);
-  expect(reopened.best({ from: 'A', to: 'B' })).toBe(90);
-  expect(reopened.best({ from: 'B', to: 'A' })).toBe(95);
+  const career = open(store);
+  expect(career.best(north)).toBeNull();
+  for (const r of [run(north, 70), run(north, 90), run(north, 80), run(south, 95), run(local, 60)]) career.add(r);
+  const again = open(store);
+  expect(again.on(north).map((r) => r.result.total)).toEqual([70, 90, 80]);
+  expect([north, south, local].map((j) => again.best(j))).toEqual([90, 95, 60]);
+  expect(new Set(again.runs.map((r) => r.id)).size).toBe(5);
+});
+
+it('does not compare scores from other rules', () => {
+  const career = open(memory());
+  career.add(run(north, 99, { rules: SCORE.rules + 1 }));
+  career.add(run(north, 70));
+  expect(career.best(north)).toBe(70);
+  expect(career.on(north)).toHaveLength(2);
+});
+
+it('brings along trips saved by the first version, once, and leaves them where they were', () => {
+  const v1 = JSON.stringify([old('Trenton', 'Princeton Junction', 98), null, old('Mountain View', 'Santa Clara', 91), old('Atlantis', 'Trenton', 5), { from: 'Trenton', to: 'Hamilton', total: '9' }]);
+  const store = memory({ [V1]: v1 });
+  const career = open(store);
+  expect(career.runs).toHaveLength(2);
+  expect(career.best(north)).toBe(98);
+  expect(career.best({ region: 'bay-area', from: 'mountain-view', to: 'santa-clara', pattern: 'express' })).toBe(91);
+  expect(career.runs[0].result).toMatchObject({ total: 98, late: -23.5, stops: [{ station: 'princeton-junction', off: 0.31 }] });
+  career.add(run(north, 70));
+  expect(open(store).runs).toHaveLength(3);
+  expect(store.m.get(V1)).toBe(v1);
 });
 
 it('adds to trips saved by another tab', () => {
   const store = memory();
-  const [one, two] = [new Career(() => store), new Career(() => store)];
-  one.add(run('A', 'B', 70));
-  two.add(run('A', 'B', 80));
-  one.add(run('A', 'B', 60));
-  expect(two.runs.length).toBe(3);
+  const [one, two] = [open(store), open(store)];
+  one.add(run(north, 70));
+  two.add(run(north, 80));
+  one.add(run(north, 60));
+  expect(two.runs).toHaveLength(3);
 });
 
-it('ignores damaged records', () => {
-  expect(new Career(() => memory('not json')).runs).toEqual([]);
-  expect(new Career(() => memory('{}')).runs).toEqual([]);
-  const mixed = JSON.stringify([run('A', 'B', 70), null, { from: 'A', to: 'B', total: '99' }]);
-  expect(new Career(() => memory(mixed)).best({ from: 'A', to: 'B' })).toBe(70);
+it('ignores damaged records, and keeps but does not show those of unknown stations', () => {
+  expect(open(memory({ [V2]: 'not json' })).runs).toEqual([]);
+  expect(open(memory({ [V2]: {} })).runs).toEqual([]);
+  const strange = { id: 'x', ...run({ ...north, to: 'atlantis' }, 50) };
+  const store = memory({ [V2]: { version: 2, runs: [strange, null, { id: 'y', ...run(north, 70) }] } });
+  const career = open(store);
+  expect(career.runs.map((r) => r.id)).toEqual(['y']);
+  career.add(run(north, 75));
+  expect(JSON.parse(store.m.get(V2)!).runs).toContainEqual(strange);
+});
+
+it('never overwrites what a newer version saved', () => {
+  const text = JSON.stringify({ version: 3, runs: [{ id: 'y', ...run(north, 70) }] });
+  const store = memory({ [V2]: text });
+  const career = open(store);
+  career.add(run(north, 75));
+  expect(career.problem).toBe('newer');
+  expect(career.runs).toHaveLength(2);
+  expect(store.m.get(V2)).toBe(text);
 });
 
 it('still remembers trips for the session if the browser refuses to save', () => {
-  const career = new Career(() => { throw new Error('denied'); });
-  career.add(run('A', 'B', 70));
-  career.add(run('A', 'B', 75));
-  expect(career.saved).toBe(false);
-  expect(career.runs.length).toBe(2);
+  const career = new Career(REGIONS, () => { throw new Error('denied'); });
+  career.add(run(north, 70));
+  career.add(run(north, 75));
+  expect(career.problem).toBe('refused');
+  expect(career.runs).toHaveLength(2);
+});
+
+it('exports to a file and imports only what is missing', () => {
+  const [here, there] = [open(memory()), open(memory())];
+  here.add(run(north, 70));
+  here.add(run(local, 80));
+  expect(there.import(here.export())).toEqual({ added: 2, known: 0, unreadable: 0 });
+  there.add(run(south, 90));
+  expect(here.import(there.export())).toEqual({ added: 1, known: 2, unreadable: 0 });
+  expect(here.runs).toHaveLength(3);
+  expect(here.import(JSON.stringify({ version: 2, runs: [null] }))).toEqual({ added: 0, known: 0, unreadable: 1 });
+  for (const bad of ['x', '[]', '{"version":9,"runs":[]}']) expect(() => here.import(bad)).toThrow('file');
+  expect(here.runs).toHaveLength(3);
 });

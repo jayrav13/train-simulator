@@ -4,7 +4,7 @@ import { SCORE } from '../src/sim/config';
 import { heading, reverserLock } from '../src/ui/navigation';
 import { CONSIST, setSpeed, straightRoute } from './helpers';
 
-const destination = { name: 'Hamilton', s: 5000, mark: 5000, platform: [4700, 5020] as [number, number] };
+const next = { id: 'hamilton', name: 'Hamilton', s: 5000, mark: 5000, platform: [4700, 5020] as [number, number] };
 const at = (front: number, mph = 0) => {
   const train = new Train(straightRoute(), CONSIST, front);
   if (mph) setSpeed(train, mph);
@@ -12,24 +12,24 @@ const at = (front: number, mph = 0) => {
 };
 
 it('shows the distance to the destination, finely when standing near it', () => {
-  expect(heading({ destination, train: at(1000, 60), canFinish: false })).toEqual({ away: '2.5 mi', place: 'to Hamilton', hint: '' });
-  expect(heading({ destination, train: at(4996.4), canFinish: false })).toMatchObject({ away: '3.6 m', place: 'to Hamilton', hint: '' });
+  expect(heading({ next, lastCall: true, doors: null, train: at(1000, 60), canFinish: false })).toEqual({ away: '2.5 mi', place: 'to Hamilton', hint: '' });
+  expect(heading({ next, lastCall: true, doors: null, train: at(4996.4), canFinish: false })).toMatchObject({ away: '3.6 m', place: 'to Hamilton', hint: '' });
 });
 
 it('says how to get back after running past', () => {
-  expect(heading({ destination, train: at(5300, 40), canFinish: false })).toMatchObject({ away: '300 m', place: 'past Hamilton', hint: 'Stop, then reverse to the mark' });
+  expect(heading({ next, lastCall: true, doors: null, train: at(5300, 40), canFinish: false })).toMatchObject({ away: '300 m', place: 'past Hamilton', hint: 'Stop, then reverse to the mark' });
   const train = at(5300);
-  expect(heading({ destination, train, canFinish: false }).hint).toContain('Press R');
+  expect(heading({ next, lastCall: true, doors: null, train, canFinish: false }).hint).toContain('Press R');
   train.controls.reverser = -1;
-  expect(heading({ destination, train, canFinish: false }).hint).toContain('In reverse');
+  expect(heading({ next, lastCall: true, doors: null, train, canFinish: false }).hint).toContain('In reverse');
 });
 
 it('says how to finish when near enough', () => {
-  expect(heading({ destination, train: at(4960), canFinish: true }).hint).toBe('Full brake to finish here');
+  expect(heading({ next, lastCall: true, doors: null, train: at(4960), canFinish: true }).hint).toBe('Full brake to finish here');
   const train = at(5030);
-  expect(heading({ destination, train, canFinish: true }).hint).toContain('R to reverse');
+  expect(heading({ next, lastCall: true, doors: null, train, canFinish: true }).hint).toContain('R to reverse');
   train.controls.reverser = -1;
-  expect(heading({ destination, train, canFinish: true }).hint).toBe('Back up to the mark, or full brake to finish');
+  expect(heading({ next, lastCall: true, doors: null, train, canFinish: true }).hint).toBe('Back up to the mark, or full brake to finish here');
 });
 
 it('says why the direction cannot be changed', () => {
@@ -41,9 +41,15 @@ it('says why the direction cannot be changed', () => {
 });
 
 it('suggests reversing only when too far past the mark for points', () => {
-  const past = (m: number, mph: number, canFinish = false) => heading({ destination, train: at(5000 + m, mph), canFinish }).hint;
+  const past = (m: number, mph: number, canFinish = false) => heading({ next, lastCall: true, doors: null, train: at(5000 + m, mph), canFinish }).hint;
   expect(past(SCORE.stopNone - 0.5, 5)).toBe('Brake to a stop');
   expect(past(SCORE.stopNone + 0.5, 5)).toBe('Stop, then reverse to the mark');
   expect(past(SCORE.stopNone - 0.5, 0, true)).toBe('Full brake to finish here');
   expect(past(SCORE.stopNone + 0.5, 0, true)).toContain('R to reverse');
+});
+
+it('names the doors at a stop on the way, and counts down to leaving', () => {
+  const stop = { next, lastCall: false, train: at(5000) };
+  expect(heading({ ...stop, doors: null, canFinish: true }).hint).toBe('Full brake to open the doors');
+  expect(heading({ ...stop, doors: 23.2, canFinish: true })).toMatchObject({ away: '0:24', place: 'at Hamilton' });
 });

@@ -1,7 +1,11 @@
+import { stationOf, type Journey } from '../network';
+import { regionOf } from '../regions';
 import { SCORE } from '../sim/config';
-import type { Result } from '../sim/score';
-import type { Choice } from './trip-chooser';
+import type { Result, Stop } from '../sim/score';
 import { duration, lateness, offMark } from './units';
+
+/** How a stop went: against the timetable, and against the mark. */
+export const stopNotes = ({ late, off }: Stop) => (off === null ? ['', 'Missed'] : [lateness(late), offMark(off)]);
 
 /** The screen shown when a trip is finished. */
 export class DoneScreen {
@@ -22,9 +26,10 @@ export class DoneScreen {
   get open() { return this.showing; }
 
   /** `best` is the top score before this trip; `saved` is false for trips that do not count. */
-  show(line: Choice, r: Result, best: number | null, saved: boolean) {
+  show(line: Journey, r: Result, best: number | null, saved: boolean) {
     const set = (key: string, text: string) => { this.dialog.querySelector(`[data-done=${key}]`)!.textContent = text; };
-    this.title.textContent = `Arrived at ${line.to}`;
+    const nameOf = (id: string) => stationOf(regionOf(line.region), id)?.name ?? id;
+    this.title.textContent = `Arrived at ${nameOf(line.to)}`;
     set('total', String(r.total));
     set('best', !saved ? 'Not saved: the scripted driver drove part of this trip'
       : best === null ? 'Your first score on this line'
@@ -32,7 +37,15 @@ export class DoneScreen {
           : r.total === best ? 'Equals your top score' : `Your top score is ${best}`);
     set('timeNote', `${duration(r.seconds)}, ${lateness(r.late).toLowerCase()}`);
     set('smoothNote', r.smooth >= SCORE.smooth * 0.9 ? 'A gentle ride' : r.smooth >= SCORE.smooth * 0.6 ? 'Some rough moments' : 'A rough ride');
-    set('stopNote', offMark(r.off));
+    const several = r.stops.length > 1;
+    set('stopNote', several ? `Average of ${r.stops.length} stops` : offMark(r.off));
+    const table = this.dialog.querySelector<HTMLTableElement>('[data-done=stops]')!;
+    table.hidden = !several;
+    table.replaceChildren();
+    if (several) for (const s of r.stops) {
+      const row = table.insertRow();
+      for (const text of [nameOf(s.station), ...stopNotes(s)]) row.insertCell().textContent = text;
+    }
     for (const part of ['time', 'smooth', 'stop'] as const) {
       set(part, `${r[part]} of ${SCORE[part]}`);
       this.dialog.querySelector<HTMLElement>(`[data-done=${part}Bar]`)!.style.width = `${(r[part] / SCORE[part]) * 100}%`;

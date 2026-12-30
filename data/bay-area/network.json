@@ -1,0 +1,14 @@
+{
+  "id": "bay-area",
+  "name": "Bay Area",
+  "formerly": ["caltrain-sj-mv"],
+  "coaches": 5,
+  "stations": [
+    { "id": "san-jose-diridon", "name": "San Jose Diridon", "at": [37.3299203, -121.902496], "service": "regular", "holds": { "signal": "Diridon", "seconds": 20 } },
+    { "id": "santa-clara", "name": "Santa Clara", "at": [37.3531034, -121.936229], "service": "regular" },
+    { "id": "mountain-view", "name": "Mountain View", "at": [37.3943403, -122.0758771], "service": "regular" }
+  ],
+  "lines": [
+    { "id": "caltrain", "name": "Caltrain", "stops": ["san-jose-diridon", "santa-clara", "mountain-view"] }
+  ]
+}

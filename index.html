@@ -115,10 +115,12 @@
       <h1 id="trips-title">Choose your trip</h1>
       <p class="note" data-trips="note"></p>
       <fieldset class="regions" data-trips="region"><legend>Region</legend></fieldset>
-      <div class="ends">
-        <fieldset data-trips="from"><legend>From</legend></fieldset>
-        <fieldset data-trips="to"><legend>To</legend></fieldset>
-      </div>
+      <div class="heads" aria-hidden="true"><span>Start</span><span>Top score</span><span>Go to</span></div>
+      <div class="map" role="group" aria-label="Stations, north at the top" data-trips="map"></div>
+      <fieldset class="regions" data-trips="pattern"><legend>Kind of trip</legend>
+        <label><input type="radio" name="pattern" value="express"><span>Express<small>Nonstop</small></span></label>
+        <label><input type="radio" name="pattern" value="local"><span>Local<small data-trips="local"></small></span></label>
+      </fieldset>
       <footer><p data-trips="about" aria-live="polite"></p><button type="button" data-trips="back">Stay here</button><button class="main" type="submit">Start</button></footer>
     </form>
   </dialog>
@@ -132,11 +134,12 @@
         <div><dt>Smooth ride</dt><dd><b data-done="smooth"></b><div class="time"><s data-done="smoothBar"></s></div><span data-done="smoothNote"></span></dd></div>
         <div><dt>Stop</dt><dd><b data-done="stop"></b><div class="time"><s data-done="stopBar"></s></div><span data-done="stopNote"></span></dd></div>
       </dl>
+      <table data-done="stops" hidden></table>
       <footer><button value="retry">Retry</button><button class="main" value="continue">Continue</button></footer>
     </form>
   </dialog>
   <dialog id="career" aria-labelledby="career-title">
-    <header><h1 id="career-title">Career</h1><span data-career="note"></span><button id="career-close" type="button">Close <kbd>C</kbd></button></header>
+    <header><h1 id="career-title">Career</h1><span data-career="note" role="status"></span><button id="career-export" type="button">Export</button><button id="career-import" type="button">Import</button><input id="career-file" type="file" accept=".json,application/json" aria-label="File of exported scores" hidden><button id="career-close" type="button">Close <kbd>C</kbd></button></header>
     <div class="columns">
       <nav data-career="lines" aria-label="Lines and top scores"></nav>
       <div class="content" data-career="runs" tabindex="0"></div>

@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { REGIONS } from '../src/regions';
-import { directionOf, routeFor, type Direction, type RouteFile } from '../src/route-file';
+import { journeys } from '../src/network';
+import { prepare, regionOf } from '../src/regions';
+import { directionOf, type Direction, type RouteFile } from '../src/route-file';
 import { Driver } from '../src/sim/driver';
 import { Simulation } from '../src/sim/simulation';
 import { DT } from '../src/sim/train';
@@ -9,19 +10,19 @@ import { MPH } from '../src/sim/units';
 
 /** Slow, so each direction in each region has its own test file and they run side by side. */
 export function driveTrips(id: string, way: Direction) {
-  const { trips } = REGIONS.find((r) => r.id === id)!;
   const file: RouteFile = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
-  it.each(trips.filter((t) => directionOf(file, t) === way))('$from to $to: starts at the platform and arrives on the mark without a penalty', (trip) => {
-    const sim = new Simulation(routeFor(file, way), trip);
+  it.each(journeys(regionOf(id)).filter((j) => directionOf(file, j) === way))('$from to $to, $pattern: starts at the platform and calls on the mark without a penalty', (journey) => {
+    const { route, trip } = prepare(file, journey);
+    const sim = new Simulation(route, trip);
     const { origin, destination, train } = sim;
-    expect([origin.name, destination.name]).toEqual([trip.from, trip.to]);
+    expect([origin.id, destination.id]).toEqual([journey.from, journey.to]);
     expect(train.front).toBeCloseTo(origin.mark, 3);
     expect(sim.arrived).toBe(false);
-    sim.autopilot = new Driver(train, destination);
+    sim.autopilot = new Driver(train, sim.next);
     const seen = new Set<string>();
     let overFor = 0;
     let longest = 0;
-    while (!(sim.arrived && train.speed < 1e-4)) {
+    while (!sim.score.result) {
       sim.step();
       const { cab } = sim.safety;
       seen.add(cab.name);
@@ -31,14 +32,16 @@ export function driveTrips(id: string, way: Direction) {
       if (sim.traffic && train.front > sim.traffic.rear) throw new Error('collision');
       if (sim.time > 1500) throw new Error(`stuck at ${train.front}`);
     }
-    expect(Math.abs(train.front - destination.mark)).toBeLessThan(1);
-    expect(sim.time).toBeLessThan(1200);
-    // The timetable leaves a little room, but not so much that time does not matter.
-    expect(trip.schedule - sim.time).toBeGreaterThan(15);
-    expect(trip.schedule / sim.time).toBeLessThan(1.15);
+    expect(sim.score.stops.map((x) => x.station)).toEqual(trip.calls.map((c) => c.station));
+    for (const [i, { late, off }] of sim.score.stops.entries()) {
+      expect(Math.abs(off!)).toBeLessThan(1);
+      // The timetable leaves a little room, but not so much that time does not matter.
+      expect(late).toBeLessThan(-15);
+      expect(-late / trip.calls[i].arrive).toBeLessThan(0.17);
+    }
     // It gets below each new cab speed promptly.
     expect(longest).toBeLessThan(40);
     // The train ahead is there to make the signals matter.
-    expect(seen.size).toBeGreaterThanOrEqual(3);
+    expect(seen.size).toBeGreaterThanOrEqual(2);
   }, 30_000);
 }

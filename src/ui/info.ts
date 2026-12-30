@@ -2,9 +2,10 @@
  * The Info page. Keep it in step with the simulator: CLAUDE.md requires every change in
  * behaviour to be reflected here. Take figures from the config rather than typing them.
  */
-import { findTrip, REGIONS } from '../regions';
+import { between, choices } from '../network';
+import { REGIONS, type Region } from '../regions';
 import type { Simulation } from '../sim/simulation';
-import { ACS64, ADHESION, ADVICE, AIR, AMFLEET, SAFETY, SCORE, TRACTION } from '../sim/config';
+import { ACS64, ADHESION, ADVICE, AIR, AMFLEET, PLAN, SAFETY, SCORE, TRACTION } from '../sim/config';
 import { CAB } from '../sim/signals';
 import { SUN } from '../render/haze';
 import { G, MPH } from '../sim/units';
@@ -18,16 +19,18 @@ const rows = (list: string[][]) => list.map((r) => `<tr>${r.map((c) => `<td>${c}
 
 export const SECTIONS = ['run', 'score', 'driving', 'panel', 'signals', 'protection', 'sound', 'brakes', 'power', 'grip', 'route', 'accuracy', 'credits'] as const;
 
-export function infoHtml({ route, train, trip, origin, destination }: Pick<Simulation, 'route' | 'train' | 'trip' | 'origin' | 'destination'>): string {
+export function infoHtml({ route, train, trip, origin, destination, calls }: Pick<Simulation, 'route' | 'train' | 'trip' | 'origin' | 'destination' | 'calls'>, region: Region): string {
   const { stations, speedLimits, signals } = route.data;
   const km = (destination.mark - origin.mark) / 1000;
-  const { region } = findTrip(trip);
   const { about } = region;
   const y = route.data.y;
   const way = y[y.length - 1] > y[0] ? 'north' : 'south';
-  const stops = (names: string[]) => `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-  const listed = REGIONS.map((r) => `${r.name} (${stops([...new Set(r.trips.map((t) => t.from))])})`).join(' or ');
-  const { traffic } = trip;
+  const stops = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]);
+  const listed = REGIONS.map((r) => `${r.name} (${stops(choices(r).map((s) => s.name))})`).join(' or ');
+  const schedule = trip.calls[trip.calls.length - 1].arrive;
+  const passed = between(region, origin.id, destination.id).map((s) => s.name);
+  const kind = calls.length > 1 ? `This is a local trip: you also stop at ${stops(calls.slice(0, -1).map((c) => c.name))}. `
+    : passed.length ? `This is an express trip: you run past ${stops(passed)} without stopping. ` : '';
   const tonnes = train.vehicles.reduce((t, u) => t + u.spec.mass, 0) / 1000;
   const coaches = train.vehicles.length - 1;
   const limits = speedLimits.map((l, i) =>
@@ -37,18 +40,19 @@ export function infoHtml({ route, train, trip, origin, destination }: Pick<Simul
 <section id="run"><h2>The run</h2>
 <p>You drive an Amtrak ACS-64 electric locomotive with ${coaches} Amfleet I coaches ${way} from ${origin.name} to ${destination.name} on the ${about.railway}, ${n(km, 1)} km (${n(km / 1.609344, 1)} miles). The train is ${n(train.length)} m long and weighs about ${n(tonnes)} tonnes.</p>
 ${about.invented ? `<p>${about.invented}</p>
-` : ''}<p>${trip.held.length ? `The signal at the end of the ${origin.name} platform is red at first. Wait for it to clear. ` : ''}${traffic ? `Another train ${traffic.departAt < 0 ? 'has just left' : 'leaves'} ${traffic.station} ahead of you and calls at ${traffic.callsAt}, so expect to slow down behind it. ` : ''}Stop with the front of the train at the station mark. Within ${SCORE.finishWithin} m of it, either side, putting the brake fully on ends the trip; with less brake you can still move closer. If you run more than ${SCORE.stopNone} m past, stop, press <kbd>R</kbd> and back up, or the stop earns no points. The panel at the top left shows how far off you are and what to do.</p>
-<p>You can run between any two stations of a region, either way: ${listed}. Choose the region and the stations at launch, after arriving, or at any time with <kbd>N</kbd>. Each trip starts with a new train at the platform. To skip the choice, add for example <code>?from=Hamilton&amp;to=Trenton</code> to the address.</p></section>
+` : ''}<p>${trip.held.length ? `The signal at the end of the ${origin.name} platform is red at first. Wait for it to clear. ` : ''}${trip.traffic ? `Another train left ${origin.name} ${duration(trip.traffic.ahead)} minutes before you and makes the same stops, so expect to slow down behind it. ` : ''}${kind}Stop with the front of the train at the station mark. Within ${SCORE.finishWithin} m of it, either side, putting the brake fully on ends the trip; with less brake you can still move closer. If you run more than ${SCORE.stopNone} m past, stop, press <kbd>R</kbd> and back up, or the stop earns no points. ${calls.length > 1 ? `At a stop on the way, full brake opens the doors. They stay open for ${PLAN.doors} seconds and hold the brakes; then release and carry on. Run more than ${PLAN.missed} m past one and it is missed. ` : ''}The panel at the top left shows how far off you are and what to do.</p>
+<p>You can run between any two stations of a region, either way: ${listed}. Choose on the map of the line at launch, after arriving, or at any time with <kbd>N</kbd>: pick a start on the left and a destination on the right. Where there are stations in between, choose Local to stop at each or Express to run past them; each keeps its own top score. Every trip starts with a new train at the platform.</p>
+<p>The address of the page names the trip you are on, so you can bookmark or share it. Links made before trips had such addresses still work, and open as express.</p></section>
 
 <section id="score"><h2>Your score</h2>
-<p>Each trip is scored out of ${SCORE.time + SCORE.smooth + SCORE.stop}. This one is timetabled at ${duration(trip.schedule)} minutes.</p>
+<p>Each trip is scored out of ${SCORE.time + SCORE.smooth + SCORE.stop}. This one is timetabled at ${duration(schedule)} minutes.${calls.length > 1 ? ` You are due at ${stops(trip.calls.map((c, i) => `${calls[i].name} at ${duration(c.arrive)}`))}.` : ''} On a local trip, the points for time and stop are the average over all its stops, a missed stop counts as none, and the points lost to a rough ride are divided by the number of stops, so long and short trips compare fairly.</p>
 <table><tr><th>Part</th><th>Points</th><th>How it works</th></tr>${rows([
-    ['Time', `${SCORE.time}`, `Arrive by the timetabled time for full points, then lose one for every ${SCORE.secondsPerPoint} seconds late. Being early earns nothing extra. The clock starts at once, and the timetable allows for the signals and the train ahead.`],
+    ['Time', `${SCORE.time}`, `Arrive by the timetabled time for full points, then lose one for every ${SCORE.secondsPerPoint} seconds late. Being early earns nothing extra. The clock starts at once. The timetable is worked out from the track, limits and train for a careful driver, with some time to spare for signals and the train ahead, and ${PLAN.dwell} seconds at each stop on the way.`],
     ['Smooth ride', `${SCORE.smooth}`, `Lose points while accelerating or braking harder than ${SCORE.push} m/s², and for sudden changes, such as stopping with the brake still well on. A full service stop from 80 mph costs most of them, and an emergency or penalty stop can cost them all.`],
     ['Stop', `${SCORE.stop}`, `Full points within ${SCORE.stopFull} m of the mark, falling to none at ${SCORE.stopNone} m. You can finish up to ${SCORE.finishWithin} m away, without these points.`],
   ])}</table>
 <p>The Navigation panel shows the score you are heading for. It expects a clear line ahead and a perfect stop, so time in hand shrinks when signals hold you up. A bar turns orange while it is costing you points. The trip ends when you have stood within ${SCORE.finishWithin} m of the mark with the brake fully on for ${SCORE.settle} seconds. Then Retry runs the same trip again, and Continue lets you choose another.</p>
-<p>Career (<kbd>C</kbd>) lists every finished trip and your top score on each line. A line is one direction between two stations. Lines are grouped by region. Trips are saved only in this browser and at this web address, so clearing its site data removes them, and a copy of the game at another address keeps its own list. Trips driven by the scripted driver are not saved. The timetable and the points are this simulator's own rules, not Amtrak's.</p></section>
+<p>Career (<kbd>C</kbd>) lists every finished trip and your top score on each line. A line is one direction between two stations, local or express. Lines are grouped by region. Trips are saved only in this browser and at this web address, so clearing its site data removes them. Export saves them all to a file, and Import adds the trips in such a file that are not there yet, for a backup or to move to another browser. A trip can be saved only once it is finished, not partway. Trips driven by the scripted driver are not saved. The timetable and the points are this simulator's own rules, not Amtrak's.</p></section>
 
 <section id="driving"><h2>How to drive</h2>
 <ol>
@@ -60,10 +64,10 @@ ${about.invented ? `<p>${about.invented}</p>
 </ol>
 <p><b>Emergency</b> (<kbd>Space</kbd>) empties the brake pipe and cannot be undone until you stop. Press <kbd>Space</kbd> again, release the brakes, then wait for the pipe to refill. Reversing (<kbd>R</kbd>, or the Direction button) works only when stopped with power off. Press <kbd>H</kbd> for every key.</p>
 <p>Drag to turn the chase camera (<kbd>1</kbd>) and scroll to zoom. If a building or bridge hides the locomotive, the camera moves to a clear view by itself, then returns to yours.</p>
-<p>Add <code>?auto</code> to the address to watch a scripted driver, or open <a href="profile.html" target="_blank">the route profile</a> for a map, grades and curves.</p></section>
+<p>Add <code>&amp;auto</code> to a trip's address to watch a scripted driver, or open <a href="profile.html?region=${region.id}" target="_blank">the route profile</a> for a map, grades and curves.</p></section>
 
 <section id="panel"><h2>Reading the panel</h2>
-<p>Your speed and limits are at the top right, and the Navigation panel at the top left shows how far it is to your destination, the next change of limit and your score. The three dials at the bottom left show how much power, train brake and locomotive brake you are asking for, with the motors, rail, direction, pressures and warning lamps below them. Click Rail or Direction to change it.</p>
+<p>Your speed and limits are at the top right, and the Navigation panel at the top left shows how far it is to your next stop, the next change of limit and your score. The three dials at the bottom left show how much power, train brake and locomotive brake you are asking for, with the motors, rail, direction, pressures and warning lamps below them. Click Rail or Direction to change it.</p>
 <table>${rows([
     ['Speed', 'Turns red when you are over the limit that applies.'],
     ['Signal / Track', 'Your two speed limits. The lower one applies, and is shown larger. The track limit rises only once the whole train has passed into the faster section.'],
@@ -116,6 +120,8 @@ ${about.invented ? `<p>${about.invented}</p>
     ['High, low, high', 'The alerter wants <kbd>Z</kbd> or any control'],
     ['Click with a soft note', 'Alarm answered'],
     ['Three notes falling', 'Penalty brake: the train is stopping itself'],
+    ['Three notes rising', 'Doors open at a stop on the way'],
+    ['One long note', 'Doors closed: release the brakes and go'],
     ['Four notes rising', 'You have arrived'],
   ])}</table>
 <table><tr><th>Train</th><th>Meaning</th></tr>${rows([
@@ -175,7 +181,8 @@ ${about.invented ? `<p>${about.invented}</p>
 <p><b>Overhead wires:</b> the contact wire runs at the height of the raised pantograph. ${about.wires}</p>
 <p><b>Trains:</b> the models are the work of hobbyists, adjusted here to the real length, width and height. The wheels turn at the simulated wheel speed, so you can see them slip or slide. The spacing of the trucks follows the models and differs slightly from the physics.</p>
 <p><b>Sounds:</b> all are made by the browser; none are recordings. Alarms are made up, to be quick and friendly: real ones are harsher. The horn plays the published notes of the Nathan K5LA, a common American horn; which one this locomotive carries was not confirmed. When the train's sounds play follows the simulation, but how they sound, and how fast the bells ring, are estimates. The train ahead makes no sound.</p>
-<p><b>Not there yet:</b> ${about.missing}, accurate station buildings, water, falling rain, night, a driver's cab, and stops on the way: a through trip is not asked to stop in between.</p></section>
+<p><b>Trips:</b> the stations are real, but the timetable, the train ahead and which signals are red at first are this simulator's own.</p>
+<p><b>Not there yet:</b> ${about.missing}, accurate station buildings, water, falling rain, night, a driver's cab, opening doors and passengers: at a stop on the way you see only the countdown.</p></section>
 
 <section id="credits"><h2>Credits</h2>
 <p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors, ODbL. Elevation: USGS 3DEP. Aerial photos: USDA National Agriculture Imagery Program, through USGS The National Map. Cab signal codes: Wikipedia. Locomotive figures: Siemens and Wikipedia.</p>

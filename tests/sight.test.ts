@@ -42,6 +42,6 @@ describe.each(REGIONS)('chase view in $name', ({ id }) => {
       }
     }
     // The station building at Trenton is over the tracks there going south.
-    if (id === 'nec-trenton-pj' && way === 'south') expect(moved).toBeGreaterThan(0);
+    if (id === 'new-jersey' && way === 'south') expect(moved).toBeGreaterThan(0);
   });
 });

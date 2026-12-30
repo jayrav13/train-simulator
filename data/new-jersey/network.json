@@ -1,0 +1,14 @@
+{
+  "id": "new-jersey",
+  "name": "Northern New Jersey",
+  "formerly": ["nec-trenton-pj"],
+  "coaches": 7,
+  "stations": [
+    { "id": "trenton", "name": "Trenton", "at": [40.2185331, -74.7539009], "service": "regular", "holds": { "signal": "Fair", "seconds": 20 } },
+    { "id": "hamilton", "name": "Hamilton", "at": [40.2553663, -74.7040312], "service": "regular" },
+    { "id": "princeton-junction", "name": "Princeton Junction", "at": [40.3159898, -74.6241189], "service": "regular" }
+  ],
+  "lines": [
+    { "id": "northeast-corridor", "name": "Northeast Corridor", "stops": ["trenton", "hamilton", "princeton-junction"] }
+  ]
+}

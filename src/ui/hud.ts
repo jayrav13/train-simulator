@@ -84,7 +84,7 @@ export class Hud {
   }
 
   /** How the trip is going: the score it is heading for, and each part of it. */
-  private score({ score, train }: Simulation) {
+  private score({ score, train, calls }: Simulation) {
     const { points, result, late } = score;
     this.set('score', String(total(points)));
     this.set('scoreLabel', result ? 'Final score' : 'Heading for');
@@ -92,11 +92,14 @@ export class Hud {
     const rough = !result && train.time < this.roughUntil;
     this.set('timeNote', late > 0.5 ? `${duration(late)} late` : result ? `${duration(late)} early` : `${duration(late)} in hand`);
     this.set('smoothNote', rough ? 'Too rough' : points.smooth >= SCORE.smooth * 0.9 ? 'Gentle' : `${points.smooth - SCORE.smooth} points`);
-    this.set('stopNote', result ? offMark(result.off) : 'To come');
+    this.set('stopNote', calls.length > 1 ? `${score.stops.length} of ${calls.length} done` : result ? offMark(result.off) : 'To come');
     this.out.smoothPart.classList.toggle('losing', rough);
     this.out.timePart.classList.toggle('losing', !result && late > 0.5);
     for (const part of ['time', 'smooth', 'stop'] as const) this.out[`${part}Bar`].style.width = `${(points[part] / SCORE[part]) * 100}%`;
   }
+
+  /** Stops made or missed when last looked at */
+  private stops = 0;
 
   update(sim: Simulation, fps: number, { horn, bell }: { horn: boolean; bell: boolean }) {
     this.score(sim);
@@ -130,15 +133,24 @@ export class Hud {
     const next = route.nextLimitChange(front);
     this.set('next', next ? `${next.mph} mph in ${distance(next.s - front)}` : 'no change ahead');
 
-    const { origin, destination } = sim;
+    const { origin, destination, next: call } = sim;
     this.set('trip', `${origin.name} to ${destination.name}`);
     const { away, place, hint } = heading(sim);
     this.set('away', away);
     this.set('place', place);
     this.set('hint', sim.score.result ? '' : hint);
-    const via = route.data.stations.find((st) => st.mark > front && st.mark > origin.mark && st.mark < destination.mark);
-    this.out.via.hidden = this.out.viaLabel.hidden = !via;
+    const via = route.data.stations.find((st) => st.mark > front && st.mark > origin.mark && st.mark < call.mark);
+    const then = sim.calls[sim.calls.indexOf(call) + 1];
+    this.out.via.hidden = this.out.viaLabel.hidden = !via && !then;
+    this.set('viaLabel', via ? 'Passing' : 'Then');
     if (via) this.set('via', `${via.name} in ${distance(via.mark - front)}, no stop`);
+    else if (then) this.set('via', then.name);
+    const { stops } = sim.score;
+    if (stops.length !== this.stops) {
+      this.stops = stops.length;
+      const missed = stops[stops.length - 1]?.off === null && route.data.stations.find((st) => st.id === stops[stops.length - 1].station);
+      if (missed) this.say(`You ran past ${missed.name}. No points for that stop; carry on to ${call.name}`);
+    }
 
     const slope = route.grade((front + rear) / 2) * 100;
     this.set('grade', Math.abs(slope) < 0.005 ? 'level' : `${Math.abs(slope).toFixed(2)}% ${slope > 0 ? 'up' : 'down'}`);

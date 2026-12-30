@@ -88,6 +88,8 @@ const SOUNDS: Record<Cue, (m: Maker) => void> = {
   answered: (m) => { m.knock(600, 0, 0.32, 0.05); m.note(880, 0.03, 0.16, 0.16); },
   penalty: (m) => { m.note(523, 0, 0.45, 0.2); m.note(415, 0.14, 0.45, 0.2); m.note(311, 0.28, 0.5, 0.42); },
   vent: (m) => m.air(0.3, 0.45, 0.25, 1500),
+  open: (m) => { [523, 659, 784].forEach((hz, i) => m.note(hz, i * 0.09, 0.28, i === 2 ? 0.45 : 0.25)); },
+  close: (m) => m.note(784, 0, 0.28, 0.6),
   arrive: (m) => { [523, 659, 784, 1047].forEach((hz, i) => m.note(hz, i * 0.09, 0.32, i === 3 ? 0.6 : 0.3)); },
 };
 

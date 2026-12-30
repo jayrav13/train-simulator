@@ -1,18 +1,25 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { findTrip, REGIONS } from '../src/regions';
-import { directionOf } from '../src/route-file';
+import { journeys } from '../src/network';
+import { prepare, REGIONS } from '../src/regions';
+import type { RouteFile } from '../src/route-file';
 import { curveSpeed } from '../src/sim/advice';
 
-it('finds the region of every trip from its stations alone', () => {
+it('has sound ids, and lines and signals that exist', () => {
+  const ids = REGIONS.flatMap((r) => [r.id, ...r.formerly]);
+  expect(new Set(ids).size).toBe(ids.length);
   for (const region of REGIONS) {
-    const file = JSON.parse(readFileSync(`public/route/${region.id}/route.json`, 'utf8'));
-    for (const trip of region.trips) {
-      expect(findTrip(trip)).toEqual({ region, trip });
-      expect(['north', 'south']).toContain(directionOf(file, trip));
+    const stations = region.stations.map((s) => s.id);
+    expect(new Set(stations).size).toBe(stations.length);
+    for (const id of [region.id, ...stations, ...region.lines.map((l) => l.id)]) expect(id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+    const file: RouteFile = JSON.parse(readFileSync(`public/route/${region.id}/route.json`, 'utf8'));
+    for (const l of region.lines) for (const stop of l.stops) expect(stations).toContain(stop);
+    for (const s of region.stations) {
+      expect(['regular', 'limited', 'closed']).toContain(s.service);
+      if (s.holds) expect(file.directions.north.signals.map((x) => x.name)).toContain(s.holds.signal);
     }
+    for (const j of journeys(region)) expect(prepare(file, j).trip.calls.at(-1)!.station).toBe(j.to);
   }
-  expect(() => findTrip({ from: 'Trenton', to: 'Santa Clara' })).toThrow('No trip');
 });
 
 it('never asks a train to go slower than the lower limit ahead', () => {

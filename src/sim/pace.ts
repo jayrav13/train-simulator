@@ -1,4 +1,5 @@
-import { TRACTION } from './config';
+import { TRACTION, type VehicleSpec } from './config';
+import type { Route } from './route';
 import { availableEffort, type Train } from './train';
 import { MPH } from './units';
 
@@ -11,14 +12,18 @@ const STEP = 10;
  * Seconds needed to reach a place and stop there from where the train is now, if every
  * signal ahead is clear.
  */
-export function timeTo(train: Train, mark: number): number {
-  const { route, front, length, vehicles } = train;
+export const timeTo = ({ route, front, vehicles, speed }: Train, mark: number) =>
+  runTime(route, vehicles.map((u) => u.spec), front, mark, speed);
+
+/** The same for any train, from standing unless `speed` is given. */
+export function runTime(route: Route, vehicles: VehicleSpec[], front: number, mark: number, speed = 0): number {
+  const length = vehicles.reduce((m, u) => m + u.length, 0);
   const distance = mark - front;
   // Past it: the train has to back up slowly.
   if (distance <= 0) return -distance / 2;
   const n = Math.max(Math.ceil(distance / STEP), 1);
   const ds = distance / n;
-  const mass = vehicles.reduce((m, u) => m + u.spec.mass, 0);
+  const mass = vehicles.reduce((m, u) => m + u.mass, 0);
 
   // Backwards: the fastest speed at each point that still allows for everything after it.
   const most = new Float64Array(n + 1);
@@ -28,10 +33,10 @@ export function timeTo(train: Train, mark: number): number {
   }
 
   // Forwards: as fast as the locomotive can pull it.
-  let v = Math.max(train.speed, 0);
+  let v = Math.max(speed, 0);
   let time = 0;
   for (let i = 0; i < n; i++) {
-    const resist = vehicles.reduce((f, { spec: { davis } }) => f + davis.a + davis.b * v + davis.c * v * v, 0);
+    const resist = vehicles.reduce((f, { davis }) => f + davis.a + davis.b * v + davis.c * v * v, 0);
     const pull = (availableEffort(v, TRACTION.continuousPower) - resist) / mass - 9.81 * route.grade(front + i * ds - length / 2);
     const next = Math.max(Math.min(Math.sqrt(Math.max(v * v + 2 * pull * ds, 0)), most[i + 1]), i === n - 1 ? 0 : 0.5);
     time += (2 * ds) / Math.max(v + next, 0.5);

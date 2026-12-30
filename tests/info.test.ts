@@ -1,16 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { REGIONS } from '../src/regions';
-import { directionOf, routeFor } from '../src/route-file';
+import { journeys } from '../src/network';
+import { prepare, regionOf, REGIONS } from '../src/regions';
 import { Simulation } from '../src/sim/simulation';
 import { infoHtml, SECTIONS } from '../src/ui/info';
 
 const page = readFileSync('index.html', 'utf8');
 
-const trips = REGIONS.flatMap(({ id, trips }) => trips.map((trip) => ({ id, ...trip })));
-it.each(trips)('fills in every figure and section from $from to $to', ({ id, ...trip }) => {
-  const file = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
-  const html = infoHtml(new Simulation(routeFor(file, directionOf(file, trip)), trip));
+it.each(REGIONS.flatMap(journeys))('fills in every figure and section from $from to $to, $pattern', (journey) => {
+  const file = JSON.parse(readFileSync(`public/route/${journey.region}/route.json`, 'utf8'));
+  const { route, trip } = prepare(file, journey);
+  const html = infoHtml(new Simulation(route, trip), regionOf(journey.region));
   expect(html).not.toMatch(/undefined|NaN|Infinity|\[object/);
   for (const id of SECTIONS) {
     expect(html).toContain(`<section id="${id}">`);

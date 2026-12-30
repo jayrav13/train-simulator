@@ -23,10 +23,10 @@ To build the route data yourself instead of downloading it:
 npm run route   # downloads and builds every region; several minutes and about 700 MB the first time, about a minute after
 ```
 
-- `/` is the simulator. Choose a region, where to start and where to go. `/?from=Hamilton&to=Trenton` skips the choice, and adding `auto` lets the scripted driver take the train.
-- `/profile.html` shows the route map, grade, curvature and speed limits. Add `?region=caltrain-sj-mv` for the Bay Area.
+- `/` is the simulator. Choose a region, where to start and where to go. The address then names the trip, such as `/?region=new-jersey&from=hamilton&to=trenton&pattern=express`, and opening it skips the choice; adding `&auto` lets the scripted driver take the train. Older addresses with station names still work.
+- `/profile.html` shows the route map, grade, curvature and speed limits. Add `?region=bay-area` for the Bay Area.
 
-A region's world loads around the train as it runs: about 4 km each way, in squares of 1 km, with sharp aerial photos close by. Only one region is in memory at a time. `src/regions.ts` lists the regions; each has a folder under `data` and `public/route`. `region.json` there tells the route build which line, stations and tracks to use. To build one region, name it: `npm run route -- caltrain-sj-mv`.
+A region's world loads around the train as it runs: about 4 km each way, in squares of 1 km, with sharp aerial photos close by. Only one region is in memory at a time. `src/regions.ts` lists the regions; each has a folder under `data` and `public/route`. `network.json` there lists the stations and lines, and `region.json` tells the route build which track to follow. To build one region, name it: `npm run route -- bay-area`.
 
 ## Controls
 
@@ -46,7 +46,7 @@ A region's world loads around the train as it runs: about 4 km each way, in squa
 | 1 / 2 / 3 | Chase, front, trackside camera |
 | Mouse drag, wheel | Orbit and zoom the chase camera. It moves by itself if a building or bridge hides the locomotive |
 | N | Change trip |
-| C | Career: every finished trip and the top score on each line |
+| C | Career: every finished trip and the top score on each line, with export and import |
 | P | Pause |
 | M / K | Mute system / train sounds, also from the buttons at the bottom |
 | H | Help: show or hide the controls |
@@ -62,11 +62,11 @@ Short cues for alarms, countdown ticks, lever clicks, signal changes and arrival
 
 ## Trips
 
-`trips.json` in each region's data folder lists its trips: start, destination, timetabled seconds (`schedule`), number of coaches, signals held at stop and the train ahead. In New Jersey northbound trains use track 1 and southbound trains track 4; in the Bay Area they use tracks 1 and 2. The route build works out signals, stop marks and limits for each direction.
+You can run between any two stations of a region, either way: `local` stops at each station between, `express` runs past them. Nothing about a trip is written by hand. `src/sim/plan.ts` works out the timetable from the track, limits and train, plus the train ahead and signals held at stop; `PLAN` in `src/sim/config.ts` holds the rules. Stations and lines are in each region's `network.json`, with permanent ids. In New Jersey northbound trains use track 1 and southbound trains track 4; in the Bay Area they use tracks 1 and 2. The route build works out signals, stop marks and limits for each direction.
 
 ## Score
 
-Each trip scores up to 100: time 40, smooth ride 30, stop 30. It ends when the train stands within 50 m of the mark with the brake fully on; stop points run out at 10 m. `SCORE` in `src/sim/config.ts` holds the rules, `src/sim/score.ts` applies them, and `src/sim/pace.ts` estimates the arrival time for the live score. Finished trips are saved in the browser's local storage under `train-simulator.career.v1`; trips driven by the scripted driver are not.
+Each trip scores up to 100: time 40, smooth ride 30, stop 30. It ends when the train stands within 50 m of the mark with the brake fully on; stop points run out at 10 m. `SCORE` in `src/sim/config.ts` holds the rules, `src/sim/score.ts` applies them, and `src/sim/pace.ts` estimates the arrival time for the live score. Local trips average time and stop points over their stops. Finished trips are saved in the browser's local storage under `train-simulator.career.v2`, and can be exported to a file and imported from the Career page. Trips from the first version (`.v1`) are converted once and left in place; trips driven by the scripted driver are not.
 
 ## Scenery
 

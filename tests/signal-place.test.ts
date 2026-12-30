@@ -25,7 +25,7 @@ describe.each(REGIONS)('signals in $name', ({ id }) => {
         expect(Math.hypot((ax + bx) / 2 - p.x, (ay + by) / 2 - p.y), `bridge at ${s}`).toBeGreaterThan(8);
       }
     }
-    expect(hanging > 0).toBe(id === 'caltrain-sj-mv');
+    expect(hanging > 0).toBe(id === 'bay-area');
   });
 });
 

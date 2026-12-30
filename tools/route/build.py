@@ -24,7 +24,7 @@ from shapely import LineString, Point, Polygon, make_valid, unary_union
 import fetch
 import pack
 import scenery
-from config import CACHE, COARSE_BOUNDS, COARSE_RES, CONF, CRS, OUT, REGIONS
+from config import CACHE, COARSE_BOUNDS, COARSE_RES, CONF, CRS, IDS, OUT, REGIONS
 
 STEP = 5.0  # track sample spacing
 MAX_GRADE = 0.025
@@ -408,7 +408,7 @@ def direction(name, track, north, stops, stop_xy, mileposts, platforms, osm, ref
         # Trains stop with the nose 20 m short of the far platform end, and of any signal near it.
         a, b = spans[0]
         mark = min([b, *(v["s"] for v in sites if (a + b) / 2 < v["s"] < b + 20)]) - 20
-        stations.append({"name": stop, "s": round(float(s), 1), "platform": r([a, b], 1), "mark": round(float(mark), 1)})
+        stations.append({"id": IDS[stop], "name": stop, "s": round(float(s), 1), "platform": r([a, b], 1), "mark": round(float(mark), 1)})
     print(f"{name}: track {ref}, limits {limits}")
     print("  stations", stations)
     print("  signals", [(v["s"], v["name"] or v["kind"], v["source"]) for v in sites])

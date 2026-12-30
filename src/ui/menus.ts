@@ -1,3 +1,4 @@
+import type { Region } from '../regions';
 import type { Simulation } from '../sim/simulation';
 import { infoHtml } from './info';
 
@@ -22,7 +23,7 @@ export class Menus {
   }
 
   /** Describe the trip now being driven. */
-  describe(sim: Simulation) { this.info.querySelector('.content')!.innerHTML = infoHtml(sim); }
+  describe(sim: Simulation, region: Region) { this.info.querySelector('.content')!.innerHTML = infoHtml(sim, region); }
 
   get reading() { return this.info.open; }
 

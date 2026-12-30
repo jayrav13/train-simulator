@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { inverterHz, Listener, RUNNING, type Ear, type Mix } from '../src/audio/mix';
-import { REGIONS } from '../src/regions';
-import { directionOf, routeFor } from '../src/route-file';
+import { journeys } from '../src/network';
+import { prepare, REGIONS } from '../src/regions';
 import { Driver } from '../src/sim/driver';
 import { Route } from '../src/sim/route';
 import { Simulation } from '../src/sim/simulation';
@@ -108,11 +108,12 @@ it('rings the bell and crossing bells only when due', () => {
 });
 
 describe('on a whole trip', () => {
-  it.each(REGIONS)('stays within bounds in $name', ({ id, trips }) => {
-    const [trip] = trips;
-    const file = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
-    const sim = new Simulation(routeFor(file, directionOf(file, trip)), trip);
-    sim.autopilot = new Driver(sim.train, sim.destination);
+  it.each(REGIONS)('stays within bounds in $name', (region) => {
+    const [journey] = journeys(region);
+    const file = JSON.parse(readFileSync(`public/route/${region.id}/route.json`, 'utf8'));
+    const { route, trip } = prepare(file, journey);
+    const sim = new Simulation(route, trip);
+    sim.autopilot = new Driver(sim.train, sim.next);
     const listener = new Listener(sim);
     let bumps = 0;
     const wrong: number[] = [];

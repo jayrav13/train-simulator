@@ -12,7 +12,7 @@ const TICK = 24;
 /** Pull away to 60 mph and stop with one brake setting, easing off near the end if asked. */
 function ride(brake: number, { ease = false, emergency = false } = {}) {
   const train = new Train(straightRoute(), CONSIST, 1000);
-  const score = new Score(train, 1e6, 0);
+  const score = new Score(train, [{ station: 'a', mark: 1e6, arrive: 0 }]);
   const { controls: c } = train;
   let stopping = false;
   const step = (i: number) => {
@@ -80,4 +80,25 @@ it('estimates the time to a stop as the scripted driver takes it', () => {
   // The scripted driver creeps the last few metres, which the estimate leaves out.
   expect(Math.abs(halfway - train.time)).toBeLessThan(16);
   expect(train.speed / MPH).toBeLessThan(1);
+});
+
+describe('several stops', () => {
+  const due = [{ station: 'a', mark: 2000, arrive: 100 }, { station: 'b', mark: 9000, arrive: 5000 }];
+  it('averages time and stops, and counts a missed one as nothing', () => {
+    const train = new Train(straightRoute(), CONSIST, 1990);
+    const score = new Score(train, due);
+    // Stops 10 m short, 60 s late, then waits with the doors open.
+    let made = 0;
+    for (let i = 0; i < 100; i++) made += Number(score.step(0.05, 160 + i * 0.05, true, made ? 30 : null));
+    expect(made).toBe(1);
+    expect(score.stops[0]).toMatchObject({ station: 'a', off: 10 });
+    expect(score.stops[0].late).toBeCloseTo(60, 0);
+    expect(score.points.stop).toBe(SCORE.stop / 2);
+    expect(score.points.time).toBe(Math.round((timePoints(60) + SCORE.time) / 2));
+
+    const passed = new Score(train, due);
+    passed.miss();
+    expect(passed.points).toMatchObject({ stop: SCORE.stop / 2, time: SCORE.time / 2 });
+    expect(passed.stops).toEqual([{ station: 'a', late: 0, off: null }]);
+  });
 });

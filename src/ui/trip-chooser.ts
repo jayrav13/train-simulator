@@ -1,104 +1,165 @@
+import { between, choices, possible, tidy, type Journey, type Network, type Pattern } from '../network';
 import type { Direction } from '../route-file';
 import { distance, duration } from './units';
 
-export interface Choice { from: string; to: string }
-/** A region to choose from, with its stations from south to north */
-export interface Place { name: string; stations: string[] }
 /** What to say about a possible trip */
-export interface Summary { direction: Direction; track: string; metres: number; schedule: number; best: number | null }
+export interface Summary { direction: Direction; track: string; metres: number; schedule: number }
+
+type End = 'from' | 'to';
 
 /**
  * The next trip to offer after arriving: onwards if there is a station further on, otherwise
  * back to where the train came from.
  */
-export function nextTrip(names: string[], { from, to }: Choice): Choice {
-  const [a, b] = [names.indexOf(from), names.indexOf(to)];
-  return { from: to, to: names[b + Math.sign(b - a)] ?? from };
+export function nextTrip(n: Network, { from, to, pattern }: Journey): Journey {
+  const ids = choices(n).map((s) => s.id);
+  const [a, b] = [ids.indexOf(from), ids.indexOf(to)];
+  return tidy(n, { region: n.id, from: to, to: ids[b + Math.sign(b - a)] ?? from, pattern });
 }
 
 /** Changing one end to the station at the other end swaps them, so the two always differ. */
-export function choose(now: Choice, end: keyof Choice, name: string): Choice {
+export function choose<T extends Pick<Journey, End>>(now: T, end: End, id: string): T {
   const other = end === 'from' ? 'to' : 'from';
-  const next = { ...now, [end]: name };
-  if (now[other] === name) next[other] = now[end];
+  const next = { ...now, [end]: id };
+  if (now[other] === id) next[other] = now[end];
   return next;
 }
 
-const placeOf = (places: Place[], { from }: Choice) => places.find((p) => p.stations.includes(from))!;
-const endToEnd = ({ stations }: Place): Choice => ({ from: stations[0], to: stations[stations.length - 1] });
+const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = '') =>
+  Object.assign(document.createElement(tag), { className, textContent: text });
 
-/** The screen for picking a region, where to start and where to go. */
+/**
+ * The screen for picking a region, where to start and where to go, on a map of the line.
+ * `summary` may answer null while the region is still loading; call `refresh` when it is there.
+ */
 export class TripChooser {
   private readonly dialog = document.querySelector<HTMLDialogElement>('#trips')!;
+  private readonly part = (name: string) => this.dialog.querySelector<HTMLElement>(`[data-trips=${name}]`)!;
   private readonly title = this.dialog.querySelector<HTMLElement>('h1')!;
-  private readonly note = this.dialog.querySelector<HTMLElement>('[data-trips=note]')!;
-  private readonly about = this.dialog.querySelector<HTMLElement>('[data-trips=about]')!;
-  private readonly back = this.dialog.querySelector<HTMLButtonElement>('[data-trips=back]')!;
-  private choice: Choice;
-  /** The region whose stations are on show */
-  private listed: Place | null = null;
+  private readonly map = this.part('map');
+  private journey: Journey;
+  /** Which way the player means to run, kept while they pick neighbouring stations */
+  private pattern: Pattern = 'express';
+  private listed: Network | null = null;
   /** There is no run to go back to at launch */
   private canClose = false;
 
-  constructor(private readonly places: Place[], private readonly summary: (c: Choice) => Summary, start: (c: Choice) => void) {
-    this.choice = endToEnd(places[0]);
-    this.list('region', places.map((p) => p.name), (name) => this.show(endToEnd(places.find((p) => p.name === name)!)));
+  constructor(
+    private readonly regions: Network[], private readonly summary: (j: Journey) => Summary | null,
+    private readonly best: (j: Journey) => number | null, start: (j: Journey) => void,
+  ) {
+    this.journey = this.endToEnd(regions[0]);
+    this.part('region').append(...regions.map((r) => this.radio('region', r.id, r.name, () => this.show(this.endToEnd(r)))));
     this.dialog.querySelector('form')!.addEventListener('submit', (e) => {
       e.preventDefault();
       this.canClose = true;
       this.dialog.close();
-      start(this.choice);
+      start(this.journey);
     });
     // Browsers do not always let a page refuse Escape, so at launch the screen comes back.
     this.dialog.addEventListener('close', () => { if (!this.canClose) this.dialog.showModal(); });
-    this.back.addEventListener('click', () => this.dialog.close());
+    this.part('back').addEventListener('click', () => this.dialog.close());
+    for (const input of this.part('pattern').querySelectorAll('input')) {
+      input.addEventListener('change', () => {
+        this.pattern = input.value as Pattern;
+        this.show({ ...this.journey, pattern: this.pattern });
+      });
+    }
   }
 
   get open() { return this.dialog.open; }
 
-  /** Fill one group of options. */
-  private list(group: string, names: string[], pick: (name: string) => void) {
-    const labels = names.map((name) => {
-      const label = document.createElement('label');
-      const input = document.createElement('input');
-      Object.assign(input, { type: 'radio', name: group, value: name });
-      input.addEventListener('change', () => pick(name));
-      label.append(input, name);
-      return label;
-    });
-    const list = this.dialog.querySelector(`[data-trips=${group}]`)!;
-    list.replaceChildren(list.querySelector('legend')!, ...labels);
+  private endToEnd(n: Network): Journey {
+    const all = choices(n);
+    return tidy(n, { region: n.id, from: all[0].id, to: all[all.length - 1].id, pattern: this.pattern });
   }
 
-  private show(choice: Choice) {
-    this.choice = choice;
-    const place = placeOf(this.places, choice);
-    if (place !== this.listed) {
-      this.listed = place;
-      for (const end of ['from', 'to'] as const) this.list(end, place.stations, (name) => this.show(choose(this.choice, end, name)));
-    }
-    const picked: Record<string, string> = { region: place.name, ...choice };
+  private radio(group: string, value: string, name: string, pick: () => void, label = name) {
+    const l = make('label');
+    const input = Object.assign(make('input'), { type: 'radio', name: group, value });
+    input.setAttribute('aria-label', label);
+    input.addEventListener('change', pick);
+    l.append(input, name);
+    return l;
+  }
+
+  /** One row for each station, north at the top as on a map. */
+  private list(n: Network) {
+    this.listed = n;
+    const pick = (end: End, id: string) => () => this.show({ ...choose(this.journey, end, id), pattern: this.pattern });
+    this.map.replaceChildren(...[...choices(n)].reverse().map(({ id, name }) => {
+      const row = make('div', 'station');
+      row.dataset.station = id;
+      row.append(
+        this.radio('from', id, '', pick('from', id), `Start at ${name}`), make('i'), make('span', 'name', name),
+        make('span', 'best'), this.radio('to', id, '', pick('to', id), `Go to ${name}`),
+      );
+      return row;
+    }));
+  }
+
+  private show(wanted: Journey) {
+    const n = this.regions.find((r) => r.id === wanted.region)!;
+    const journey = this.journey = tidy(n, wanted);
+    if (n !== this.listed) this.list(n);
+    const picked: Record<string, string> = { region: n.id, from: journey.from, to: journey.to, pattern: journey.pattern };
     for (const input of this.dialog.querySelectorAll('input')) input.checked = picked[input.name] === input.value;
-    const { direction, track, metres, schedule, best } = this.summary(choice);
-    this.about.textContent = `${distance(metres)} ${direction}, track ${track}, due in ${duration(schedule)}${best === null ? '' : `\nTop score ${best}`}`;
+
+    // Light up the stretch to be run, and mark where the train calls.
+    const ids = choices(n).map((s) => s.id);
+    const [a, b] = [ids.indexOf(journey.from), ids.indexOf(journey.to)];
+    const calls = journey.pattern === 'local' ? between(n, journey.from, journey.to).map((s) => s.id) : [];
+    for (const row of this.map.querySelectorAll<HTMLElement>('.station')) {
+      const id = row.dataset.station!;
+      const i = ids.indexOf(id);
+      row.classList.toggle('above', i >= Math.min(a, b) && i < Math.max(a, b));
+      row.classList.toggle('below', i > Math.min(a, b) && i <= Math.max(a, b));
+      row.classList.toggle('call', i === a || i === b || calls.includes(id));
+      const there = tidy(n, { ...journey, to: id, pattern: this.pattern });
+      const best = possible(n, there) ? this.best(there) : null;
+      const note = row.querySelector('.best')!;
+      note.textContent = best === null ? '' : String(best);
+      (note as HTMLElement).title = best === null ? '' : 'Your top score from the start you picked';
+    }
+
+    const way = between(n, journey.from, journey.to);
+    this.part('pattern').hidden = !way.length;
+    this.part('local').textContent = way.length === 1 ? `Stops at ${way[0].name}` : `Stops at all ${way.length} stations between`;
+    this.refresh();
   }
 
-  launch() { this.ask('Choose your trip', ''); }
+  /** Say again what is known about the chosen trip. */
+  refresh() {
+    const { journey } = this;
+    const s = this.summary(journey);
+    const best = this.best(journey);
+    this.part('about').textContent = `${s ? `${distance(s.metres)} ${s.direction}, track ${s.track}, due in ${duration(s.schedule)}` : 'Working out the timetable…'}\n${best === null ? 'No score yet' : `Top score ${best}`}`;
+  }
+
+  /** `note` explains why the player is here, such as an address that did not work. */
+  launch(note = '') { this.ask('Choose your trip', note); }
   change() { this.ask('Choose another trip', 'Starting a trip ends the one you are on.', true); }
   /** Offer the trip that follows on from a finished one. */
-  next(done: Choice) {
-    this.choice = nextTrip(placeOf(this.places, done).stations, done);
+  next(done: Journey) {
+    this.journey = nextTrip(this.regions.find((r) => r.id === done.region)!, { ...done, pattern: this.pattern });
     this.ask('Choose your next trip', '', true);
+  }
+  /** Remember the trip being driven, however it was started. */
+  driving(j: Journey) {
+    this.journey = j;
+    if (between(this.regions.find((r) => r.id === j.region)!, j.from, j.to).length) this.pattern = j.pattern;
   }
 
   private ask(title: string, note: string, canClose = false) {
     this.canClose = canClose;
-    this.back.hidden = !canClose;
+    this.part('back').hidden = !canClose;
     this.title.textContent = title;
-    this.note.textContent = note;
-    this.note.hidden = !note;
-    this.show(this.choice);
+    this.part('note').textContent = note;
+    this.part('note').hidden = !note;
+    this.show(this.journey);
     if (!this.dialog.open) this.dialog.showModal();
+    this.map.querySelector('.call')?.scrollIntoView({ block: 'nearest' });
     this.dialog.querySelector<HTMLButtonElement>('[type=submit]')!.focus();
   }
 }
+

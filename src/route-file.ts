@@ -116,8 +116,8 @@ export function routeFor(f: RouteFile, direction: Direction): Route {
 
 /** Which way a train between two stations runs. */
 export function directionOf(f: RouteFile, { from, to }: { from: string; to: string }): Direction {
-  const names = f.directions.north.stations.map((s) => s.name);
-  const [a, b] = [names.indexOf(from), names.indexOf(to)];
+  const ids = f.directions.north.stations.map((s) => s.id);
+  const [a, b] = [ids.indexOf(from), ids.indexOf(to)];
   if (a < 0 || b < 0 || a === b) throw new Error(`No trip from ${from} to ${to}`);
   return b > a ? 'north' : 'south';
 }

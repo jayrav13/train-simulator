@@ -1,24 +1,11 @@
-import { ACS64, AMFLEET, SCORE } from './config';
+import { PLAN, SCORE } from './config';
 import { Driver } from './driver';
+import { trainOf, type Trip } from './plan';
 import type { Route, Station } from './route';
 import { Safety } from './safety';
 import { Score } from './score';
 import { Signals } from './signals';
 import { DT, Train } from './train';
-
-/** One run: where it starts and ends, and what is in its way. Times are seconds from the start. */
-export interface Trip {
-  from: string;
-  to: string;
-  /** Timetabled running time, s */
-  schedule: number;
-  /** Coaches behind the locomotive, as many as the platforms have room for */
-  coaches: number;
-  /** Controlled signals kept at stop at first */
-  held: { name: string; clearAt: number }[];
-  /** A train ahead. It has already left if `departAt` is negative. */
-  traffic: { station: string; departAt: number; callsAt: string; dwell: number } | null;
-}
 
 /** Signals and the safety system run at this multiple of DT. */
 const SLOW = 24;
@@ -37,31 +24,36 @@ export class Simulation {
   autopilot: Driver | null = null;
   time = 0;
   readonly origin: Station;
-  readonly destination: Station;
+  /** Where the train stops, in order; the last is the destination */
+  readonly calls: Station[];
+  /** Seconds until the doors close at a stop on the way, or null if they are shut */
+  doors: number | null = null;
+  /** Stops made or missed */
+  private made = 0;
   private moved = false;
 
   private trafficDriver: Driver | null = null;
   private trafficLeaves = Infinity;
+  private trafficNext = 0;
   private tick = 0;
 
   constructor(readonly route: Route, readonly trip: Trip) {
     const find = (name: string) => {
-      const st = route.data.stations.find((x) => x.name === name);
+      const st = route.data.stations.find((x) => x.id === name);
       if (!st) throw new Error(`Trip names an unknown station: ${name}`);
       return st;
     };
     this.origin = find(trip.from);
-    this.destination = find(trip.to);
-    if (this.destination.mark <= this.origin.mark) throw new Error(`${trip.to} is not ahead of ${trip.from}`);
-    this.train = new Train(route, [ACS64, ...Array(trip.coaches).fill(AMFLEET)], this.origin.mark);
-    this.score = new Score(this.train, this.destination.mark, trip.schedule);
+    this.calls = trip.calls.map((c) => find(c.station));
+    this.train = new Train(route, trainOf(trip.coaches), this.origin.mark);
+    this.score = new Score(this.train, trip.calls.map(({ station, arrive }, i) => ({ station, arrive, mark: this.calls[i].mark })));
     this.signals = new Signals(route);
     for (const h of trip.held) this.signals.held.add(h.name);
     if (trip.traffic) {
-      const { station, callsAt, departAt } = trip.traffic;
-      this.traffic = new Train(route, [ACS64, ...Array(trip.coaches - 1).fill(AMFLEET)], find(station).mark);
-      this.trafficDriver = new Driver(this.traffic, find(callsAt));
-      for (let t = departAt; t < 0; t += DT) {
+      this.traffic = new Train(route, trainOf(trip.coaches - 1), this.origin.mark);
+      this.trafficDriver = new Driver(this.traffic, this.calls[0]);
+      for (let i = 0; i < trip.traffic.ahead / DT; i++) {
+        if (i % SLOW === 0) this.leadOn(i * DT - trip.traffic.ahead);
         this.trafficDriver.update();
         this.traffic.step();
       }
@@ -70,10 +62,16 @@ export class Simulation {
     this.safety = new Safety(this.train, this.signals);
   }
 
-  /** Standing near enough to the destination to end the trip there, having run to it. */
+  get destination() { return this.calls[this.calls.length - 1]; }
+  /** Where the train stops next, or is standing with its doors open */
+  get next() { return this.calls[Math.min(this.made, this.calls.length - 1)]; }
+  /** Whether that is the end of the trip */
+  get lastCall() { return this.made >= this.calls.length - 1; }
+
+  /** Standing near enough to the next stop to call there, having run to it. */
   get canFinish() {
     return this.moved && Math.abs(this.train.speed) < 0.01
-      && Math.abs(this.destination.mark - this.train.front) <= SCORE.finishWithin;
+      && Math.abs(this.next.mark - this.train.front) <= SCORE.finishWithin;
   }
 
   /** The driver has also put the brake fully on. Until then they may still be moving up to the mark. */
@@ -87,11 +85,26 @@ export class Simulation {
     this.tick++;
     this.autopilot?.update();
     this.train.step();
-    if (this.traffic && this.time >= this.trip.traffic!.departAt) {
+    if (this.traffic) {
       this.trafficDriver!.update();
       this.traffic.step();
     }
     this.time += DT;
+  }
+
+  private goOn() {
+    this.made++;
+    this.moved = false;
+  }
+
+  /** Send the train ahead from stop to stop, and then off the end of the modelled line. */
+  private leadOn(time: number) {
+    const [d, t] = [this.trafficDriver!, this.traffic!];
+    if (d.stop.mark - t.front > 5 || t.speed > 0.01) return;
+    if (this.trafficLeaves === Infinity) this.trafficLeaves = time + PLAN.dwell;
+    if (time < this.trafficLeaves) return;
+    this.trafficLeaves = Infinity;
+    d.stop = this.calls[++this.trafficNext] ?? { mark: Infinity };
   }
 
   private slow(dt: number) {
@@ -99,21 +112,30 @@ export class Simulation {
     for (const h of trip.held) if (time >= h.clearAt) signals.held.delete(h.name);
 
     if (traffic) {
-      const d = this.trafficDriver!;
-      if (d.stop.mark - traffic.front < 5 && traffic.speed < 0.01) {
-        if (this.trafficLeaves === Infinity) this.trafficLeaves = time + trip.traffic!.dwell;
-        // Then run off the end of the modelled line.
-        if (time >= this.trafficLeaves) d.stop = { mark: Infinity };
-      }
+      this.leadOn(time);
       if (traffic.rear > this.route.length) this.traffic = null;
     }
     signals.update(this.traffic ? [this.traffic] : []);
     this.moved ||= train.speed > 1;
     safety.step(dt);
-    this.score.step(dt, time, this.arrived);
+    if (this.score.step(dt, time, this.arrived, this.doors) && !this.score.result) {
+      this.doors = PLAN.doors;
+      train.doorsOpen = true;
+    } else if (this.doors !== null) {
+      this.doors -= dt;
+      if (this.doors <= 0) {
+        this.doors = null;
+        train.doorsOpen = false;
+        this.goOn();
+      }
+    } else if (!this.lastCall && train.front > this.next.mark + PLAN.missed) {
+      this.score.miss();
+      this.goOn();
+    }
 
     if (autopilot) {
       this.assisted = true;
+      autopilot.stop = this.next;
       autopilot.cabLimit = safety.cab.mph;
       const stop = signals.nextStop(train.front);
       autopilot.stopSignal = stop ? stop.s - 40 : Infinity;

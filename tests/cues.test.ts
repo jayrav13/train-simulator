@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Cues, type Cue, type Heard } from '../src/audio/cues';
 import { groupOf, Sounds } from '../src/audio/sounds';
-import { REGIONS } from '../src/regions';
-import { directionOf, routeFor } from '../src/route-file';
+import { journeys } from '../src/network';
+import { prepare, REGIONS } from '../src/regions';
 import { Driver } from '../src/sim/driver';
 import { CAB } from '../src/sim/signals';
 import { Simulation } from '../src/sim/simulation';
@@ -12,7 +12,7 @@ const quiet = () => ({
   time: 0, autopilot: null,
   train: { rail: 'dry', controls: { throttle: 0, brake: 0, independent: 0, emergency: false, reverser: 1 } },
   safety: { cab: CAB.clear, alarm: null, penalty: null, pending: null, advice: null },
-  score: { result: null },
+  score: { result: null }, doors: null,
 }) as Heard;
 
 /** Sounds over some seconds, while `change` sets the state for each picture. */
@@ -83,12 +83,18 @@ it('does not chatter when the speed hovers at the limit', () => {
   expect(out.length).toBeLessThanOrEqual(6);
 });
 
+it('sounds the doors at a stop on the way', () => {
+  const sim = quiet();
+  expect(listen(sim, 5, (t) => { sim.doors = t > 1 && t < 4 ? 4 - t : null; })).toEqual(['open', 'close']);
+});
+
 describe('on a whole trip', () => {
-  it.each(REGIONS)('is heard rarely in $name', ({ id, trips }) => {
-    const [trip] = trips;
-    const file = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
-    const sim = new Simulation(routeFor(file, directionOf(file, trip)), trip);
-    sim.autopilot = new Driver(sim.train, sim.destination);
+  it.each(REGIONS)('is heard rarely in $name', (region) => {
+    const [journey] = journeys(region);
+    const file = JSON.parse(readFileSync(`public/route/${region.id}/route.json`, 'utf8'));
+    const { route, trip } = prepare(file, journey);
+    const sim = new Simulation(route, trip);
+    sim.autopilot = new Driver(sim.train, sim.next);
     const cues = new Cues(sim);
     const out: Cue[] = [];
     while (!sim.score.result && sim.time < 1500) {

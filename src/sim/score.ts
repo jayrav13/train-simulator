@@ -6,13 +6,23 @@ import { clamp } from './units';
 /** Points for each part, whole numbers. They add up to the score, out of 100. */
 export interface Points { time: number; smooth: number; stop: number }
 
-export interface Result extends Points {
-  total: number;
-  /** Seconds taken, and seconds behind the timetable (negative if early) */
-  seconds: number;
+/** How one stop went. `off` is null if the train ran past without stopping. */
+export interface Stop {
+  station: string;
+  /** Seconds behind the timetable; negative if early */
   late: number;
   /** Metres short of the mark; negative if past it */
+  off: number | null;
+}
+
+export interface Result extends Points {
+  total: number;
+  /** Seconds taken */
+  seconds: number;
+  /** At the destination, as in `Stop` */
+  late: number;
   off: number;
+  stops: Stop[];
 }
 
 export const total = (p: Points) => p.time + p.smooth + p.stop;
@@ -23,14 +33,21 @@ export const timePoints = (late: number) =>
 export const stopPoints = (off: number) =>
   Math.round(SCORE.stop * clamp((SCORE.stopNone - Math.abs(off)) / (SCORE.stopNone - SCORE.stopFull), 0, 1));
 
-/** Watches one trip and scores it. */
+/** A stop to be made: its mark, m, and when the timetable says to be there, s */
+export interface Due { station: string; mark: number; arrive: number }
+
+const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+
+/** Watches one trip and scores it. Time and stop points are the average over its stops. */
 export class Score {
   /** Set once the train has stood at its destination for a moment */
   result: Result | null = null;
-  /** Expected seconds behind the timetable if the line ahead is clear; negative if early */
+  /** Expected seconds behind the timetable at the next stop if the line ahead is clear; negative if early */
   late = 0;
   /** Whether the ride is rough enough at this moment to cost points */
   rough = false;
+  /** Stops made or missed so far */
+  readonly stops: Stop[] = [];
 
   private lost = 0;
   private speed = 0;
@@ -41,22 +58,37 @@ export class Score {
 
   private readonly mass: number;
 
-  constructor(private readonly train: Train, private readonly mark: number, readonly schedule: number) {
+  constructor(private readonly train: Train, private readonly due: Due[]) {
     this.mass = train.vehicles.reduce((m, u) => m + u.spec.mass, 0);
-    this.late = timeTo(train, mark) - schedule;
+    this.late = timeTo(train, due[0].mark) - due[0].arrive;
   }
 
-  /** The score if the rest of the trip goes well and it stops on the mark. */
+  /** The score if the rest of the trip goes well and it stops on every mark. */
   get points(): Points {
-    return this.result ?? {
-      time: timePoints(this.late),
-      smooth: Math.round(Math.max(SCORE.smooth - this.lost, 0)),
-      stop: SCORE.stop,
+    if (this.result) return this.result;
+    const left = this.due.length - this.stops.length;
+    const time = this.stops.map((s) => (s.off === null ? 0 : timePoints(s.late)));
+    const stop = this.stops.map((s) => (s.off === null ? 0 : stopPoints(s.off)));
+    return {
+      time: Math.round(mean([...time, ...Array<number>(left).fill(timePoints(this.late))])),
+      // A longer trip has more chances to be rough, so the loss is shared between its stretches.
+      smooth: Math.round(Math.max(SCORE.smooth - this.lost / this.due.length, 0)),
+      stop: Math.round(mean([...stop, ...Array<number>(left).fill(SCORE.stop)])),
     };
   }
 
-  step(dt: number, time: number, arrived: boolean) {
-    if (this.result) return;
+  /** The train ran past the next stop. */
+  miss() {
+    this.stops.push({ station: this.due[this.stops.length].station, late: 0, off: null });
+    this.sinceEstimate = Infinity;
+  }
+
+  /**
+   * `arrived` is whether the train is standing at the next stop, and `wait` how many seconds it still has
+   * to stand at the last one, or null. Returns true when a stop has just been made.
+   */
+  step(dt: number, time: number, arrived: boolean, wait: number | null = null): boolean {
+    if (this.result) return false;
     const { train } = this;
 
     // The motion of the train as a whole. Single cars also get small shocks through the
@@ -70,19 +102,26 @@ export class Score {
     this.lost += (push * SCORE.pushCost + jerk * SCORE.jerkCost) * dt;
     this.rough = push > 0 || jerk > 0;
 
+    const { station, mark, arrive } = this.due[this.stops.length];
     this.sinceEstimate += dt;
     if (this.sinceEstimate >= 0.5) {
       this.sinceEstimate = 0;
-      this.late = time + timeTo(train, this.mark) - this.schedule;
+      this.late = time + (wait ?? 0) + timeTo(train, mark) - arrive;
     }
 
-    this.standing = arrived ? this.standing + dt : 0;
-    if (this.standing < SCORE.settle) return;
+    this.standing = arrived && wait === null ? this.standing + dt : 0;
+    if (this.standing < SCORE.settle) return false;
     const seconds = time - this.standing;
-    const off = this.mark - train.front;
-    this.late = seconds - this.schedule;
+    this.standing = 0;
+    this.late = seconds - arrive;
     this.rough = false;
-    const points = { ...this.points, stop: stopPoints(off) };
-    this.result = { ...points, total: total(points), seconds, late: this.late, off };
+    const off = mark - train.front;
+    this.stops.push({ station, late: this.late, off });
+    this.sinceEstimate = Infinity;
+    if (this.stops.length === this.due.length) {
+      const { points } = this;
+      this.result = { ...points, total: total(points), seconds, late: this.late, off, stops: this.stops };
+    }
+    return true;
   }
 }

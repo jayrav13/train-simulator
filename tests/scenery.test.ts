@@ -66,7 +66,7 @@ describe.each(REGIONS)('$name', ({ id }) => {
     });
 
     it('level crossings lie just below the top of the rails', () => {
-      if (id === 'caltrain-sj-mv') expect(scenery.crossings.length).toBeGreaterThan(5);
+      if (id === 'bay-area') expect(scenery.crossings.length).toBeGreaterThan(5);
       for (const c of scenery.crossings) {
         for (const [lx, ly, rx, ry, z] of c.sections) {
           const [x, y] = [(lx + rx) / 2, (ly + ry) / 2];

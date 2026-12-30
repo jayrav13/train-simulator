@@ -1,15 +1,19 @@
-import type { Region } from '../regions';
+import { between, journeys, same, stationOf, type Journey } from '../network';
+import { titleOf, type Region } from '../regions';
 import type { Career, Run } from './career';
-import type { Choice } from './trip-chooser';
+import { stopNotes } from './done';
 import { lateness, offMark } from './units';
 
+/** Regions with more journeys than this list only those driven */
+const MOST = 12;
+
+const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = '') =>
+  Object.assign(document.createElement(tag), { textContent: text, className });
 const cell = (tag: 'td' | 'th', text: string, small = '') => {
-  const e = document.createElement(tag);
-  e.textContent = text;
-  if (small) e.append(Object.assign(document.createElement('small'), { textContent: small }));
+  const e = make(tag, text);
+  if (small) e.append(make('small', small));
   return e;
 };
-const same = (a: Choice, b: Choice) => a.from === b.from && a.to === b.to;
 
 /** The page listing every trip driven, line by line. */
 export class CareerPage {
@@ -17,32 +21,76 @@ export class CareerPage {
   private readonly list = this.dialog.querySelector<HTMLElement>('[data-career=lines]')!;
   private readonly detail = this.dialog.querySelector<HTMLElement>('[data-career=runs]')!;
   private readonly note = this.dialog.querySelector<HTMLElement>('[data-career=note]')!;
+  private shown: Journey | null = null;
 
-  constructor(private readonly career: Career, private readonly regions: Pick<Region, 'name' | 'trips'>[]) {
-    this.dialog.querySelector('#career-close')!.addEventListener('click', () => this.dialog.close());
+  constructor(private readonly career: Career, private readonly regions: Region[]) {
+    const on = (id: string, act: () => void) => this.dialog.querySelector(id)!.addEventListener('click', act);
+    on('#career-close', () => this.dialog.close());
     this.dialog.addEventListener('click', (e) => { if (e.target === this.dialog) this.dialog.close(); });
+    on('#career-export', () => this.export());
+    const file = this.dialog.querySelector<HTMLInputElement>('#career-file')!;
+    on('#career-import', () => file.click());
+    file.addEventListener('change', () => {
+      const [chosen] = file.files ?? [];
+      // So that choosing the same file again is noticed.
+      if (chosen) void this.import(chosen).finally(() => { file.value = ''; });
+    });
   }
 
   get open() { return this.dialog.open; }
 
   /** Open at the line now being driven, or close. */
-  toggle(line: Choice) {
+  toggle(line: Journey) {
     if (this.dialog.open) { this.dialog.close(); return; }
-    const { length } = this.career.runs;
-    this.note.textContent = this.career.saved
-      ? `${length} ${length === 1 ? 'trip' : 'trips'}, saved in this browser`
-      : 'This browser refused to save trips, so they last until you close the page';
     this.show(line);
+    this.count();
     this.dialog.showModal();
   }
 
-  private show(line: Choice) {
-    const lineButton = (l: Choice) => {
-      const b = document.createElement('button');
+  private count() {
+    const { length } = this.career.runs;
+    this.note.textContent = {
+      refused: 'This browser refused to save trips, so they last until you close the page',
+      newer: 'Saved by a newer version of the simulator. Reload the page to save new trips',
+      none: `${length} ${length === 1 ? 'trip' : 'trips'}, saved in this browser`,
+    }[this.career.problem ?? 'none'];
+  }
+
+  private export() {
+    const url = URL.createObjectURL(new Blob([this.career.export()], { type: 'application/json' }));
+    const a = Object.assign(make('a'), { href: url, download: `train-simulator-scores-${new Date().toISOString().slice(0, 10)}.json` });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  private async import(file: File) {
+    try {
+      const { added, known, unreadable } = this.career.import(await file.text());
+      if (this.shown) this.show(this.shown);
+      this.count();
+      this.note.textContent = [`${added} ${added === 1 ? 'trip' : 'trips'} added`, known ? `${known} already here` : '', unreadable ? `${unreadable} could not be read` : ''].filter(Boolean).join(', ');
+    } catch (e) {
+      this.note.textContent = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  private kind(j: Journey) {
+    const n = this.regions.find((r) => r.id === j.region)!;
+    return between(n, j.from, j.to).length ? (j.pattern === 'local' ? 'Local' : 'Express') : '';
+  }
+
+  private show(line: Journey) {
+    this.shown = line;
+    const { career } = this;
+    const { runs } = career;
+    const lineButton = (l: Journey) => {
+      const b = make('button');
       b.type = 'button';
-      const best = this.career.best(l);
-      const name = Object.assign(document.createElement('span'), { textContent: `${l.from} to ${l.to}` });
-      const top = Object.assign(document.createElement('b'), { textContent: best === null ? '–' : String(best) });
+      const best = career.best(l);
+      const name = make('span', titleOf(l));
+      const kind = this.kind(l);
+      if (kind) name.append(make('small', kind));
+      const top = make('b', best === null ? '–' : String(best));
       top.setAttribute('aria-label', best === null ? 'not driven yet' : `top score ${best}`);
       b.append(name, top);
       if (same(l, line)) b.setAttribute('aria-current', 'true');
@@ -52,33 +100,44 @@ export class CareerPage {
       });
       return b;
     };
-    this.list.replaceChildren(...this.regions.flatMap((r) =>
-      [Object.assign(document.createElement('h2'), { textContent: r.name }), ...r.trips.map(lineButton)]));
+    this.list.replaceChildren(...this.regions.flatMap((r) => {
+      const all = journeys(r);
+      const some = all.length <= MOST ? all : all.filter((j) => same(j, line) || runs.some((x) => same(x, j)));
+      return some.length ? [make('h2', r.name), ...some.map(lineButton)] : [];
+    }));
 
-    const runs = this.career.on(line);
-    const title = Object.assign(document.createElement('h2'), { textContent: `${line.from} to ${line.to}` });
-    if (!runs.length) {
-      const p = Object.assign(document.createElement('p'), { textContent: 'You have not finished this trip yet. Your scores will be listed here.' });
-      this.detail.replaceChildren(title, p);
+    const mine = runs.filter((r) => same(r, line));
+    const kind = this.kind(line);
+    const title = make('h2', kind ? `${titleOf(line)}, ${kind.toLowerCase()}` : titleOf(line));
+    if (!mine.length) {
+      this.detail.replaceChildren(title, make('p', 'You have not finished this trip yet. Your scores will be listed here.'));
       return;
     }
-    const best = this.career.best(line)!;
-    const top = Object.assign(document.createElement('p'), { className: 'top', textContent: 'Top score ' });
-    top.append(Object.assign(document.createElement('b'), { textContent: String(best) }));
-    const table = document.createElement('table');
-    const head = table.createTHead().insertRow();
-    head.append(...['Finished', 'Score', 'Time', 'Smooth', 'Stop'].map((t) => cell('th', t)));
+    const best = career.best(line);
+    const top = make('p', 'Top score ', 'top');
+    top.append(make('b', best === null ? '–' : String(best)));
+    const table = make('table');
+    table.createTHead().insertRow().append(...['Finished', 'Score', 'Time', 'Smooth', 'Stop'].map((t) => cell('th', t)));
     const body = table.createTBody();
-    for (const r of [...runs].reverse()) this.row(body.insertRow(), r, r.total === best);
+    for (const r of [...mine].reverse()) this.row(body, r, r.result.total === best);
     this.detail.replaceChildren(title, top, table);
   }
 
-  private row(tr: HTMLTableRowElement, r: Run, best: boolean) {
+  private row(body: HTMLTableSectionElement, { at, region, result: r }: Run, best: boolean) {
+    const tr = body.insertRow();
     tr.classList.toggle('best', best);
-    const when = new Date(r.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const when = new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const several = r.stops.length > 1;
     tr.append(
       cell('td', when), cell('td', String(r.total), best ? 'Top score' : ''), cell('td', String(r.time), lateness(r.late)),
-      cell('td', String(r.smooth)), cell('td', String(r.stop), offMark(r.off)),
+      cell('td', String(r.smooth)), cell('td', String(r.stop), several ? `${r.stops.length} stops` : offMark(r.off)),
     );
+    if (!several) return;
+    const n = this.regions.find((x) => x.id === region)!;
+    const more = cell('td', '');
+    more.colSpan = 5;
+    more.className = 'stops';
+    more.append(make('small', r.stops.map((s) => `${stationOf(n, s.station)?.name ?? s.station}: ${stopNotes(s).filter(Boolean).join(', ').toLowerCase()}`).join(' · ')));
+    body.insertRow().append(more);
   }
 }

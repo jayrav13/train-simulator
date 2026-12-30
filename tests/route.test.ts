@@ -7,13 +7,13 @@ import { DT, Train } from '../src/sim/train';
 import { MPH } from '../src/sim/units';
 import { ACS64, AMFLEET } from '../src/sim/config';
 
-describe.each(REGIONS)('$name', ({ id, trips }) => {
+describe.each(REGIONS)('$name', ({ id, coaches, lines }) => {
   const path = `public/route/${id}/route.json`;
   if (!existsSync(path)) throw new Error('Route data is missing: run `npm run route` first.');
   const file: RouteFile = JSON.parse(readFileSync(path, 'utf8'));
   const routes = { north: routeFor(file, 'north'), south: routeFor(file, 'south') };
   const both = ['north', 'south'] as Direction[];
-  const consist = [ACS64, ...Array(Math.max(...trips.map((t) => t.coaches))).fill(AMFLEET)];
+  const consist = [ACS64, ...Array(coaches).fill(AMFLEET)];
   const { minRadius } = JSON.parse(readFileSync(`data/${id}/region.json`, 'utf8'));
   const fastest = Math.max(...file.directions.north.speedLimits.map((l) => l.mph));
 
@@ -36,7 +36,7 @@ describe.each(REGIONS)('$name', ({ id, trips }) => {
 
     it.each(both)('has platforms long enough for the train going %s', (way) => {
       const route = routes[way];
-      expect(route.data.stations.length).toBe(3);
+      expect(route.data.stations.map((s) => s.id)).toEqual(way === 'north' ? lines[0].stops : [...lines[0].stops].reverse());
       for (const st of route.data.stations) {
         const { length } = new Train(route, consist, st.mark);
         expect(st.mark - length).toBeGreaterThan(st.platform[0]);
@@ -60,20 +60,11 @@ describe.each(REGIONS)('$name', ({ id, trips }) => {
       }
     });
 
-    it.runIf(id === 'nec-trenton-pj')('has the same speed limits both ways at Trenton and Hamilton', () => {
+    it.runIf(id === 'new-jersey')('has the same speed limits both ways at Trenton and Hamilton', () => {
       for (const name of ['Trenton', 'Hamilton']) {
         const [a, b] = both.map((w) => routes[w].limitAt(routes[w].data.stations.find((s) => s.name === name)!.s));
         expect(a).toBe(b);
       }
-    });
-  });
-
-  describe('trips', () => {
-    const names = routes.north.data.stations.map((s) => s.name);
-    it('cover every pair of stations once', () => {
-      const pairs = trips.map((t) => `${t.from}>${t.to}`);
-      expect(new Set(pairs).size).toBe(pairs.length);
-      expect(pairs.length).toBe(names.length * (names.length - 1));
     });
   });
 

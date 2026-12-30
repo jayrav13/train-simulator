@@ -14,9 +14,12 @@ import { Sky } from './render/sky';
 import { TrainView } from './render/train-view';
 import { soak } from './render/wet';
 import { World } from './render/world';
-import { findTrip, REGIONS, type Region } from './regions';
-import { directionOf, routeFor, type Rails, type RouteFile } from './route-file';
+import { readAddress, writeAddress } from './address';
+import type { Journey } from './network';
+import { prepare, regionOf, REGIONS, type Region } from './regions';
+import type { Rails, RouteFile } from './route-file';
 import type { RailCondition } from './sim/adhesion';
+import { SCORE } from './sim/config';
 import { Driver } from './sim/driver';
 import { Simulation } from './sim/simulation';
 import { DT } from './sim/train';
@@ -28,7 +31,7 @@ import { Loading } from './ui/loading';
 import { Menus } from './ui/menus';
 import { reverserLock } from './ui/navigation';
 import { SignalPanel } from './ui/signal-panel';
-import { TripChooser, type Choice } from './ui/trip-chooser';
+import { TripChooser } from './ui/trip-chooser';
 
 const MOST_PIXELS = 6e6;
 
@@ -39,13 +42,27 @@ const status = document.querySelector<HTMLElement>('#status')!;
 const loading = new Loading();
 
 async function main() {
-  // Only the short description of each region; its world is loaded when it is chosen.
-  const files = new Map(await Promise.all(REGIONS.map(async (r) => [r, await loadRouteFile(r.id)] as const)));
+  /** The track of each region looked at so far; its world is loaded when a trip there starts. */
+  const files = new Map<string, RouteFile>();
+  const coming = new Map<string, Promise<RouteFile>>();
+  const fetchRoute = (id: string) => {
+    let p = coming.get(id);
+    if (!p) {
+      p = loadRouteFile(id).then((f) => { files.set(id, f); return f; });
+      coming.set(id, p);
+      // Try again next time.
+      p.catch(() => coming.delete(id));
+    }
+    return p;
+  };
 
   const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   document.querySelector('#view')!.append(renderer.domElement);
+
+  const address = readAddress(location.search, REGIONS);
+  const { auto } = address;
 
   installHaze();
   const scene = new THREE.Scene();
@@ -57,7 +74,7 @@ async function main() {
   const hud = new Hud(document.body);
   const signalPanel = new SignalPanel();
   const menus = new Menus();
-  const career = new Career();
+  const career = new Career(REGIONS);
   const sounds = new Sounds();
   for (const event of ['keydown', 'click']) addEventListener(event, () => void sounds.wake(), true);
   document.addEventListener('visibilitychange', () => { if (document.hidden) sounds.sleep(); else void sounds.wake(); });
@@ -83,7 +100,7 @@ async function main() {
     }
     place?.world.dispose();
     place = null;
-    const file = files.get(region)!;
+    const file = await fetchRoute(region.id);
     const [data, trains] = await Promise.all([
       loadWorld(region.id, file, (share) => void loading.step('Downloading', share * 0.5)),
       models ?? loadModels(),
@@ -103,10 +120,12 @@ async function main() {
   };
 
   /** Everything that belongs to one trip. */
-  const start = async (choice: Choice) => {
-    const { region, trip } = findTrip(choice);
-    const { file, world, supports, covers, rails } = await enter(region);
-    const route = routeFor(file, directionOf(file, choice));
+  const start = async (choice: Journey) => {
+    // Replaced rather than added, so that Back leaves the simulator as it always has.
+    history.replaceState(null, '', writeAddress(choice, auto));
+    chooser.driving(choice);
+    const { file, world, supports, covers, rails } = await enter(regionOf(choice.region));
+    const { region, route, trip } = prepare(file, choice);
     const sim = new Simulation(route, trip);
     const { x, y, z } = route.position(sim.train.front);
     const from = toScene(x, y, z);
@@ -128,8 +147,8 @@ async function main() {
     scene.add(group);
     cameras.begin(route.locate(supports), world.sight);
     keyboard.train = sim.train;
-    menus.describe(sim);
-    if (auto) sim.autopilot = new Driver(sim.train, sim.destination);
+    menus.describe(sim, region);
+    if (auto) sim.autopilot = new Driver(sim.train, sim.next);
     owed = 0;
     run = { sim, view, leader, signals, group, choice, cues: new Cues(sim), listener: new Listener(sim, covers.map(({ at, half }) => {
       const [s] = route.locate([at]);
@@ -145,10 +164,10 @@ async function main() {
       loading.hide();
     }
   };
-  const begin = (choice: Choice) => { start(choice).catch(failed); };
+  const begin = (choice: Journey) => { start(choice).catch(failed); };
   type Run = {
     sim: Simulation; view: TrainView; leader: TrainView | null; signals: SignalsView; group: THREE.Group;
-    choice: Choice; cues: Cues; listener: Listener;
+    choice: Journey; cues: Cues; listener: Listener;
     /** Whether the score has been shown and saved */
     reported: boolean;
   };
@@ -157,23 +176,22 @@ async function main() {
   /** Kept from trip to trip */
   let rail: RailCondition = 'dry';
 
-  const places = REGIONS.map((r) => ({ name: r.name, stations: files.get(r)!.directions.north.stations.map((s) => s.name) }));
-  const chooser = new TripChooser(places, ({ from, to }) => {
-    const { region, trip } = findTrip({ from, to });
-    const file = files.get(region)!;
-    const direction = directionOf(file, { from, to });
-    const { track, stations } = file.directions[direction];
-    const mark = (name: string) => stations.find((s) => s.name === name)!.mark;
-    return {
-      direction, track, metres: mark(to) - mark(from),
-      schedule: trip.schedule, best: career.best({ from, to }),
-    };
-  }, begin);
+  const chooser = new TripChooser(REGIONS, (journey) => {
+    const file = files.get(journey.region);
+    if (!file) {
+      // If this fails, starting the trip says why.
+      fetchRoute(journey.region).then(() => { if (chooser.open) chooser.refresh(); }, () => {});
+      return null;
+    }
+    const { direction, route, trip } = prepare(file, journey);
+    const mark = (id: string) => route.data.stations.find((s) => s.id === id)!.mark;
+    return { direction, track: route.data.track, metres: mark(journey.to) - mark(journey.from), schedule: trip.calls[trip.calls.length - 1].arrive };
+  }, (journey) => career.best(journey), begin);
   const done = new DoneScreen(() => begin(run!.choice), () => chooser.next(run!.choice));
   const finish = ({ sim, choice }: Run) => {
     const result = sim.score.result!;
     const best = career.best(choice);
-    if (!sim.assisted) career.add({ ...choice, ...result, at: new Date().toISOString() });
+    if (!sim.assisted) career.add({ ...choice, at: new Date().toISOString(), train: 'acs-64-amfleet', rail: sim.train.rail, rules: SCORE.rules, result });
     done.show(choice, result, best, !sim.assisted);
   };
   const openCareer = () => careerPage.toggle(run!.choice);
@@ -232,13 +250,8 @@ async function main() {
     KeyK: muteTrain,
   });
 
-  // ?from=Hamilton&to=Trenton skips the launch screen, and ?auto drives.
-  const query = new URLSearchParams(location.search);
-  const auto = query.has('auto');
-  const { stations: names } = places.find((p) => p.stations.some((s) => s === query.get('from') || s === query.get('to'))) ?? places[0];
-  const asked = { from: query.get('from') ?? names[0], to: query.get('to') ?? names[names.length - 1] };
-  if (auto || query.has('from') || query.has('to')) begin(asked);
-  else chooser.launch();
+  if (address.journey) begin(address.journey);
+  else chooser.launch(address.problem ? `${address.problem} Choose a trip here instead.` : '');
 
   const resize = () => {
     // Very large screens are drawn a little less finely, to keep up.
@@ -327,7 +340,7 @@ async function main() {
           const end = performance.now() + seconds * 1000;
           const { sim } = run!;
           renderer.setAnimationLoop(null);
-          sim.autopilot ??= new Driver(sim.train, sim.destination);
+          sim.autopilot ??= new Driver(sim.train, sim.next);
           const gl = renderer.getContext();
           const pixel = new Uint8Array(4);
           const rows: { s: number; ms: number; calls: number; triangles: number }[] = [];
@@ -360,7 +373,7 @@ async function main() {
         skip(seconds: number) {
           const { sim } = run!;
           const before = sim.autopilot;
-          sim.autopilot ??= (skippers.get(sim) ?? skippers.set(sim, new Driver(sim.train, sim.destination)).get(sim)!);
+          sim.autopilot ??= (skippers.get(sim) ?? skippers.set(sim, new Driver(sim.train, sim.next)).get(sim)!);
           advance(seconds);
           sim.autopilot = before;
         },

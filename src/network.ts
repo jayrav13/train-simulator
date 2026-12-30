@@ -1,0 +1,74 @@
+/**
+ * What trips are made of: regions, their stations, and the lines that join them. Written by hand in
+ * data/<region>/network.json. Ids are permanent, as saved scores and addresses use them; names may change.
+ * Where platforms and signals are comes from the route build instead.
+ */
+export interface StationInfo {
+  id: string;
+  name: string;
+  /** Latitude and longitude */
+  at: number[];
+  /** Local trains call only at regular stations, and closed ones cannot be chosen */
+  service: string;
+  /** Signal kept at stop for a while when a trip starts here */
+  holds?: { signal: string; seconds: number };
+}
+/** A continuous railway. Neighbouring stops are connected. */
+export interface LineInfo { id: string; name: string; /** Station ids, from south to north */ stops: string[] }
+export interface Network {
+  /** Also the folder under data and public/route */
+  id: string;
+  name: string;
+  /** Ids it had before, so that old addresses keep working */
+  formerly: string[];
+  /** Coaches behind the locomotive; every platform must have room for them */
+  coaches: number;
+  stations: StationInfo[];
+  lines: LineInfo[];
+}
+
+export type Pattern = 'local' | 'express';
+/** What the player picks. Everything else about a trip is worked out from it. */
+export interface Journey { region: string; from: string; to: string; pattern: Pattern }
+
+export const stationOf = (n: Network, id: string) => n.stations.find((s) => s.id === id);
+
+/** Stations that can be chosen, from south to north. */
+export const choices = (n: Network): StationInfo[] =>
+  n.lines[0].stops.map((id) => stationOf(n, id)!).filter((s) => s.service !== 'closed');
+
+/** Regular stations a train passes between two others, in the order it meets them. */
+export function between(n: Network, from: string, to: string): StationInfo[] {
+  const line = n.lines.find((l) => l.stops.includes(from) && l.stops.includes(to));
+  if (!line) return [];
+  const [a, b] = [line.stops.indexOf(from), line.stops.indexOf(to)];
+  const ids = line.stops.slice(Math.min(a, b) + 1, Math.max(a, b));
+  if (a > b) ids.reverse();
+  return ids.map((id) => stationOf(n, id)!).filter((s) => s.service === 'regular');
+}
+
+/** Ids of the stations a journey calls at, ending with its destination. */
+export const callsOf = (n: Network, { from, to, pattern }: Journey) =>
+  [...(pattern === 'local' ? between(n, from, to).map((s) => s.id) : []), to];
+
+/**
+ * With no station between, both patterns are the same trip, and it counts as an express: if a station
+ * is added between one day, trips already saved ran past it.
+ */
+export const tidy = (n: Network, j: Journey): Journey =>
+  ({ region: n.id, from: j.from, to: j.to, pattern: between(n, j.from, j.to).length ? j.pattern : 'express' });
+
+export const possible = (n: Network, { from, to }: Pick<Journey, 'from' | 'to'>) => {
+  const ids = choices(n).map((s) => s.id);
+  return from !== to && ids.includes(from) && ids.includes(to);
+};
+
+export const same = (a: Journey, b: Journey) =>
+  a.region === b.region && a.from === b.from && a.to === b.to && a.pattern === b.pattern;
+
+/** Every journey in a region: each pair of stations both ways, and each pattern where they differ. */
+export const journeys = (n: Network): Journey[] => choices(n).flatMap(({ id: from }) => choices(n).flatMap(({ id: to }) => {
+  if (from === to) return [];
+  const patterns: Pattern[] = between(n, from, to).length ? ['express', 'local'] : ['express'];
+  return patterns.map((pattern) => ({ region: n.id, from, to, pattern }));
+}));

@@ -6,7 +6,7 @@ import type { Simulation } from '../sim/simulation';
 export type Cue =
   | 'notch' | 'end' | 'switch' | 'emergency' | 'vent'
   | 'soon' | 'drop' | 'clear' | 'over' | 'attention' | 'tick' | 'hurry' | 'answered' | 'penalty'
-  | 'arrive';
+  | 'open' | 'close' | 'arrive';
 
 /** The parts of a simulation that can be heard */
 export interface Heard {
@@ -17,6 +17,7 @@ export interface Heard {
   };
   safety: Pick<Simulation['safety'], 'cab' | 'alarm' | 'penalty' | 'pending' | 'advice'>;
   score: { result: unknown };
+  doors: number | null;
 }
 
 const TOO_FAST: (Alarm | null)[] = ['cab-speed', 'track-speed', 'curve', 'stop'];
@@ -31,7 +32,7 @@ const notch = (x: number) => (x <= 0 ? -1 : Math.floor(x * 10 + 1e-6));
 /** Countdowns tick every second, then twice a second at the end. */
 const beat = (left: number) => (left < 2 ? Math.ceil(left * 2) / 2 : Math.ceil(left));
 
-const look = ({ train, safety, score }: Heard) => {
+const look = ({ train, safety, score, doors }: Heard) => {
   const { controls: c } = train;
   const advice = safety.penalty ? null : safety.advice;
   const brakeIn = advice && advice.cause !== 'track' && advice.left !== null && advice.left <= TICKS ? advice.left : Infinity;
@@ -40,7 +41,7 @@ const look = ({ train, safety, score }: Heard) => {
     levers: LEVERS.map((k) => notch(c[k])),
     emergency: c.emergency, reverser: c.reverser, rail: train.rail,
     mph: safety.cab.mph, alarm: safety.alarm, penalty: safety.penalty,
-    advised: advice !== null && !advice.enough, waiting: safety.pending !== null, beat: beat(left), done: score.result !== null,
+    advised: advice !== null && !advice.enough, waiting: safety.pending !== null, beat: beat(left), done: score.result !== null, doors: doors !== null,
   };
 };
 
@@ -62,6 +63,7 @@ export class Cues {
     const { time, train: { controls: c } } = this.sim;
     if (is.done) return was.done ? null : 'arrive';
     if (is.penalty) return was.penalty ? null : 'penalty';
+    if (is.doors !== was.doors) return is.doors ? 'open' : 'close';
     if (is.mph < was.mph) return 'drop';
     if (TOO_FAST.includes(is.alarm)) {
       const fresh = is.alarm !== was.alarm;

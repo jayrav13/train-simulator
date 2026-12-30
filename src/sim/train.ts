@@ -54,6 +54,8 @@ export class Train {
   readonly length: number;
   /** Set by the safety system: cuts power and applies full service until reset */
   penalty = false;
+  /** While passengers get on and off, the brakes are held on and there is no power */
+  doorsOpen = false;
   private readonly handles: BrakeHandles = { brake: 1, independent: 0, emergency: false };
   rail: RailCondition = 'dry';
   /** Tractive effort asked of the motors, N (signed). Slip control may deliver less. */
@@ -180,7 +182,7 @@ export class Train {
   private motors(dt: number) {
     const { controls: c, brakes, handles: h } = this;
     const loco = this.vehicles[0];
-    h.brake = this.penalty ? 1 : c.brake;
+    h.brake = this.penalty || this.doorsOpen ? 1 : c.brake;
     h.independent = c.independent;
     h.emergency = c.emergency;
     const slew = (TRACTION.maxEffort / TRACTION.rampTime) * dt;

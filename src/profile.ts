@@ -1,5 +1,6 @@
 /** Developer page: map and profiles of the player track, sharing one crosshair. */
 import { loadRouteFile } from './render/load';
+import { findRegion } from './address';
 import { REGIONS } from './regions';
 import { routeFor } from './route-file';
 
@@ -26,7 +27,10 @@ function figure(title: string, height: number) {
   return svg;
 }
 
-const route = routeFor(await loadRouteFile(new URLSearchParams(location.search).get('region') ?? REGIONS[0].id), 'north');
+const asked = new URLSearchParams(location.search).get('region');
+const region = findRegion(REGIONS, asked) ?? REGIONS[0];
+if (asked !== null && asked !== region.id) history.replaceState(null, '', `?region=${region.id}`);
+const route = routeFor(await loadRouteFile(region.id), 'north');
 const { data } = route;
 $('title').textContent = data.name;
 $('credit').textContent = data.attribution;

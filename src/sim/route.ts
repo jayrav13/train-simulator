@@ -1,4 +1,6 @@
 export interface Station {
+  /** Permanent, unlike the name; unique in its region */
+  id: string;
   name: string;
   s: number;
   /** Platform extent beside the player track */

@@ -173,8 +173,28 @@ export const ADVICE = {
   overTrack: 0.3,
 };
 
+/** How a trip is timetabled. Game rules, tuned so that a careful driver arrives a little early. */
+export const PLAN = {
+  /** Extra running time as a share of the quickest sensible run, seconds added for each stretch, and more for
+   *  the first, where the brakes have to release and the train ahead is closest */
+  slack: 0.03,
+  spare: 15,
+  start: 35,
+  /** Times are rounded up to this, s */
+  round: 5,
+  /** Doors stay open this long at a stop on the way, s, and the timetable allows this much for the stop */
+  doors: 30,
+  dwell: 40,
+  /** The train ahead starts this long before you, s */
+  ahead: 260,
+  /** Running this far past a stop on the way misses it, m */
+  missed: 400,
+};
+
 /** How a trip is scored. All of it is a game rule, not a railway standard. */
 export const SCORE = {
+  /** Raise this when old scores can no longer be compared with new ones */
+  rules: 1,
   /** Most points for each part; together 100 */
   time: 40,
   smooth: 30,

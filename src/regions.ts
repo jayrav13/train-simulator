@@ -1,13 +1,11 @@
-import type { Trip } from './sim/simulation';
-import bayArea from '../data/caltrain-sj-mv/trips.json';
-import newJersey from '../data/nec-trenton-pj/trips.json';
+import bayArea from '../data/bay-area/network.json';
+import newJersey from '../data/new-jersey/network.json';
+import { callsOf, stationOf, type Journey, type Network } from './network';
+import { directionOf, routeFor, type RouteFile } from './route-file';
+import { planTrip } from './sim/plan';
 
 /** A stretch of railway with its own world. Only one is in memory at a time. */
-export interface Region {
-  /** Folder under data and public/route */
-  id: string;
-  name: string;
-  trips: Trip[];
+export interface Region extends Network {
   /** What the Info page says about this region only, as HTML */
   about: {
     /** Completes "from A to B on the ..." */
@@ -27,7 +25,7 @@ export interface Region {
 
 export const REGIONS: Region[] = [
   {
-    id: 'nec-trenton-pj', name: 'Northern New Jersey', trips: newJersey,
+    ...newJersey,
     about: {
       railway: 'Northeast Corridor',
       tracks: 'All four main tracks are shown; trains going north use track 1 and trains going south use track 4, the ones beside the platforms. The inner tracks are faster, but switches are not modelled yet, so a stopping train stays at 110 mph.',
@@ -39,7 +37,7 @@ export const REGIONS: Region[] = [
     },
   },
   {
-    id: 'caltrain-sj-mv', name: 'Bay Area', trips: bayArea,
+    ...bayArea,
     about: {
       railway: 'Caltrain line between San Jose and San Francisco',
       tracks: 'Trains going north use track 1 and trains going south track 2, on the right as in reality. At San Jose Diridon and Santa Clara these change to other track numbers and platforms on the way. Side tracks near the line are drawn but nothing runs on them, and tracks curve apart at switches, which do not move.',
@@ -52,11 +50,26 @@ export const REGIONS: Region[] = [
   },
 ];
 
-/** Station names are unique, so a trip's ends say which region and which trip it is. */
-export function findTrip({ from, to }: { from: string; to: string }): { region: Region; trip: Trip } {
-  for (const region of REGIONS) {
-    const trip = region.trips.find((t) => t.from === from && t.to === to);
-    if (trip) return { region, trip };
-  }
-  throw new Error(`No trip from ${from} to ${to}`);
+export function regionOf(id: string): Region {
+  const region = REGIONS.find((r) => r.id === id);
+  if (!region) throw new Error(`No region ${id}`);
+  return region;
+}
+
+/** "Trenton to Hamilton" */
+export const titleOf = ({ region, from, to }: Journey) => {
+  const n = REGIONS.find((r) => r.id === region);
+  const name = (id: string) => (n && stationOf(n, id)?.name) ?? id;
+  return `${name(from)} to ${name(to)}`;
+};
+
+/** The railway and the trip for a journey, worked out from its region's route data. */
+export function prepare(file: RouteFile, journey: Journey) {
+  const region = regionOf(journey.region);
+  const direction = directionOf(file, journey);
+  const route = routeFor(file, direction);
+  const trip = planTrip(route, {
+    from: journey.from, calls: callsOf(region, journey), coaches: region.coaches, holds: stationOf(region, journey.from)?.holds,
+  });
+  return { region, direction, route, trip };
 }

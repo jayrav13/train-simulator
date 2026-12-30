@@ -1,3 +1,4 @@
+import { slopeTo, stopRate } from './advice';
 import { SAFETY } from './config';
 import type { Station } from './route';
 import { DT, type Train } from './train';
@@ -9,8 +10,8 @@ import { clamp, MPH } from './units';
  * over from any speed or handle position, but never runs backwards.
  */
 export class Driver {
-  /** Deceleration at which it starts braking, and full service deceleration, m/s^2 */
-  private readonly plan = 0.5;
+  /** Deceleration at which it starts braking, where the rail allows it, and full service deceleration, m/s^2 */
+  private readonly most = 0.5;
   private readonly full = 0.95;
   /** Time for a brake change to take effect, s */
   private readonly lag = 2.5;
@@ -24,6 +25,13 @@ export class Driver {
   constructor(private readonly train: Train, public stop: Pick<Station, 'mark'>) {}
 
   private get target() { return Math.min(this.stop.mark, this.stopSignal); }
+
+  /** On slippery rail it starts sooner, and sooner still on a downgrade. */
+  private get plan(): number {
+    const { train, most } = this;
+    const v = Math.max(train.speed, 0);
+    return Math.min(most, 0.7 * stopRate(train.rail, v, slopeTo(train, (v * v) / most)));
+  }
 
   /** Steady deceleration needed to meet the hardest restriction ahead. */
   private needed(): number {
@@ -79,8 +87,9 @@ export class Driver {
     }
     const need = this.needed();
     const limit = (Math.min(train.route.limitOver(train.rear, train.front), this.cabLimit) - 2) * MPH;
-    if (need > this.plan) this.braking = true;
-    else if (need < this.plan * 0.35) this.braking = false;
+    const { plan } = this;
+    if (need > plan) this.braking = true;
+    else if (need < plan * 0.35) this.braking = false;
 
     // Brake for what is ahead or for being over the limit now, whichever needs more.
     const ahead = this.braking ? clamp((need - 0.1) / (this.full - 0.1), 0.01, 1) : 0;

@@ -144,6 +144,9 @@ export const SAFETY = {
   suppression: 0.5, // [estimated]
   /** Braking curves: deceleration in m/s^2, and delays in s */
   curve: 0.75, // [sourced] full service, 0.93 here, with the 25% margin of S-603
+  /** Before a signal at stop, the share of the rail's grip to count on where that is less. A sliding
+   *  wheel does not get all of it. Knowing the grip is a choice made for this simulator. */
+  usableGrip: 0.8, // [estimated]
   penaltyDelay: 3, // [estimated]
   alarmDelay: 8, // [sourced] S-603
   /** Positive stop point before a signal, m */

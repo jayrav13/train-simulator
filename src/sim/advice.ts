@@ -19,15 +19,26 @@ export interface Advice {
 }
 
 /** Highest speed (m/s) from which `target` can be reached in `distance` after a delay. */
-export function curveSpeed(target: number, distance: number, delay: number): number {
-  const a = SAFETY.curve;
+export function curveSpeed(target: number, distance: number, delay: number, a: number = SAFETY.curve): number {
   // Close to the limit the delay alone would ask for less than the target, but a train at the target need not brake.
   return Math.max(target, -a * delay + Math.sqrt((a * delay) ** 2 + target * target + 2 * a * Math.max(distance, 0)));
 }
 
 /** Speed above which the train stops itself, `distance` before a lower limit or (target 0) a stop. */
-export const penaltySpeed = (target: number, distance: number) =>
-  curveSpeed(target, distance, SAFETY.penaltyDelay) + (target > 0 ? SAFETY.alarmOver * MPH : SAFETY.stopOver);
+export const penaltySpeed = (target: number, distance: number, rate?: number) =>
+  curveSpeed(target, distance, SAFETY.penaltyDelay, rate) + (target > 0 ? SAFETY.alarmOver * MPH : SAFETY.stopOver);
+
+/** Mean slope from here to a stop, never counting on a climb: 0 or less. */
+export function slopeTo(train: Train, distance: number): number {
+  const parts = 8;
+  let sum = 0;
+  for (let i = 0; i < parts; i++) sum += train.route.grade(train.front - train.length / 2 + ((i + 0.5) / parts) * Math.max(distance, 0));
+  return Math.min(sum / parts, 0);
+}
+
+/** Deceleration to count on for a complete stop, m/s^2: less than usual where the rail is slippery. */
+export const stopRate = (rail: Train['rail'], v: number, slope: number) =>
+  clamp(G * (SAFETY.usableGrip * peakAdhesion(v, rail, false) + slope), 0.1, SAFETY.curve);
 
 /** Share of full braking that a handle position gives. */
 const force = (brake: number) => brake > 0
@@ -41,13 +52,14 @@ function clears(train: Train, target: number, distance: number, brake: number, w
   const mass = vehicles.reduce((m, u) => m + u.spec.mass * (1 + u.spec.rotating), 0);
   const full = vehicles.reduce((f, u) => f + u.spec.serviceBrake, 0) / mass;
   const centre = front - train.length / 2;
+  const slope = target > 0 ? 0 : slopeTo(train, distance);
   // The last car: the locomotive's cylinder is low while its motors brake.
   let share = brakes.cylinder[brakes.count - 1] / AIR.fullCylinder;
   let v = train.speed;
   let gone = v * wait;
   for (let t = 0; t < 200; t += STEP) {
     if (gone >= distance) return target > 0 && v <= target + ADVICE.spareSpeed;
-    if (v > penaltySpeed(target, distance - gone) - (target > 0 ? ADVICE.spareSpeed : 0)) return false;
+    if (v > penaltySpeed(target, distance - gone, target > 0 ? undefined : stopRate(train.rail, v, slope)) - (target > 0 ? ADVICE.spareSpeed : 0)) return false;
     if (v <= target) return true;
     if (t >= ADVICE.lag) share = approach(share, force(brake), (AIR.reduceRate / (AIR.fullReduction - AIR.dead)) * STEP);
     const grip = peakAdhesion(v, train.rail, false) * G;

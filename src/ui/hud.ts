@@ -30,7 +30,8 @@ export const adviceText = ({ cause, mph, brake, enough }: Advice): string => {
 export const lessonText = (penalty: Alarm, { advice, track }: Pick<Safety, 'advice' | 'track'>): string => {
   if (penalty === 'signal' || penalty === 'alerter') return 'Next time, press Z or brake before the countdown ends';
   if (penalty === 'track-speed') return `Next time, stay under ${track} mph`;
-  return `Next time, brake to ${Math.round(Math.max(advice?.brake ?? 0, SAFETY.suppression) * 100)}% or more when the countdown starts`;
+  const brake = Math.round(Math.max(advice?.brake ?? 0, SAFETY.suppression) * 100);
+  return `Next time, brake to ${brake}%${brake < 100 ? ' or more' : ''} when the countdown starts`;
 };
 const PENALTY: Record<Alarm, string> = {
   signal: 'cab signal not acknowledged',

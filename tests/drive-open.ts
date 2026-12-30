@@ -134,8 +134,6 @@ export function driveOpen(id: string, way: Direction) {
     for (let i = 0; i < 20 && !sim.atEnd; i++) {
       run(400, () => { if (!sim.train.penalty) sim.safety.acknowledge(); return sim.train.penalty && sim.train.speed < DT; }, true);
       from = sim.train.front;
-      // Setting off again on leaves and never braking, it can slide past (#70).
-      if (rail === 'leaves' && sim.train.penalty) return;
       run(1, () => false, true);
       if (sim.atEnd) break;
       sim.safety.acknowledge();
@@ -144,5 +142,28 @@ export function driveOpen(id: string, way: Direction) {
     }
     expect(sim.atEnd).toBe(true);
     expect(last - from).toBeGreaterThan(0);
+  }, 60_000);
+
+  it.each([150, 700, 1300])('cannot slide past the last signal on leaves, setting off %i m before it', (back) => {
+    const { sim, run, last } = begin(runs.at(-1)!);
+    const { train, safety } = sim;
+    const shift = last - back - train.front;
+    for (const u of train.vehicles) u.s += shift;
+    sim.traffic = null;
+    train.rail = 'leaves';
+    Object.assign(train.controls, { brake: 0, throttle: 0.5 });
+    expect(run(400, () => { if (!train.penalty) safety.acknowledge(); return train.penalty && train.speed < DT; }, true)).toBe(true);
+    expect(train.front).toBeLessThan(last);
+  }, 30_000);
+
+  it('the autopilot stops on the mark and before the last signal on leaves', () => {
+    const { sim, run, last } = begin(runs.at(-1)!);
+    sim.train.rail = 'leaves';
+    sim.autopilot = new Driver(sim.train, sim.next);
+    expect(run(1500, () => sim.doors !== null)).toBe(true);
+    expect(Math.abs(sim.next.mark - sim.train.front)).toBeLessThan(1);
+    run(PLAN.doors + 60);
+    expect(run(900, () => sim.atEnd && sim.next.id === 'end')).toBe(true);
+    expect(sim.train.front).toBeLessThan(last);
   }, 60_000);
 }

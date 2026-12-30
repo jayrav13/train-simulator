@@ -2,7 +2,7 @@
  * On-board protection: cab signals with speed control, civil speed and positive stop
  * enforcement (as ACSES does), and an alerter. It can only warn or apply the brakes.
  */
-import { advise, curveSpeed, overTrack, penaltySpeed, urgent, type Advice } from './advice';
+import { advise, curveSpeed, overTrack, penaltySpeed, slopeTo, stopRate, urgent, type Advice } from './advice';
 import { SAFETY } from './config';
 import { CAB, type CabAspect, type Signals } from './signals';
 import type { Train } from './train';
@@ -134,8 +134,9 @@ export class Safety {
     const stop = signals.nextStop(front, true);
     if (stop) {
       const room = stop.s - front - SAFETY.stopMargin;
-      if (v > 0.2 && v > curveSpeed(0, room, SAFETY.alarmDelay) + SAFETY.stopOver) alarm = 'stop';
-      if (v > SAFETY.stopOver && v > penaltySpeed(0, room)) penalty = 'stop';
+      const rate = stopRate(train.rail, v, slopeTo(train, room));
+      if (v > 0.2 && v > curveSpeed(0, room, SAFETY.alarmDelay, rate) + SAFETY.stopOver) alarm = 'stop';
+      if (v > SAFETY.stopOver && v > penaltySpeed(0, room, rate)) penalty = 'stop';
       advised(`stop ${stop.s}`, (was) => advise(train, 'stop', 0, room, was));
     }
 

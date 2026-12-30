@@ -31,6 +31,7 @@
 - End the commit message with `Closes #N` so the push closes the issue. Use `Refs #N` for partial work.
 - Write back to the issue: comment with findings, decisions, measurements and anything left over. Open a new issue for every bug or follow-up found on the way, so nothing lives only in a chat.
 - Tick an issue's checkboxes as they are done.
+- `history` holds a person's own Claude Code conversations, if they chose that (`npm run history:on`, which uses `.githooks/post-commit`). It is private and git-ignored: never commit it, quote it in issues, or switch it on for someone who did not ask.
 
 ## Info and Help must stay current
 

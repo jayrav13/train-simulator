@@ -87,3 +87,7 @@ Every push to `main` runs `.github/workflows/publish.yml`: it fetches the route 
 Route data is too large for git. `npm run route:upload` puts each changed region on the [`route-data` release](https://github.com/jayrav13/train-simulator/releases/tag/route-data), named by its content, and records the versions in `data/published.json`, which is committed. A test fails if the local route data differs from that list.
 
 Credits are in [assets/CREDITS.md](assets/CREDITS.md).
+
+## Your own chat history (optional)
+
+If you work on this with Claude Code, `npm run history` saves your conversations about this folder in `history`: the raw logs, and a version to read. `npm run history:on` does so after every commit, and `npm run history:off` stops it. Everyone has only their own, from their own computer. They can hold personal details, so the folder is git-ignored: never commit or publish it.

@@ -4,6 +4,9 @@
   "version": "0.3.0",
   "type": "module",
   "scripts": {
+    "history": "python3 tools/history/save.py",
+    "history:on": "git config core.hooksPath .githooks && npm run history",
+    "history:off": "git config --unset core.hooksPath",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",

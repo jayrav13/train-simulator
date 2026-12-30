@@ -8,3 +8,5 @@ __pycache__/
 .env*
 public/route/
 public/route.tmp/
+/history/
+.claude/worktrees/

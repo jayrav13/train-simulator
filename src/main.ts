@@ -64,7 +64,7 @@ async function main() {
   const careerPage = new CareerPage(career, REGIONS);
 
   /** The region in use. */
-  interface Place { region: Region; file: RouteFile; world: World; supports: [number, number][]; rails: Rails[] }
+  interface Place { region: Region; file: RouteFile; world: World; supports: [number, number][]; covers: { at: [number, number]; half: number }[]; rails: Rails[] }
   let place = null as Place | null;
   let models = null as TrainModels | null;
 
@@ -92,15 +92,20 @@ async function main() {
     const world = await World.create(data, renderer);
     scene.add(world.group);
     world.resize(renderer.domElement.height);
-    const { supports, sides } = data.line;
+    const { supports, sides, under } = data.line;
+    const line = file.tracks[file.directions.north.track];
+    const covers = under.map(([a, b]) => {
+      const i = Math.round((a + b) / 2 / file.step);
+      return { at: [line.x[i], line.y[i]] as [number, number], half: (b - a) / 2 };
+    });
     const rails = [...Object.values(file.tracks), ...sides];
-    return place = { region, file, world, supports: supports.map(([, x, y]) => [x, y]), rails };
+    return place = { region, file, world, supports: supports.map(([, x, y]) => [x, y]), covers, rails };
   };
 
   /** Everything that belongs to one trip. */
   const start = async (choice: Choice) => {
     const { region, trip } = findTrip(choice);
-    const { file, world, supports, rails } = await enter(region);
+    const { file, world, supports, covers, rails } = await enter(region);
     const route = routeFor(file, directionOf(file, choice));
     const sim = new Simulation(route, trip);
     const { x, y, z } = route.position(sim.train.front);
@@ -126,7 +131,10 @@ async function main() {
     menus.describe(sim);
     if (auto) sim.autopilot = new Driver(sim.train, sim.destination);
     owed = 0;
-    run = { sim, view, leader, signals, group, choice, cues: new Cues(sim), listener: new Listener(sim), reported: false };
+    run = { sim, view, leader, signals, group, choice, cues: new Cues(sim), listener: new Listener(sim, covers.map(({ at, half }) => {
+      const [s] = route.locate([at]);
+      return [s - half, s + half];
+    })), reported: false };
     pause(false);
     if (loading.open) {
       // Draw it unseen until the ground photos around the train have arrived.

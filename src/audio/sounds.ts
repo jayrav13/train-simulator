@@ -7,6 +7,8 @@ export const GROUPS = ['system', 'train'] as const;
 export type Group = (typeof GROUPS)[number];
 const TRAIN: Cue[] = ['notch', 'end', 'switch', 'emergency', 'vent'];
 export const groupOf = (cue: Cue): Group => (TRAIN.includes(cue) ? 'train' : 'system');
+/** The train steps back for these */
+const URGENT: Cue[] = ['drop', 'over', 'attention', 'penalty', 'arrive'];
 /** Played on turning a group on */
 const SAMPLE: Record<Group, Cue> = { system: 'tick', train: 'notch' };
 
@@ -116,7 +118,7 @@ export class Sounds {
     const mute = !this.quiet.delete(group);
     if (mute) this.quiet.add(group);
     try { this.storage().setItem(key(group), mute ? 'off' : 'on'); } catch { /* Lasts until the page closes */ }
-    if (this.ctx) this.out?.[group].gain.setTargetAtTime(mute ? 0 : VOLUME, this.ctx.currentTime, 0.02);
+    if (this.ctx) this.out?.[group].gain.cancelScheduledValues(0).setTargetAtTime(mute ? 0 : VOLUME, this.ctx.currentTime, 0.02);
     if (this.silent) void this.ctx?.suspend();
     if (!mute) void this.wake().then(() => this.play(SAMPLE[group]));
   }
@@ -153,6 +155,10 @@ export class Sounds {
   play(cue: Cue) {
     // Sounds added while it is not running would all come out together later.
     if (this.quiet.has(groupOf(cue)) || !this.out || this.ctx?.state !== 'running') return;
+    const { currentTime: now } = this.ctx;
+    if (URGENT.includes(cue) && !this.quiet.has('train')) {
+      this.out.train.gain.cancelScheduledValues(now).setTargetAtTime(VOLUME * 0.4, now, 0.03).setTargetAtTime(VOLUME, now + 0.7, 0.3);
+    }
     make(cue, this.ctx, this.out[groupOf(cue)], this.ctx.currentTime);
   }
 }

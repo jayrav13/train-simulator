@@ -31,12 +31,12 @@ const strikes = (all: Mix[], kind: string) => all.flatMap((m) => m.strikes).filt
 
 it('is almost silent when standing', () => {
   const { levels } = listen(setup(0), 2).at(-1)!;
-  expect(RUNNING.filter((k) => levels[k].loud > 0.01)).toEqual(['hum']);
+  expect(RUNNING.filter((k) => levels[k].loud > 0.01)).toEqual(['hum', 'fans']);
 });
 
 it('grows louder and higher with speed', () => {
   const [slow, fast] = [20, 100].map((mph) => listen(setup(mph), 1).at(-1)!.levels);
-  for (const k of ['roll', 'wind'] as const) {
+  for (const k of ['roll', 'roar', 'sing', 'wind'] as const) {
     expect(fast[k].loud).toBeGreaterThan(slow[k].loud);
     expect(fast[k].hz).toBeGreaterThan(slow[k].hz);
   }
@@ -66,6 +66,27 @@ it('hisses as the brakes come off', () => {
   const s = setup(0);
   s.train.controls.brake = 0;
   expect(Math.max(...listen(s, 4).map((m) => m.levels.air.loud))).toBeGreaterThan(0.2);
+});
+
+it('lets the last air out of every car, and speeds the fans up under load', () => {
+  const s = setup(0);
+  s.train.controls.brake = 0;
+  const idle = listen(s, 1).at(-1)!.levels.fans;
+  expect(strikes(listen(s, 15), 'puff')).toHaveLength(CONSIST.length);
+  s.train.controls.throttle = 1;
+  const busy = listen(s, 15).at(-1)!.levels.fans;
+  expect(busy.hz).toBeGreaterThan(idle.hz * 1.5);
+  expect(busy.loud).toBeGreaterThan(idle.loud);
+});
+
+it('is louder under a bridge', () => {
+  const { train, route } = setup(60);
+  const sim = { route, train, get time() { return train.time; } };
+  const heard = (covers: [number, number][]) => new Listener(sim, covers).next(beside(train), false);
+  const [open, covered] = [heard([]), heard([[1900, 2100]])];
+  expect(covered.under).toBe(true);
+  expect(open.under).toBe(false);
+  expect(covered.levels.roar.loud).toBeGreaterThan(open.levels.roar.loud);
 });
 
 it('drops in pitch as the train passes a listener beside the line', () => {

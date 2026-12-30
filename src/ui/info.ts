@@ -125,16 +125,17 @@ ${about.invented ? `<p>${about.invented}</p>
     ['Thump and air', 'Emergency brake'],
     ['Whine that rises with speed', 'Motors pulling or braking; louder the harder they work'],
     ['Tone that keeps dropping back', 'The electronics that feed the motors, changing step as you speed up'],
-    ['Rumble and rush', 'Wheels on the rails, and wind'],
+    ['Rushing hum', 'Cooling fans, which wind up slowly when the motors work hard'],
+    ['Rumble, roar and hiss', 'Wheels on the rails, pulsing as they turn, and wind. Louder under bridges'],
     ['Quick knocks', 'Each axle crossing the insulated joint in the rails at a signal'],
-    ['Long hiss', 'Air leaving as the brakes go on or come off'],
+    ['Long hiss, then puffs', 'Air leaving as the brakes go on or come off, down to the last of it from each car'],
     ['Squeal', 'Brakes in the last moments before a stop, or wheels in a tight curve'],
     ['Clunk', 'Slack between the coaches running in or out'],
-    ['Low throb', 'The compressor refilling the air supply'],
+    ['Low throb, then a blast', 'The compressor refilling the air supply, and letting its water out when it stops'],
     ['Soft hiss', 'Sand on the rails, or rain'],
     ['Fast bell beside the line', 'A level crossing with gates, from about 25 seconds before you reach it'],
   ])}</table>
-<p>Hold <kbd>F</kbd> for the horn, and press <kbd>B</kbd> to turn the bell on or off. The rule at road crossings is two long, one short and one long, starting 15 to 20 seconds before. Neither affects your score. What you hear depends on the camera: the train fades with distance, and beside the line its pitch falls as it passes. Everything is silent while paused.</p></section>
+<p>Hold <kbd>F</kbd> for the horn, and press <kbd>B</kbd> to turn the bell on or off. The rule at road crossings is two long, one short and one long, starting 15 to 20 seconds before. Neither affects your score. What you hear depends on the camera: the train fades with distance, and beside the line its pitch falls as it passes. The train steps back for a moment when an alarm sounds. Everything is silent while paused.</p></section>
 
 <section id="brakes"><h2>Air brakes</h2>
 <p>A pipe charged to ${AIR.pipe} psi runs the length of the train. Lowering its pressure applies the brakes, so a broken pipe stops the train. Full service lowers it by ${AIR.fullReduction} psi and puts ${AIR.fullCylinder} psi in the cylinders; emergency empties it and gives ${AIR.emergencyCylinder} psi. Each change travels from car to car, and the brakes can be released in steps.</p>

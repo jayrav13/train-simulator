@@ -7,13 +7,13 @@ import type { Simulation } from '../sim/simulation';
 import { clamp } from '../sim/units';
 
 /** Sounds that run on and change with the train */
-export const RUNNING = ['motor', 'inverter', 'hum', 'roll', 'wind', 'air', 'squeal', 'flange', 'compressor', 'sand', 'rain', 'horn'] as const;
+export const RUNNING = ['motor', 'inverter', 'hum', 'fans', 'roll', 'roar', 'sing', 'wind', 'air', 'squeal', 'flange', 'compressor', 'sand', 'rain', 'horn'] as const;
 export type Running = (typeof RUNNING)[number];
 /** Loudness 0..1, and pitch in Hz where it changes */
 export interface Level { loud: number; hz: number }
 /** One knock or stroke. `after` is in seconds from now, `pan` from -1 left to 1 right. */
-export interface Strike { kind: 'joint' | 'coupler' | 'bell' | 'crossing'; after: number; loud: number; pan: number }
-export interface Mix { levels: Record<Running, Level>; strikes: Strike[]; pan: number }
+export interface Strike { kind: 'joint' | 'coupler' | 'bell' | 'crossing' | 'puff' | 'blowoff'; after: number; loud: number; pan: number }
+export interface Mix { levels: Record<Running, Level>; strikes: Strike[]; pan: number; /** Turns of the wheels a second */ wheel: number; /** Whether something overhead throws the sound back */ under: boolean }
 
 /** Where the camera is, in route coordinates, and which way is right */
 export interface Ear {
@@ -35,6 +35,12 @@ const ELECTRIC = 2.2; // Hz per m/s
 /** The inverter's switching steps down through these as the motors speed up, which sounds like changing gear. */
 const RATIOS = [60, 33, 21, 15, 9, 5];
 const SWITCHING = 900;
+/** Fans: how much of the way to a new speed they go in a second */
+const FAN = 0.35;
+/** Across a coach wheel, m */
+const WHEEL = 0.914;
+/** Brakes let go of their last air below this, psi */
+const LAST_AIR = 5;
 /** Between the axles of a truck, m */
 const AXLES = 2.6;
 /** Strokes a second */
@@ -62,16 +68,22 @@ export class Listener {
   private forces: number[];
   private distance = NaN;
   private pitch = 1;
+  private fan = 0.2;
+  private cylinder: Float64Array;
+  private compressor: boolean;
   /** Chainage of each crossing met so far */
   private readonly places = new Map<Crossing, number>();
 
-  constructor(private readonly sim: Heard) {
+  /** `covers` are the stretches of this route with something overhead. */
+  constructor(private readonly sim: Heard, private readonly covers: [number, number][] = []) {
     const { train, time } = sim;
     this.time = time;
     this.front = train.front;
     this.pipe = train.brakes.pipe[0];
     this.cylinders = this.pressed();
     this.forces = [...train.couplerForce];
+    this.cylinder = train.brakes.cylinder.slice();
+    this.compressor = train.brakes.compressor;
   }
 
   private pressed() {
@@ -117,6 +129,10 @@ export class Listener {
     const released = jumped ? 0 : Math.max(this.cylinders - pressed, 0) / dt;
     const exhausted = jumped ? 0 : Math.max(this.pipe - brakes.pipe[0], 0) / dt;
     const pull = (Math.abs(train.deliveredEffort) + train.electricBrake) / TRACTION.maxEffort;
+    const load = clamp(Math.max(pull, train.heat), 0, 1);
+    this.fan += (0.2 + 0.8 * load - this.fan) * Math.min(FAN * dt, 1);
+    const under = this.covers.some(([a, b]) => loco.s > a && loco.s < b);
+    const pace = clamp(v / 45, 0, 1);
     const curve = Math.abs(route.curvature(loco.s));
     const level = (loud: number, hz = 0): Level => ({ loud: clamp(loud, 0, 1), hz });
     const working = Math.sqrt(clamp(pull, 0, 1)) * byLoco;
@@ -124,7 +140,10 @@ export class Listener {
       motor: level(0.55 * working * clamp(rim / 3, 0, 1), rim * WHINE * pitch),
       inverter: level(0.5 * working * (1 - 0.6 * clamp(v / 40, 0, 1)), inverterHz(rim) * pitch),
       hum: level(0.25 * byLoco, 120),
-      roll: level(0.9 * clamp(v / 45, 0, 1) ** 1.2 * byTrain, 130 + v * 13),
+      fans: level((0.15 + 0.6 * this.fan) * byLoco, 80 + this.fan * 260),
+      roll: level(0.8 * pace ** 0.8 * byTrain * (under ? 1.25 : 1), 90 + v * 3),
+      roar: level(0.65 * pace ** 1.4 * byTrain * (under ? 1.5 : 1), 260 + v * 13),
+      sing: level(0.5 * pace ** 2 * byTrain * (under ? 1.5 : 1), 1700 + v * 22),
       wind: level(0.5 * clamp(v / TRACTION.maxSpeed * 2.237, 0, 1) ** 2 * byTrain, 500 + v * 14),
       air: level((released / AIR.releaseRate + exhausted / AIR.reduceRate) * 0.4 * byTrain),
       // Brake pads sing just before the train stops.
@@ -157,6 +176,10 @@ export class Listener {
         if (Math.sign(f) !== Math.sign(this.forces[i])) bump = Math.max(bump, Math.abs(f - this.forces[i]) * fade(each[i]));
       });
       if (v < 6 && bump > 8_000) strikes.push({ kind: 'coupler', after: 0, loud: clamp(bump / 60_000, 0.15, 1), pan: 0 });
+      this.cylinder.forEach((was, i) => {
+        if (was >= LAST_AIR && brakes.cylinder[i] < LAST_AIR) strikes.push({ kind: 'puff', after: i * 0.05, loud: fade(each[i]), pan: side(nose.x, nose.y) });
+      });
+      if (this.compressor && !brakes.compressor) strikes.push({ kind: 'blowoff', after: 0, loud: byLoco, pan: 0 });
       const beat = (rate: number, from = 0) => Math.floor(time * rate + from) !== Math.floor(this.time * rate + from);
       if (this.bell && beat(BELL)) strikes.push({ kind: 'bell', after: 0, loud: byLoco, pan: side(nose.x, nose.y) });
       for (const c of crossings) {
@@ -175,6 +198,8 @@ export class Listener {
     this.pipe = brakes.pipe[0];
     this.cylinders = pressed;
     this.forces = [...train.couplerForce];
-    return { levels, strikes, pan: ear.still ? side(nose.x, nose.y) * 0.7 : 0 };
+    this.cylinder = brakes.cylinder.slice();
+    this.compressor = brakes.compressor;
+    return { levels, strikes, wheel: v / (Math.PI * WHEEL), under, pan: ear.still ? side(nose.x, nose.y) * 0.7 : 0 };
   }
 }

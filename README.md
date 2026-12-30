@@ -45,7 +45,7 @@ A region's world loads around the train as it runs: about 4 km each way, in squa
 | R | Reverser (stopped only) |
 | 1 / 2 / 3 | Chase, front, trackside camera |
 | Mouse drag, wheel | Orbit and zoom the chase camera. It moves by itself if a building or bridge hides the locomotive |
-| N | Change trip |
+| N | Main menu: start another trip |
 | C | Career: every finished trip and the top score on each line, with export and import |
 | P | Pause |
 | M / K | Mute system / train sounds, also from the buttons at the bottom |

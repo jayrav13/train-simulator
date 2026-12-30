@@ -83,6 +83,11 @@ it('does not chatter when the speed hovers at the limit', () => {
   expect(out.length).toBeLessThanOrEqual(6);
 });
 
+it('still warns after arriving, for driving on', () => {
+  const sim = quiet();
+  expect(listen(sim, 5, (t) => { if (t > 1) sim.score.result = {}; if (t > 3) sim.safety.cab = CAB.approach; })).toEqual(['arrive', 'drop']);
+});
+
 it('sounds the doors at a stop on the way', () => {
   const sim = quiet();
   expect(listen(sim, 5, (t) => { sim.doors = t > 1 && t < 4 ? 4 - t : null; })).toEqual(['open', 'close']);

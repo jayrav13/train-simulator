@@ -13,12 +13,12 @@ export class DoneScreen {
   private readonly title = this.dialog.querySelector<HTMLElement>('h1')!;
   private showing = false;
 
-  constructor(retry: () => void, next: () => void) {
-    // Closing it any other way, such as with Escape, continues.
+  constructor(retry: () => void, menu: () => void) {
+    // Closing it any other way, such as with Escape, leaves the player driving on without a score.
     this.dialog.addEventListener('close', () => {
       this.showing = false;
       if (this.dialog.returnValue === 'retry') retry();
-      else next();
+      else if (this.dialog.returnValue === 'menu') menu();
     });
   }
 

@@ -219,6 +219,7 @@ dialog button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 #done dd { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; text-align: left; }
 #done dd b { order: 2; }
 #done dd .time { order: 3; }
+.score[hidden] { display: none; }
 #done footer { justify-content: flex-end; }
 #career .columns { grid-template-columns: 300px 1fr; }
 #career nav { gap: 4px; padding-inline: 12px; }

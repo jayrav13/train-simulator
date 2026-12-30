@@ -29,7 +29,7 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', tex
   Object.assign(document.createElement(tag), { className, textContent: text });
 
 /**
- * The screen for picking a region, where to start and where to go, on a map of the line.
+ * The main menu: picking a region, where to start and where to go, on a map of the line.
  * `summary` may answer null while the region is still loading; call `refresh` when it is there.
  */
 export class TripChooser {
@@ -43,21 +43,28 @@ export class TripChooser {
   private listed: Network | null = null;
   /** There is no run to go back to at launch */
   private canClose = false;
+  private starting = false;
 
   constructor(
     private readonly regions: Network[], private readonly summary: (j: Journey) => Summary | null,
     private readonly best: (j: Journey) => number | null, start: (j: Journey) => void,
+    /** Told when the menu opens, and when the player goes back to the train instead of starting a trip */
+    private readonly shown: (open: boolean) => void,
   ) {
     this.journey = this.endToEnd(regions[0]);
     this.part('region').append(...regions.map((r) => this.radio('region', r.id, r.name, () => this.show(this.endToEnd(r)))));
     this.dialog.querySelector('form')!.addEventListener('submit', (e) => {
       e.preventDefault();
-      this.canClose = true;
+      this.canClose = this.starting = true;
       this.dialog.close();
       start(this.journey);
     });
     // Browsers do not always let a page refuse Escape, so at launch the screen comes back.
-    this.dialog.addEventListener('close', () => { if (!this.canClose) this.dialog.showModal(); });
+    this.dialog.addEventListener('close', () => {
+      if (!this.canClose) this.dialog.showModal();
+      else if (!this.starting) this.shown(false);
+      this.starting = false;
+    });
     this.part('back').addEventListener('click', () => this.dialog.close());
     for (const input of this.part('pattern').querySelectorAll('input')) {
       input.addEventListener('change', () => {
@@ -138,7 +145,7 @@ export class TripChooser {
 
   /** `note` explains why the player is here, such as an address that did not work. */
   launch(note = '') { this.ask('Choose your trip', note); }
-  change() { this.ask('Choose another trip', 'Starting a trip ends the one you are on.', true); }
+  change() { this.ask('Main menu', 'Your trip is paused. Starting another one ends it.', true); }
   /** Offer the trip that follows on from a finished one. */
   next(done: Journey) {
     this.journey = nextTrip(this.regions.find((r) => r.id === done.region)!, { ...done, pattern: this.pattern });
@@ -158,6 +165,7 @@ export class TripChooser {
     this.part('note').hidden = !note;
     this.show(this.journey);
     if (!this.dialog.open) this.dialog.showModal();
+    this.shown(true);
     this.map.querySelector('.call')?.scrollIntoView({ block: 'nearest' });
     this.dialog.querySelector<HTMLButtonElement>('[type=submit]')!.focus();
   }

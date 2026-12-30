@@ -186,8 +186,12 @@ async function main() {
     const { direction, route, trip } = prepare(file, journey);
     const mark = (id: string) => route.data.stations.find((s) => s.id === id)!.mark;
     return { direction, track: route.data.track, metres: mark(journey.to) - mark(journey.from), schedule: trip.calls[trip.calls.length - 1].arrive };
-  }, (journey) => career.best(journey), begin);
-  const done = new DoneScreen(() => begin(run!.choice), () => chooser.next(run!.choice));
+  }, (journey) => career.best(journey), begin, (open) => {
+    // Without a trip in the address, reloading shows the main menu again.
+    history.replaceState(null, '', open ? location.pathname : writeAddress(run!.choice, auto));
+  });
+  const openMenu = () => { if (run!.sim.score.result) chooser.next(run!.choice); else chooser.change(); };
+  const done = new DoneScreen(() => begin(run!.choice), openMenu);
   const finish = ({ sim, choice }: Run) => {
     const result = sim.score.result!;
     const best = career.best(choice);
@@ -228,7 +232,7 @@ async function main() {
   });
   button('#rail-button', changeRail);
   button('#direction-button', changeDirection);
-  button('#trips-button', () => chooser.change());
+  button('#trips-button', openMenu);
   button('#career-button', openCareer);
   const actions: Record<string, () => void> = {
     Digit1: look('chase'), Digit2: look('front'), Digit3: look('trackside'),
@@ -239,7 +243,7 @@ async function main() {
     KeyH: () => menus.toggleHelp(),
     KeyI: () => menus.toggleInfo(),
     KeyC: openCareer,
-    KeyN: () => chooser.change(),
+    KeyN: openMenu,
     KeyP: () => pause(!paused),
     KeyB: () => { run!.listener.bell = !run!.listener.bell; },
   };

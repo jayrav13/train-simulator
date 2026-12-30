@@ -37,6 +37,21 @@ it('lets the driver move closer while the brake is not fully on', () => {
 it('counts an emergency stop', () => expect(stand(-20, 0.5, true).score.result).not.toBeNull());
 it.each([-51, 51])('does not end %d m away', (off) => expect(stand(off, 1).score.result).toBeNull());
 
+it('changes nothing about the score when driving on after arriving', () => {
+  const sim = stand(-3, 1);
+  const { score, train } = sim;
+  const before = structuredClone(score.result);
+  expect(before).not.toBeNull();
+  Object.assign(train.controls, { brake: 0, throttle: 1 });
+  for (let i = 0; i < 40 / DT; i++) sim.step();
+  expect(train.speed).toBeGreaterThan(2);
+  Object.assign(train.controls, { brake: 0, throttle: 0, emergency: true });
+  for (let i = 0; i < 30 / DT; i++) sim.step();
+  expect(score.result).toEqual(before);
+  expect(score.stops).toHaveLength(1);
+  expect(sim.doors).toBeNull();
+});
+
 describe('a stop on the way', () => {
   const far = new Route({ ...base, stations: [station('A', 1000), station('B', 3000), station('C', 9000)] });
   const local = () => new Simulation(far, {

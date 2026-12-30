@@ -61,7 +61,8 @@ export class Cues {
 
   private system(was: typeof this.was, is: typeof this.was): Cue | null {
     const { time, train: { controls: c } } = this.sim;
-    if (is.done) return was.done ? null : 'arrive';
+    // Alarms go on afterwards, for driving on.
+    if (is.done && !was.done) return 'arrive';
     if (is.penalty) return was.penalty ? null : 'penalty';
     if (is.doors !== was.doors) return is.doors ? 'open' : 'close';
     if (is.mph < was.mph) return 'drop';

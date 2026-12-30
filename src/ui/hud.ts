@@ -6,7 +6,7 @@ import { total } from '../sim/score';
 import { MPH } from '../sim/units';
 import { Dial } from './dial';
 import { heading, reverserLock } from './navigation';
-import { distance, duration, offMark } from './units';
+import { distance, duration } from './units';
 
 /** `cab` and `track` are the limits in force, mph. */
 export const alarmText = (alarm: Alarm, { cab, track, advice }: Pick<Safety, 'cab' | 'track' | 'advice'>): string => ({
@@ -87,14 +87,17 @@ export class Hud {
   private score({ score, train, calls }: Simulation) {
     const { points, result, late } = score;
     this.set('score', String(total(points)));
-    this.set('scoreLabel', result ? 'Final score' : 'Heading for');
+    // The final score has a screen of its own. After that nothing counts.
+    this.out.scoring.hidden = result !== null;
+    if (result) return;
+    this.set('scoreLabel', 'Heading for');
     if (score.rough) this.roughUntil = train.time + 1;
-    const rough = !result && train.time < this.roughUntil;
-    this.set('timeNote', late > 0.5 ? `${duration(late)} late` : result ? `${duration(late)} early` : `${duration(late)} in hand`);
+    const rough = train.time < this.roughUntil;
+    this.set('timeNote', late > 0.5 ? `${duration(late)} late` : `${duration(late)} in hand`);
     this.set('smoothNote', rough ? 'Too rough' : points.smooth >= SCORE.smooth * 0.9 ? 'Gentle' : `${points.smooth - SCORE.smooth} points`);
-    this.set('stopNote', calls.length > 1 ? `${score.stops.length} of ${calls.length} done` : result ? offMark(result.off) : 'To come');
+    this.set('stopNote', calls.length > 1 ? `${score.stops.length} of ${calls.length} done` : 'To come');
     this.out.smoothPart.classList.toggle('losing', rough);
-    this.out.timePart.classList.toggle('losing', !result && late > 0.5);
+    this.out.timePart.classList.toggle('losing', late > 0.5);
     for (const part of ['time', 'smooth', 'stop'] as const) this.out[`${part}Bar`].style.width = `${(points[part] / SCORE[part]) * 100}%`;
   }
 
@@ -134,7 +137,7 @@ export class Hud {
     this.set('next', next ? `${next.mph} mph in ${distance(next.s - front)}` : 'no change ahead');
 
     const { origin, destination, next: call } = sim;
-    this.set('trip', `${origin.name} to ${destination.name}`);
+    this.set('trip', sim.score.result ? 'Driving on, not scored' : `${origin.name} to ${destination.name}`);
     const { away, place, hint } = heading(sim);
     this.set('away', away);
     this.set('place', place);

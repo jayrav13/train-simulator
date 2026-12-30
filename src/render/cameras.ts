@@ -1,10 +1,19 @@
 import * as THREE from 'three';
 import type { Train } from '../sim/train';
-import { clearOrbit, orbitPlace, trackside, type Orbit, type Place, type Sight } from './sight';
+import { clearOrbit, orbitPlace, trackside, type Offset, type Orbit, type Place, type Sight } from './sight';
 import type { TrainView } from './train-view';
 
 /** Beyond this the chase view is an overview, and is left where the player put it, m. */
 const FAR = 120;
+/** At a bridge the camera comes in behind the train to here: distance behind or ahead of the middle of the
+ *  locomotive, and to the side, which clears both the coaches and the bridge supports, m */
+const [BEHIND, AHEAD, ASIDE] = [16, 18, 2.4];
+/** Its height there above the focus, which is under every deck, m */
+const UNDER = 2.9;
+/** About how far the middle of the locomotive is behind its nose, m */
+const MIDDLE = 10;
+/** A view this far above the focus, and looking down steeply or from beyond FAR, passes over instead, m */
+const HIGH = 17.5;
 
 export type CameraMode = 'chase' | 'front' | 'trackside';
 
@@ -20,6 +29,10 @@ export class Cameras {
   private last = 0;
   /** Take the first view of a trip at once */
   private fresh = true;
+  /** How far down the view is for a bridge (less than 0: not known), where it goes then, and whether it passes over */
+  private low = -1;
+  private lowAhead = -BEHIND;
+  private over = false;
   private spot: { s: number; position: THREE.Vector3 } | null = null;
   private readonly focus = new THREE.Vector3();
 
@@ -48,11 +61,8 @@ export class Cameras {
   }
 
   /** Keep the locomotive in sight. Waits a moment, so passing under something at speed does not jolt the view. */
-  private chase(focus: Place, behind: [number, number]): Orbit {
-    const now = performance.now() / 1000;
-    const dt = Math.min(now - this.last, 0.1);
-    this.last = now;
-    const best = this.wanted.distance > FAR || !this.sight ? this.wanted : clearOrbit(this.sight, focus, behind, this.wanted);
+  private chase(focus: Place, behind: [number, number], dt: number, now: number): Orbit {
+    const best = this.wanted.distance > FAR || !this.sight ? this.wanted : clearOrbit(this.sight, focus, behind, this.wanted, false);
     const same = (Object.keys(best) as (keyof Orbit)[]).every((k) => best[k] === this.target[k]);
     if (same) this.changeAt = Infinity;
     else if (this.changeAt === Infinity) this.changeAt = now + 0.5;
@@ -61,10 +71,37 @@ export class Cameras {
       this.changeAt = Infinity;
     }
     if (this.fresh) Object.assign(this.shown, this.target);
-    this.fresh = false;
     const share = 1 - Math.exp(-4 * dt);
     for (const k of ['yaw', 'pitch', 'distance'] as const) this.shown[k] += (this.target[k] - this.shown[k]) * share;
     return this.shown;
+  }
+
+  /** Come in low behind the train while a bridge is near, so as to go under it with the train. */
+  private duck(focus: Place, behind: [number, number], orbit: Orbit, train: Train, dt: number): Place {
+    const place = orbitPlace(focus, behind, orbit);
+    if (!this.sight) return place;
+    const [fx, fy] = [-behind[0], -behind[1]];
+    const [x, y] = [place[0] - focus[0], place[1] - focus[1]];
+    const wanted: Offset = [x * fx + y * fy, y * fx - x * fy, place[2] - focus[2]];
+    // A view from ahead stays ahead.
+    const ahead = wanted[0] > 8 ? AHEAD : -BEHIND;
+    const anew = this.fresh || this.low < 0;
+    this.lowAhead = anew ? ahead : this.lowAhead + (ahead - this.lowAhead) * (1 - Math.exp(-4 * dt));
+    // Over the track itself, as on a curve straight back from the nose would stray into the supports.
+    const rail = train.route.position(train.front - MIDDLE + this.lowAhead);
+    const astray = (rail.y - focus[1]) * fx - (rail.x - focus[0]) * fy;
+    const low: Offset = [this.lowAhead, astray + THREE.MathUtils.clamp(wanted[1], -ASIDE, ASIDE), Math.min(wanted[2], UNDER)];
+    const at = ([u, v, w]: Offset): Place => [focus[0] + fx * u - fy * v, focus[1] + fy * u + fx * v, focus[2] + w];
+    // Going between under and over is not begun while a bridge is straight above or below.
+    const part = () => at([0, 1, 2].map((i) => wanted[i] + (low[i] - wanted[i]) * Math.max(this.low, 0)) as Offset);
+    const shown = part();
+    if (anew || !this.sight.spanned(shown)) {
+      this.over = wanted[2] > HIGH && (wanted[2] > 0.5 * Math.hypot(wanted[0], wanted[1]) || orbit.distance > FAR);
+    }
+    const need = this.sight.duck(focus, [fx, fy], wanted, low, this.over);
+    // The train reaches a bridge more slowly than this; it only softens a drag, a scroll or a curve.
+    this.low = anew ? need : this.low + THREE.MathUtils.clamp(need - this.low, -2 * dt, 3 * dt);
+    return part();
   }
 
   /** Start again beside another train. */
@@ -83,6 +120,8 @@ export class Cameras {
     const heading = nose.ahead.clone().sub(nose.position).normalize();
     let fov = 50;
     this.subject = 0;
+    // Coming back from another view, take the right height at once rather than from where it was left.
+    if (this.mode !== 'chase') this.low = -1;
     if (this.mode === 'front') {
       camera.position.copy(nose.position).addScaledVector(heading, 0.4).y += 2.9;
       camera.lookAt(nose.ahead.setY(nose.ahead.y + 2.6));
@@ -93,11 +132,14 @@ export class Cameras {
       const focus: Place = [this.focus.x, -this.focus.z, this.focus.y];
       const flat = Math.hypot(heading.x, heading.z);
       const behind: [number, number] = [-heading.x / flat, heading.z / flat];
-      const orbit = this.chase(focus, behind);
-      const [x, y, z] = orbitPlace(focus, behind, orbit);
+      const now = performance.now() / 1000;
+      const dt = Math.min(now - this.last, 0.1);
+      this.last = now;
+      const [x, y, z] = this.duck(focus, behind, this.chase(focus, behind, dt, now), train, dt);
+      this.fresh = false;
       camera.position.set(x, z, -y);
       camera.lookAt(this.focus);
-      this.subject = orbit.distance;
+      this.subject = camera.position.distanceTo(this.focus);
     } else {
       const s = train.front;
       if (!this.spot || s > this.spot.s + train.length + 60 || s < this.spot.s - 400) {

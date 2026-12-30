@@ -10,17 +10,19 @@ type Solid = Pick<Building, 'p' | 'z' | 'top'>;
 /** Height of the walls and fences along a bridge, m */
 const PARAPET = 1.5;
 
-interface Obstacles { buildings: Solid[]; decks: Pick<Deck, 'depth' | 'sections'>[]; blocks: Square['blocks'] }
+interface Obstacles { buildings: Solid[]; decks: (Pick<Deck, 'depth' | 'sections'> & { kind?: Deck['kind'] })[]; blocks: Square['blocks'] }
+
+type Box = { b: Solid; x0: number; x1: number; y0: number; y1: number; bridge: boolean };
 
 /** Finds whether buildings or bridges stand between two places. */
 export class Sight {
-  private readonly solids = new Map<Obstacles, { b: Solid; x0: number; x1: number; y0: number; y1: number }[]>();
+  private readonly solids = new Map<Obstacles, Box[]>();
 
   remove(square: Obstacles) { this.solids.delete(square); }
 
   add(square: Obstacles) {
     const { buildings, decks, blocks } = square;
-    const spans = decks.flatMap(({ depth, sections }) => sections.slice(1).map((b, i): Solid => {
+    const spans = (some: Obstacles['decks']) => some.flatMap(({ depth, sections }) => sections.slice(1).map((b, i): Solid => {
       const a = sections[i];
       return {
         p: [[a[0], a[1]], [a[2], a[3]], [b[2], b[3]], [b[0], b[1]]],
@@ -35,20 +37,103 @@ export class Sight {
         z, top,
       };
     });
-    this.solids.set(square, [...buildings, ...spans, ...piers].map((b) => {
+    const box = (bridge: boolean) => (b: Solid): Box => {
       const [x, y] = [b.p.map((q) => q[0]), b.p.map((q) => q[1])];
-      return { b, x0: Math.min(...x), x1: Math.max(...x), y0: Math.min(...y), y1: Math.max(...y) };
-    }));
+      return { b, x0: Math.min(...x), x1: Math.max(...x), y0: Math.min(...y), y1: Math.max(...y), bridge };
+    };
+    // A rail bridge carries the tracks, so the chase camera is never under one.
+    this.solids.set(square, [
+      ...[...buildings, ...spans(decks.filter((d) => d.kind === 'rail'))].map(box(false)),
+      ...[...spans(decks.filter((d) => d.kind !== 'rail')), ...piers].map(box(true)),
+    ]);
   }
 
-  clear(from: Place, to: Place): boolean {
+  /** `bridges` off looks past road and foot bridges, which the chase camera goes under by itself. */
+  clear(from: Place, to: Place, bridges = true): boolean {
     const [x0, x1] = [Math.min(from[0], to[0]), Math.max(from[0], to[0])];
     const [y0, y1] = [Math.min(from[1], to[1]), Math.max(from[1], to[1])];
     for (const solids of this.solids.values()) {
-      if (solids.some((s) => s.x0 <= x1 && s.x1 >= x0 && s.y0 <= y1 && s.y1 >= y0 && crosses(s.b, from, to))) return false;
+      if (solids.some((s) => (bridges || !s.bridge) && s.x0 <= x1 && s.x1 >= x0 && s.y0 <= y1 && s.y1 >= y0 && crosses(s.b, from, to))) {
+        return false;
+      }
     }
     return true;
   }
+
+  /** Whether a place is straight above or below part of a bridge. */
+  spanned([x, y, z]: Place): boolean {
+    for (const solids of this.solids.values()) {
+      if (solids.some((s) => s.bridge && s.x0 <= x && s.x1 >= x && s.y0 <= y && s.y1 >= y && crosses(s.b, [x, y, s.b.z], [x, y, z < s.b.z ? s.b.z : s.b.top]))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * How far the chase camera must have come down for the bridges around it, 0 to 1. It is 1 while a bridge
+   * is in the way of either view, and falls off with how far the train is from where that begins or ends.
+   * `forward` is the way the train faces. With `over`, bridges well below the camera are passed over.
+   */
+  duck(focus: Place, forward: [number, number], wanted: Offset, low: Offset, over: boolean): number {
+    const reach = Math.max(Math.hypot(wanted[0], wanted[1]), Math.hypot(low[0], low[1])) + RAMP + AROUND;
+    let most = 0;
+    for (const solids of this.solids.values()) {
+      for (const s of solids) {
+        if (!s.bridge || s.x0 > focus[0] + reach || s.x1 < focus[0] - reach || s.y0 > focus[1] + reach || s.y1 < focus[1] - reach) continue;
+        const { z, top } = s.b;
+        const height = focus[2] + wanted[2];
+        // Wholly above the view, or below the rails.
+        if (z > Math.max(height, focus[2]) + 0.6 || top < focus[2] - 1.5 || (over && height > top + 1)) continue;
+        const gap = Math.min(away(s.b.p, focus, forward, wanted), away(s.b.p, focus, forward, low));
+        most = Math.max(most, 1 - gap / RAMP);
+        if (most >= 1) return 1;
+      }
+    }
+    return most * most * (3 - 2 * most);
+  }
+}
+
+/** A place beside the locomotive: metres forward and to the left of the focus, and above it */
+export type Offset = [forward: number, left: number, up: number];
+
+/** Distance along the line over which the camera comes down before a bridge and rises after it, m */
+const RAMP = 60;
+/** Room kept along and across the line from the focus to the camera: half a locomotive, and some air, m */
+const [AROUND, ASIDE] = [9, 2.5];
+
+/**
+ * How far the train can move, either way, before the line from the focus to the camera meets an outline, m.
+ * The line is taken to be `AROUND` longer at each end and `ASIDE` wide.
+ */
+export function away(p: [number, number][], focus: Place, [fx, fy]: [number, number], [ahead, left]: Offset): number {
+  // The least and most the train can have moved on while the two overlap.
+  let [from, to] = [Infinity, -Infinity];
+  const meet = (u: number, v: number) => {
+    // The part of the line within `ASIDE` of this point, from 0 at the focus to 1 at the camera.
+    let [t0, t1] = [0, 1];
+    if (Math.abs(left) > 1e-6) {
+      const [a, b] = [(v - ASIDE) / left, (v + ASIDE) / left];
+      t0 = Math.max(t0, Math.min(a, b));
+      t1 = Math.min(t1, Math.max(a, b));
+    } else if (Math.abs(v) > ASIDE) return;
+    if (t0 > t1 + 1e-9) return;
+    from = Math.min(from, u - Math.max(ahead * t0, ahead * t1));
+    to = Math.max(to, u - Math.min(ahead * t0, ahead * t1));
+  };
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    const [ax, ay] = [p[j][0] - focus[0], p[j][1] - focus[1]];
+    const [bx, by] = [p[i][0] - focus[0], p[i][1] - focus[1]];
+    const [au, av] = [ax * fx + ay * fy, ay * fx - ax * fy];
+    const [bu, bv] = [bx * fx + by * fy, by * fx - bx * fy];
+    meet(bu, bv);
+    // Where the edge crosses the sides of the strip around either end of the line.
+    for (let k = 0; k < 4; k++) {
+      const v = (k < 2 ? 0 : left) + (k % 2 ? ASIDE : -ASIDE);
+      if ((av - v) * (bv - v) < 0) meet(au + ((bu - au) * (v - av)) / (bv - av), v);
+    }
+  }
+  return Math.max(from - AROUND, -to - AROUND, 0);
 }
 
 /** Whether a straight line meets a prism. */
@@ -89,11 +174,11 @@ export function orbitPlace(focus: Place, behind: [number, number], { yaw, pitch,
 }
 
 /** The wanted view if nothing is in the way, otherwise the most similar one that shows the whole locomotive. */
-export function clearOrbit(sight: Sight, focus: Place, behind: [number, number], wanted: Orbit): Orbit {
+export function clearOrbit(sight: Sight, focus: Place, behind: [number, number], wanted: Orbit, bridges = true): Orbit {
   const ends = [-8, 0, 8].map((d): Place => [focus[0] + behind[0] * d, focus[1] + behind[1] * d, focus[2]]);
   const good = (o: Orbit) => {
     const camera = orbitPlace(focus, behind, o);
-    return ends.every((e) => sight.clear(e, camera));
+    return ends.every((e) => sight.clear(e, camera, bridges));
   };
   if (good(wanted)) return wanted;
   // Lower first, to look in under a building over the tracks; then closer; then from the other side.

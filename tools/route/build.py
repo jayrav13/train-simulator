@@ -39,6 +39,7 @@ QUALITY = 75  # of the aerial photos
 SMALL = 256  # pixels a side of a chunk's photo for the middle distance
 FINE_CELL = 2.5  # grid spacing in chunks the line passes through
 FINE_REACH = 60.0  # chunks this close to a track are fine
+TURNOUT = 60  # length of the turning side of a switch, to where the tracks run side by side again, m; estimated
 OVERPASS = 6.6  # underside of structures over the track, above the rail
 NEAR = 400.0  # near terrain extends this far from the track
 # Levels of the aerial photos (red, green, blue) that become black and white
@@ -154,6 +155,47 @@ def follow(ways, line, wanted):
         else:
             tags.append((i, i + 1, w["tags"]))
     return pts, tags, {frozenset((a, b)) for a, b, _ in back}
+
+
+def turnouts(osm, rails, raw, edges):
+    """Where a path takes the turning side of a switch whose limit is on the map: s from, s to, mph."""
+    at, joins, own, out = {}, {}, {}, []
+    for w in rails:
+        at.update(zip(w["nodes"], geometry(w)))
+        for a, b in zip(w["nodes"], w["nodes"][1:]):
+            joins.setdefault(a, set()).add(b)
+            joins.setdefault(b, set()).add(a)
+    for a, b in edges:
+        own.setdefault(a, []).append(b)
+        own.setdefault(b, []).append(a)
+    for e in osm:
+        limit = mph(e.get("tags", {}).get("railway:maxspeed:diverging"))
+        n = e["id"]
+        if not limit or len(own.get(n, [])) != 2 or len(joins[n]) != 3:
+            continue
+        way = {m: scenery.unit(at[m] - at[n]) for m in joins[n]}
+        other = next(m for m in joins[n] if m not in own[n])
+        # Both sides of a switch leave its single end about straight ahead; the turning one bends more.
+        single, mine = sorted(own[n], key=lambda m: way[other] @ way[m])
+        if way[single] @ way[mine] > way[single] @ way[other]:
+            s, on = nearest_s(raw, np.array([at[n], at[mine]]))[:, 0]
+            out.append((*sorted((s, s + np.sign(on - s) * TURNOUT)), limit))
+    return out
+
+
+def lowered(limits, a, b, limit):
+    """Limits with a lower one from a to b."""
+    def value(s):
+        return next(v["mph"] for v in reversed(limits) if v["s"] <= s)
+
+    a = max(a, 0)
+    at = sorted({v["s"] for v in limits} | {round(float(a), 1), round(float(b), 1)})
+    out = []
+    for s in at:
+        v = min(value(s), limit) if a - 0.1 <= s < b - 0.1 else value(s)
+        if not out or out[-1]["mph"] != v:
+            out.append({"s": s, "mph": v})
+    return out
 
 
 def chains(ways, used):
@@ -586,6 +628,9 @@ def main():
                 limits.append({"s": round(float(sa), 1), "mph": limit})
             last = limit
         limits[0]["s"] = 0
+        for a, b, limit in turnouts(osm, rails, raw, edges):
+            if a - lo > 0 and b - lo < s[-1]:
+                limits = lowered(limits, a - lo, b - lo, limit)
         tracks[ref] = {"q": q, "curv": curv, "bridge": bridge, "limits": limits, "spans": join_spans(spans), "edges": edges,
                        "ways": [w for w in rails if id(w["tags"]) in mine]}
         radius = 1 / np.abs(curv).max()

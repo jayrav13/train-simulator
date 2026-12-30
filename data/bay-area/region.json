@@ -1,21 +1,26 @@
 {
-  "name": "Peninsula Corridor: San Jose to Redwood City",
+  "name": "Peninsula Corridor: San Jose to Millbrae",
   "line": "Caltrain Peninsula Subdivision",
   "crs": "EPSG:26910",
-  "bbox": [37.305, -122.29, 37.52, -121.885],
-  "coarse": [562000, 4129000, 600400, 4157000],
-  "photoRes": 10,
+  "bbox": [37.305, -122.43, 37.63, -121.885],
+  "coarse": [546000, 4129000, 600400, 4170000],
+  "photoRes": 14,
   "levels": [[24, 46, 52], [236, 240, 250]],
   "passing": {
     "Stanford": [37.4383017, -122.1561814]
   },
   "tracks": {
-    "1": [[37.3259, "1"], [37.3595, "2"], [37.3704, "1"], [37.3754, "3"], [90, "1"]],
-    "2": [[37.3258, "2"], [37.3595, "3"], [37.3704, "2"], [37.3754, "4"], [90, "2"]]
+    "1": [[37.3259, "1"], [37.3595, "2"], [37.3704, "1"], [37.3754, "3"], [37.5993, "1"], [37.60085, "4"], [90, "1"]],
+    "2": [[37.3258, "2"], [37.3595, "3"], [37.3704, "2"], [37.3754, "4"], [37.59925, "2"], [37.60083, "5"], [90, "2"]]
   },
   "directions": { "north": "1", "south": "2" },
   "sides": true,
   "milesFromStations": true,
+  "moved": ["Hillsdale"],
+  "platforms": [
+    { "station": "Millbrae", "track": "1", "width": 11, "length": 213 },
+    { "station": "Millbrae", "track": "2", "width": 9, "length": 213 }
+  ],
   "homes": { "Diridon": [37.3318, -121.9033], "Coast": [37.3595, -121.9504] },
   "marginBefore": 900,
   "marginAfter": 2500,

@@ -19,6 +19,7 @@ SUPPORT = 80.0  # overhead line support spacing
 TREE_REACH = 350.0
 TREE_CLEAR = 13.5  # no trunks closer to a track than this
 FENCE = 12.3  # from the nearest track
+EDGE_WIDTH = 5.0  # of a platform known only by its edge
 PLATFORM_GAP = 1.7  # platform edge to track centre
 
 
@@ -221,14 +222,14 @@ def crossings(osm, geometry, mains, lines, tree, rail_z, ground):
         width, lanes = road_width(t)
         # The road by distance from the middle, straight on where the mapped piece ends, and without sharp corners.
         g = np.array(line.coords)
-        g = np.vstack([g[0] + unit(g[0] - g[1]) * 80, g, g[-1] + unit(g[-1] - g[-2]) * 80])
+        g = np.vstack([g[0] + unit(g[0] - g[1]) * 110, g, g[-1] + unit(g[-1] - g[-2]) * 110])
         long = LineString(g)
-        at = np.arange(-60, 60.5, 1.0)
+        at = np.arange(-90, 90.5, 1.0)
         v = long.project(Point(middle))
         path = np.array([long.interpolate(np.clip(v + k, 0, long.length)).coords[0] for k in at])
         path = np.column_stack([gaussian_filter(path[:, k], 3, mode="nearest") for k in (0, 1)])
         found.append({"road": not foot, "width": width, "lanes": lanes, "at": at, "path": path, "t": t,
-                      "middle": middle, "d": unit(path[63] - path[57]), "oneway": t.get("oneway") == "yes"})
+                      "middle": middle, "d": unit(path[93] - path[87]), "oneway": t.get("oneway") == "yes"})
     found.sort(key=lambda f: (-f["road"], -f["width"]))
 
     # The same road mapped twice is drawn once. The two ways of a divided road share the space between their middles.
@@ -268,8 +269,8 @@ def crossings(osm, geometry, mains, lines, tree, rail_z, ground):
         clear = lambda u, way, s0, s1, need: next((u + way * k for k in np.arange(0, 45, 0.5) if room(u + way * k, s0, s1) >= need), None)
         # Level until all of its width is well clear of the rails, which takes longer at a slant.
         a, b = clear(first, -1, -half, half, 3.0), clear(last, 1, -half, half, 3.0)
-        if a is None or b is None:
-            print(f"left out: {t.get('name', t['highway'])}, which runs along the rails and never gets clear of them")
+        if a is None or b is None or b - a > 60:
+            print(f"left out: {t.get('name', t['highway'])}, which runs along the rails")
             continue
         strip = LineString([spot(u) for u in np.linspace(a, b, 8)]).buffer(half, cap_style="flat")
         if not f["road"] and any(strip.intersection(x).area > 0.3 * strip.area for x in taken):
@@ -307,17 +308,18 @@ def crossings(osm, geometry, mains, lines, tree, rail_z, ground):
     return out
 
 
-def supports(ref, tracks, structures, solid, lines, step, reach):
+def supports(ref, tracks, structures, solid, platforms, lines, step, reach):
     """Places for overhead line supports: [s, x, y, dx, dy, z, right pole, left pole, track offsets...].
     Offsets are metres to the left of the player track."""
     q, z = ref["q"], ref["z"]
     d = unit(np.gradient(q, axis=0))
-    inside = STRtree(solid)
+    clear, tight = STRtree([*solid, *platforms]), STRtree(solid)
     all_lines = unary_union(lines)
     rows, last = [], -1e9
     for s in np.arange(20, (len(q) - 5) * step, SUPPORT):
         best = None
-        for shift in sorted(np.arange(-8, 9), key=abs):
+        # Only where there is no other room do poles stand on a platform.
+        for inside, shift in [(where, k) for where in (clear, tight) for k in sorted(np.arange(-8, 9), key=abs)]:
             i = int(s / step) + int(shift)
             if not 1 <= i < len(q) - 1 or i * step < last + 35 or any(t["bridge"][min(i, len(t["bridge"]) - 1)] for t in tracks.values()):
                 continue
@@ -383,11 +385,30 @@ def fences(lines, solid, bridges, ground):
 WIDEST = 10.5  # platform with a canopy, m
 
 
+def platform_areas(outlines, lines):
+    """Platforms as areas. Some are only drawn as the edge beside the track; those reach away from it, and
+    where two edges face each other they are one platform between two tracks."""
+    areas, strips = [], []
+    for g in outlines:
+        if np.array_equal(g[0], g[-1]):
+            areas.append(Polygon(g).buffer(0))
+            continue
+        edge = LineString(g)
+        track = min(lines, key=edge.distance)
+        if edge.distance(track) > 10:
+            continue
+        # The side of the edge that is further from the track
+        strips.append(max((edge.buffer(w, single_sided=True) for w in (EDGE_WIDTH, -EDGE_WIDTH)), key=lambda x: x.centroid.distance(track)))
+    whole = unary_union(strips).buffer(0.3, join_style="mitre").buffer(-0.3, join_style="mitre")
+    return areas + [g for g in getattr(whole, "geoms", [whole]) if not g.is_empty]
+
+
 def platform(shape, lines, stations, ref):
     """Trim a platform to clear the trains, and describe it for the scenery."""
-    shape = shape.difference(unary_union([x.buffer(PLATFORM_GAP) for x in lines])).buffer(0)
+    beside = [x.intersection(shape.buffer(50)) for x in lines if x.distance(shape) < 45]
+    shape = shape.difference(unary_union([x.buffer(PLATFORM_GAP) for x in beside])).buffer(0)
     shape = max(getattr(shape, "geoms", [shape]), key=lambda g: g.area)
-    strip = shape.difference(shape.buffer(-0.7)).intersection(unary_union([x.buffer(4) for x in lines]))
+    strip = shape.difference(shape.buffer(-0.7)).intersection(unary_union([x.buffer(4) for x in beside]))
     # Follow the platform along its nearest track, measuring its width.
     line = min(lines, key=shape.distance)
     s = [line.project(Point(c)) for c in shape.exterior.coords]

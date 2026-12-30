@@ -4,7 +4,7 @@ Drive an Amtrak ACS-64 and Amfleet coaches on real track, in the browser. There 
 
 - **Northeast Corridor: New Jersey:** Trenton, Hamilton and Princeton Junction
 - **Northeast Corridor: Maryland:** New Carrollton, Seabrook, Bowie State and Odenton, at up to 125 mph
-- **Caltrain:** ten stations in the Bay Area, from San Jose Diridon to Redwood City
+- **Caltrain:** 18 stations in the Bay Area, from San Jose Diridon to Millbrae
 
 Play it at **https://jayravaliya.com/train-simulator/**, best on a desktop computer.
 
@@ -14,7 +14,7 @@ Needs Node 22+, and [uv](https://docs.astral.sh/uv/) to build route data.
 
 ```sh
 npm install
-npm run route:download   # ready-made route data, about 95 MB; needs the GitHub CLI
+npm run route:download   # ready-made route data, about 250 MB; needs the GitHub CLI
 npm run dev
 ```
 

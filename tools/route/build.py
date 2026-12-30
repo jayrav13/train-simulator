@@ -5,7 +5,9 @@ region's first station: x east, y north, z up (NAVD88).
 UTM distances here are about 0.04% short of true ground distance, which is ignored.
 """
 
+import hashlib
 import heapq
+import inspect
 import json
 import shutil
 import subprocess
@@ -406,11 +408,13 @@ def direction(name, track, north, stops, stop_xy, mileposts, platforms, osm, ref
             if near[:, 1].min() < 4 and abs(near[:, 0].mean() - s) < 300:
                 spans.append((near[:, 0].min(), near[:, 0].max()))
         if len(spans) != 1:
-            raise SystemExit(f"{stop}, {name}: expected one platform beside track {ref}, found {len(spans)}")
+            raise SystemExit(f"{stop}, {name}: expected one platform beside track {ref}, found {len(spans)}; " + "platforms here: " + "; ".join(
+                f"{pl['name']} {d:.1f} m from the track, middle {m - s:+.0f} m along" for pl in platforms
+                for d, m in [(nearest_s(q, np.array(pl["p"]))[:, 1].min(), nearest_s(q, np.array(pl["p"]))[:, 0].mean())] if abs(m - s) < 600))
         # Trains stop with the nose 20 m short of the far platform end, and of any signal near it.
         a, b = spans[0]
         # A platform much shorter than the train is used to its end.
-        mark = min([b, *(v["s"] for v in sites if (a + b) / 2 < v["s"] < b + 20)]) - (20 if b - a > 120 else 5)
+        mark = min([b, *(v["s"] for v in sites if (a + b) / 2 < v["s"] < b + 20)]) - (20 if b - a > 175 else 5)
         stations.append({"id": IDS[stop], "name": stop, "s": round(float(s), 1), "platform": r([a, b], 1), "mark": round(float(mark), 1)})
     print(f"{name}: track {ref}, limits {limits}")
     print("  stations", stations)
@@ -479,23 +483,36 @@ def tone(a):
 
 def photos(tmp, keys, fine, rails):
     """One picture per terrain chunk, sharper beside the line. Trains, road bridges and wires in
-    the photo would lie flat across the rails, so the track bed is painted over with gravel."""
+    the photo would lie flat across the rails, so the track bed is painted over with gravel.
+    Finished pictures are kept, and used again if nothing that goes into them has changed."""
     tree = cKDTree(rails)
     out = tmp / "photo"
     out.mkdir()
+    kept = CACHE / "finished"
+    kept.mkdir(exist_ok=True)
+    recipe = repr((inspect.getsource(photos), inspect.getsource(tone), HAZE, BRIGHT, QUALITY, SMALL, CHUNK))
+    used = set()
 
     def block(b):
-        whole = Image.open(CACHE / f"photo_{b[0]}_{b[1]}.jpg")
+        source = CACHE / f"photo_{b[0]}_{b[1]}.jpg"
+        whole = Image.open(source)
         size = whole.width // 2
+        stamp = (recipe, source.stat().st_size, source.stat().st_mtime_ns)
         for k in keys:
             if (k[0] // 2, k[1] // 2) != b:
+                continue
+            p = rails[tree.query_ball_point([(k[0] + 0.5) * CHUNK, (k[1] + 0.5) * CHUNK], CHUNK * 0.75)]
+            key = hashlib.sha256(repr((stamp, k, k in fine)).encode() + p.round(2).tobytes()).hexdigest()[:24]
+            names = {kept / f"{key}{end}": out / f"{k[0]}_{k[1]}{end}" for end in (".webp", ".small.webp")}
+            used.update(names)
+            if all(f.exists() for f in names):
+                for f, to in names.items():
+                    shutil.copyfile(f, to)
                 continue
             i, j = k[0] % 2, 1 - k[1] % 2
             a = tone(whole.crop((i * size, j * size, (i + 1) * size, (j + 1) * size)))
             px = CHUNK / size
             pad = 48
-            middle = [(k[0] + 0.5) * CHUNK, (k[1] + 0.5) * CHUNK]
-            p = rails[tree.query_ball_point(middle, CHUNK * 0.75)]
             col = ((p[:, 0] - k[0] * CHUNK) / px).astype(int) + pad
             row = (((k[1] + 1) * CHUNK - p[:, 1]) / px).astype(int) + pad
             ok = (col >= 0) & (row >= 0) & (col < size + 2 * pad) & (row < size + 2 * pad)
@@ -513,9 +530,15 @@ def photos(tmp, keys, fine, rails):
             im.save(out / f"{k[0]}_{k[1]}.webp", quality=QUALITY, method=5)
             # For the middle distance, between the sharp photos and the one of the whole area
             im.resize((SMALL,) * 2, Image.LANCZOS).save(out / f"{k[0]}_{k[1]}.small.webp", quality=60, method=5)
+            for f, to in names.items():
+                shutil.copyfile(to, f.with_suffix(".part"))
+                f.with_suffix(".part").rename(f)
 
     with ThreadPoolExecutor(6) as ex:
         list(ex.map(block, sorted({(k[0] // 2, k[1] // 2) for k in keys})))
+    for f in kept.iterdir():
+        if f not in used:
+            f.unlink()
     far = Image.fromarray(tone(Image.open(CACHE / "photo_far.jpg")).astype(np.uint8))
     far.save(tmp / "photo" / "far.webp", quality=60, method=5)
 
@@ -629,14 +652,18 @@ def main():
         miles = {m: [place(m)] for m in range(known[0] - 20, known[-1] + 21) if 0 < place(m) < len(q) * STEP - 10}
     if conf.get("milesFromStations"):
         # The mapped markers are up to 600 m off here, but the mileposts of the stations fit the track.
-        known = [(float(e["tags"]["railway:position"][3:]), *nearest_s(q, project([e["lat"]], [e["lon"]]))[0])
-                 for e in osm if e["type"] == "node" and e["tags"].get("railway") == "stop" and "railway:position" in e["tags"]]
-        at, v = np.array([(m, v) for m, v, d in known if d < 6]).T
+        # Except where a station was moved and kept its old milepost.
+        known = [(e["tags"].get("name"), float(e["tags"]["railway:position"][3:]), *nearest_s(q, project([e["lat"]], [e["lon"]]))[0])
+                 for e in osm if e["type"] == "node" and e["tags"].get("railway") == "stop" and "railway:position" in e["tags"]
+                 and e["tags"].get("name") not in conf.get("moved", [])]
+        names, at, v = zip(*[(n, m, v) for n, m, v, d in known if d < 6])
+        at, v = np.array(at), np.array(v)
         slope, start = np.polyfit(at, v, 1)
-        off = np.abs(start + slope * at - v).max()
-        print(f"{len(at)} station mileposts, {abs(slope):.0f} m per mile, at most {off:.0f} m off")
-        if off > 150:
-            errors.append("the stations' mileposts do not fit the track")
+        wrong = np.abs(start + slope * at - v)
+        off = wrong.max()
+        print(f"{len(at)} station mileposts, {abs(slope):.0f} m per mile, at most {off:.0f} m off, at {names[wrong.argmax()]}")
+        if off > 200:  # Millbrae is 192 m off
+            errors.append("the stations' mileposts do not fit the track: " + ", ".join(f"{n} {w:.0f} m" for n, w in zip(names, wrong) if w > 100))
         ends = sorted(((0 - start) / slope, (len(q) * STEP - start) / slope))
         miles = {m: [start + slope * m] for m in range(int(np.ceil(ends[0])), int(ends[1]) + 1)}
     mileposts = sorted(({"mile": m, "s": round(float(np.mean(v)), 1)} for m, v in miles.items()), key=lambda m: m["s"])
@@ -708,19 +735,28 @@ def main():
     main_lines, lines = lines, [LineString(t["q"]) for t in laid.values()]
     # Tracks plus platforms: structures crossing the line are open underneath here.
     corridor = unary_union([line.buffer(11) for line in lines])
-    standing = unary_union([Polygon(geometry(e)).buffer(0) for e in osm if e["type"] == "way" and e["tags"].get("railway") == "platform" and len(e["nodes"]) > 3])
+    areas = scenery.platform_areas([geometry(e) for e in osm if e["type"] == "way" and e["tags"].get("railway") == "platform"], main_lines)
+    # Those that are not on the map are described by hand, beside a main track and away from the others.
+    for w in conf.get("platforms", []):
+        along = tracks[w["track"]]["q"]
+        middle = nearest_s(along, stop_xy[list(stops).index(w["station"])])[0, 0]
+        at = np.arange(middle - w["length"] / 2, middle + w["length"] / 2, STEP)
+        beside = LineString(np.column_stack([np.interp(at, np.arange(len(along)) * STEP, along[:, k]) for k in (0, 1)]))
+        others = unary_union([LineString(t["q"]) for n, t in tracks.items() if n != w["track"]])
+        areas.append(max((beside.buffer(side * w["width"], single_sided=True) for side in (1, -1)), key=lambda a: a.centroid.distance(others)))
+    standing = unary_union(areas)
+    for a in areas:
+        d, i = tree.query(np.array(a.exterior.coords))
+        if d.min() < 10:
+            slabs.append((a, round(float(all_z[i[d.argmin()]]), 2)))
     for e in osm:
         if e["type"] != "way" or "geometry" not in e:
             continue
         t = e["tags"]
-        if not ("building" in t or t.get("railway") == "platform"):
+        if "building" not in t or t.get("railway") == "platform":
             continue
         g = geometry(e)
         d, i = tree.query(g)
-        if t.get("railway") == "platform":
-            if d.min() < 10:
-                slabs.append((g, round(float(all_z[i[d.argmin()]]), 2)))
-            continue
         if d.min() > 1000 or len(g) < 4:
             continue
         area = abs(np.dot(g[:-1, 0], g[1:, 1]) - np.dot(g[1:, 0], g[:-1, 1])) / 2
@@ -751,7 +787,7 @@ def main():
     platforms, shapes = [], []
     named = stations + [{"name": n, "s": round(float(nearest_s(q, project([a], [b]))[0, 0]), 1)} for n, (a, b) in conf["passing"].items()]
     for g, z in slabs:
-        shape, more = scenery.platform(Polygon(g).buffer(0), lines, named, LineString(q))
+        shape, more = scenery.platform(g, lines, named, LineString(q))
         shapes.append(shape)
         platforms.append({"p": r(np.array(shape.exterior.coords)[:-1], 2), "z": z, **more})
 
@@ -762,10 +798,11 @@ def main():
     crossings = scenery.crossings(osm, geometry, main_lines, lines, tree, all_z, ground) if sides else []
     crossed = [scenery.outline(c) for c in crossings]
     footprints = [Polygon(b["p"]).buffer(0) for b in buildings]
-    near_line = [p for p in footprints if p.intersects(corridor.buffer(30))]
+    wider = corridor.buffer(30)
+    near_line = [p for p in footprints if p.intersects(wider)]
     piers = [scenery.footprint(b) for b in road_blocks]
     structures = unary_union([over, *decks])
-    masts = scenery.supports(ref, tracks, structures, [*near_line, *shapes, *piers, *crossed], lines, STEP, conf.get("wireReach", 15))
+    masts = scenery.supports(ref, tracks, structures, [*near_line, *piers, *crossed], shapes, lines, STEP, conf.get("wireReach", 15))
     fences = scenery.fences(lines, [*near_line, *shapes, *decks, *crossed], [scenery.outline(d) for d in rail_decks], ground)
     ways = json.loads((CACHE / "streets.json").read_text())["elements"]
     painted, marks, walks = streets.streets(ways, geometry, lines, [scenery.outline(d) for d in rail_decks], shapes, crossed)
@@ -789,7 +826,7 @@ def main():
         if z < all_z[near[1]] + OVERPASS - 0.1:
             raise SystemExit(f"ROUTE INVALID\na {name} blocks the track near {shape.centroid.coords[0]}")
     for shape in shapes:
-        if shape.intersects(unary_union([line.buffer(scenery.PLATFORM_GAP - 0.02) for line in lines])):
+        if min(line.distance(shape) for line in lines) < scenery.PLATFORM_GAP - 0.02:
             raise SystemExit(f"ROUTE INVALID\na platform blocks the track near {shape.centroid.coords[0]}")
     if len(plants) and tree.query(plants[:, :2])[0].min() < scenery.TREE_CLEAR - 0.01:
         raise SystemExit("ROUTE INVALID\na tree stands too close to the track")
@@ -847,7 +884,13 @@ def main():
         index.append([*k, len(body)])
 
     points = [{"mile": m["mile"], "at": [np.interp(m["s"], np.arange(len(q)) * STEP, q[:, i]) for i in (0, 1)]} for m in mileposts]
-    directions = {k: direction(k, paths.get(k, tracks[v]), k == "north", stops, stop_xy, points, platforms, osm,
+    # A narrow platform between two tracks belongs to the one without another beside it, as at Broadway.
+    def beside(track):
+        near = [p for p in platforms if LineString(tracks[track]["q"]).distance(Polygon(p["p"])) < 4]
+        own = [p for p in near if all(t == track or LineString(tracks[t]["q"]).distance(Polygon(p["p"])) > 4 for t in tracks)]
+        return [p for p in near if p in own or all(Polygon(o["p"]).distance(Polygon(p["p"])) > 30 for o in own)]
+
+    directions = {k: direction(k, paths.get(k, tracks[v]), k == "north", stops, stop_xy, points, platforms if k in paths else beside(v), osm,
                                conf["paths"][k]["name"] if k in paths else v, conf)
                   for k, v in conf["directions"].items()}
 

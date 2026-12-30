@@ -13,12 +13,21 @@
     { "id": "california-avenue", "name": "California Avenue", "at": [37.4291703, -122.141903], "service": "regular" },
     { "id": "palo-alto", "name": "Palo Alto", "at": [37.4434703, -122.1651998], "service": "regular" },
     { "id": "menlo-park", "name": "Menlo Park", "at": [37.4548015, -122.182572], "service": "regular" },
-    { "id": "redwood-city", "name": "Redwood City", "at": [37.4858284, -122.2317222], "service": "regular" }
+    { "id": "redwood-city", "name": "Redwood City", "at": [37.4858284, -122.2317222], "service": "regular" },
+    { "id": "san-carlos", "name": "San Carlos", "at": [37.5080343, -122.2602461], "service": "regular" },
+    { "id": "belmont", "name": "Belmont", "at": [37.5211931, -122.2762264], "service": "regular" },
+    { "id": "hillsdale", "name": "Hillsdale", "at": [37.5415683, -122.3009072], "service": "regular" },
+    { "id": "hayward-park", "name": "Hayward Park", "at": [37.5531596, -122.3095603], "service": "regular" },
+    { "id": "san-mateo", "name": "San Mateo", "at": [37.5683723, -122.3241439], "service": "regular" },
+    { "id": "burlingame", "name": "Burlingame", "at": [37.5798091, -122.3441488], "service": "regular" },
+    { "id": "broadway", "name": "Broadway", "at": [37.5872628, -122.3618946], "service": "limited" },
+    { "id": "millbrae", "name": "Millbrae", "at": [37.6000540, -122.3869531], "service": "regular" }
   ],
   "lines": [
     { "id": "caltrain", "name": "Caltrain", "stops": [
       "san-jose-diridon", "santa-clara", "lawrence", "sunnyvale", "mountain-view", "san-antonio",
-      "california-avenue", "palo-alto", "menlo-park", "redwood-city"
+      "california-avenue", "palo-alto", "menlo-park", "redwood-city",
+      "san-carlos", "belmont", "hillsdale", "hayward-park", "san-mateo", "burlingame", "broadway", "millbrae"
     ] }
   ]
 }

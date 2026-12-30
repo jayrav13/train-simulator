@@ -21,6 +21,21 @@ it('sees over, under and past a building, but not through it', () => {
   expect(sight.clear([-5, 5, 7], [15, 5, 7])).toBe(true);
 });
 
+it('keeps the chase view off walls, and moves away before one gets in the way', () => {
+  const sight = new Sight();
+  // A long wall beside the track from 0 to 100 m; the train runs east along y = 0.
+  sight.add({ buildings: [{ ...box, p: [[0, 10], [100, 10], [100, 30], [0, 30]], z: 0, top: 20 }], decks: [], blocks: [] });
+  const wanted = { yaw: -0.5, pitch: 0.2, distance: 40 };
+  const behind: [number, number] = [-1, 0];
+  const see = (x: number, ahead = 0) => clearOrbit(sight, [x, 0, 3], behind, wanted, false, ahead);
+  expect(see(-60)).toBe(wanted);
+  expect(see(-60, 100)).not.toBe(wanted);
+  for (const x of [20, 60, 100]) {
+    const [, y] = orbitPlace([x, 0, 3], behind, see(x));
+    expect(y).toBeLessThan(8);
+  }
+});
+
 describe.each(REGIONS)('chase view in $name', ({ id }) => {
   const { file, line, squares } = readRegion(id);
   const sight = new Sight();

@@ -48,6 +48,14 @@ export class Sight {
     ]);
   }
 
+  /** What stands within some distance, for many looks around the same place. */
+  around([x, y]: Place, reach: number): Sight {
+    const some = new Sight();
+    const key: Obstacles = { buildings: [], decks: [], blocks: [] };
+    some.solids.set(key, [...this.solids.values()].flatMap((all) => all.filter((s) => s.x0 <= x + reach && s.x1 >= x - reach && s.y0 <= y + reach && s.y1 >= y - reach)));
+    return some;
+  }
+
   /** `bridges` off looks past road and foot bridges, which the chase camera goes under by itself. */
   clear(from: Place, to: Place, bridges = true): boolean {
     const [x0, x1] = [Math.min(from[0], to[0]), Math.max(from[0], to[0])];
@@ -173,20 +181,35 @@ export function orbitPlace(focus: Place, behind: [number, number], { yaw, pitch,
   return [focus[0] + Math.cos(angle) * flat, focus[1] + Math.sin(angle) * flat, focus[2] + Math.sin(pitch) * distance];
 }
 
-/** The wanted view if nothing is in the way, otherwise the most similar one that shows the whole locomotive. */
-export function clearOrbit(sight: Sight, focus: Place, behind: [number, number], wanted: Orbit, bridges = true): Orbit {
-  const ends = [-8, 0, 8].map((d): Place => [focus[0] + behind[0] * d, focus[1] + behind[1] * d, focus[2]]);
-  const good = (o: Orbit) => {
+/** Room kept between the chase camera and a wall beside it, m */
+const ROOM = 3;
+
+/**
+ * The wanted view if nothing is in the way, otherwise the most similar one that shows the whole locomotive.
+ * With `ahead`, it must also do so once the train is that many metres further, so the view moves away in time.
+ */
+export function clearOrbit(sight: Sight, focus: Place, behind: [number, number], wanted: Orbit, bridges = true, ahead = 0): Orbit {
+  const near = sight.around(focus, wanted.distance + ahead + 20);
+  const good = (o: Orbit, far: number, room: number) => {
     const camera = orbitPlace(focus, behind, o);
-    return ends.every((e) => sight.clear(e, camera, bridges));
+    const [x, y] = [camera[0] - focus[0], camera[1] - focus[1]];
+    const flat = Math.hypot(x, y) || 1;
+    return [0, far].every((on) => [-8, 0, 8].every((d) => [-room, 0, room].every((side) => {
+      const [u, v] = [behind[0] * -on, behind[1] * -on];
+      const from: Place = [focus[0] + u + behind[0] * d, focus[1] + v + behind[1] * d, focus[2]];
+      return near.clear(from, [camera[0] + u - (y / flat) * side, camera[1] + v + (x / flat) * side, camera[2]], bridges);
+    })));
   };
-  if (good(wanted)) return wanted;
-  // Lower first, to look in under a building over the tracks; then closer; then from the other side.
-  for (const yaw of [wanted.yaw, -wanted.yaw]) {
-    for (const size of [1, 0.8, 0.6, 0.45]) {
-      for (const pitch of [wanted.pitch, 0.14, 0.08, 0.04]) {
-        const o = { yaw, pitch: Math.min(pitch, wanted.pitch), distance: Math.max(wanted.distance * size, 12) };
-        if (good(o)) return o;
+  // Where there is no room to spare, a view that is clear for now will do.
+  for (const [far, room] of [[ahead, ROOM], [0, 0]]) {
+    if (good(wanted, far, room)) return wanted;
+    // Lower first, to look in under a building over the tracks; then closer; then from the other side.
+    for (const yaw of [wanted.yaw, -wanted.yaw]) {
+      for (const size of [1, 0.8, 0.6, 0.45]) {
+        for (const pitch of [wanted.pitch, 0.14, 0.08, 0.04]) {
+          const o = { yaw, pitch: Math.min(pitch, wanted.pitch), distance: Math.max(wanted.distance * size, 12) };
+          if (good(o, far, room)) return o;
+        }
       }
     }
   }

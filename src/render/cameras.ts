@@ -15,6 +15,9 @@ const MIDDLE = 10;
 /** A view this far above the focus, and looking down steeply or from beyond FAR, passes over instead, m */
 const HIGH = 17.5;
 
+/** The chase view moves away from a building this long before it would get in the way, s */
+const FORESEEN = 1.5;
+
 export type CameraMode = 'chase' | 'front' | 'trackside';
 
 export class Cameras {
@@ -61,8 +64,8 @@ export class Cameras {
   }
 
   /** Keep the locomotive in sight. Waits a moment, so passing under something at speed does not jolt the view. */
-  private chase(focus: Place, behind: [number, number], dt: number, now: number): Orbit {
-    const best = this.wanted.distance > FAR || !this.sight ? this.wanted : clearOrbit(this.sight, focus, behind, this.wanted, false);
+  private chase(focus: Place, behind: [number, number], ahead: number, dt: number, now: number): Orbit {
+    const best = this.wanted.distance > FAR || !this.sight ? this.wanted : clearOrbit(this.sight, focus, behind, this.wanted, false, ahead);
     const same = (Object.keys(best) as (keyof Orbit)[]).every((k) => best[k] === this.target[k]);
     if (same) this.changeAt = Infinity;
     else if (this.changeAt === Infinity) this.changeAt = now + 0.5;
@@ -135,7 +138,7 @@ export class Cameras {
       const now = performance.now() / 1000;
       const dt = Math.min(now - this.last, 0.1);
       this.last = now;
-      const [x, y, z] = this.duck(focus, behind, this.chase(focus, behind, dt, now), train, dt);
+      const [x, y, z] = this.duck(focus, behind, this.chase(focus, behind, train.speed * FORESEEN, dt, now), train, dt);
       this.fresh = false;
       camera.position.set(x, z, -y);
       camera.lookAt(this.focus);

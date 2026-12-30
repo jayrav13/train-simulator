@@ -9,6 +9,7 @@ import { ACS64, ADHESION, ADVICE, AIR, AMFLEET, PLAN, SAFETY, SCORE, TRACTION } 
 import { CAB } from '../sim/signals';
 import { SUN } from '../render/haze';
 import { G, MPH } from '../sim/units';
+import { REPO, versionHtml } from '../version';
 import { duration } from './units';
 
 const SUN_HEIGHT = (Math.asin(SUN.y) * 180) / Math.PI;
@@ -185,6 +186,7 @@ ${about.invented ? `<p>${about.invented}</p>
 <p><b>Not there yet:</b> ${about.missing}, accurate station buildings, water, falling rain, night, a driver's cab, opening doors and passengers: at a stop on the way you see only the countdown.</p></section>
 
 <section id="credits"><h2>Credits</h2>
+<p>${versionHtml()}. <a href="${REPO}/releases" target="_blank" rel="noopener">Release notes</a> say what changed in each version. This site always runs the latest build, which can be newer than the last release.</p>
 <p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors, ODbL. Elevation: USGS 3DEP. Aerial photos: USDA National Agriculture Imagery Program, through USGS The National Map. Cab signal codes: Wikipedia. Locomotive figures: Siemens and Wikipedia.</p>
 <p>Locomotive model: <a href="https://sketchfab.com/3d-models/amtrak-cities-sprinter-0464d9762dd647ff81bec2e1a165fed3" target="_blank">Amtrak Cities Sprinter</a> by Mavis_Ow. Coach model: <a href="https://sketchfab.com/3d-models/budd-amfleet-1-d15f8406899b43a4b4e97a8a736b22ee" target="_blank">Budd Amfleet 1</a> by scaxfphi876. Both are used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a> and were modified: rescaled, split into moving parts, and given new coach wheels and materials.</p>
 <p>A personal project, not connected with ${about.owners}. Not for training or operational use.</p></section>`;

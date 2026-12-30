@@ -66,6 +66,8 @@ button kbd { margin: 0 0 0 6px; }
 #info::backdrop, #career::backdrop { background: #000a; }
 #info header, #career header { display: flex; align-items: center; gap: 16px; padding: 16px 20px 16px 28px; border-bottom: 1px solid #ffffff1f; }
 #info header h1, #career header h1 { margin: 0; font-size: 20px; }
+#info header small { font-size: inherit; }
+#info header a { color: inherit; }
 #info header span, #career header span { margin-right: auto; color: #aeb8bf; }
 .columns { display: grid; grid-template-columns: 190px 1fr; min-height: 0; flex: 1; }
 .columns nav { display: flex; flex-direction: column; padding: 18px 12px 18px 20px; overflow: auto; border-right: 1px solid #ffffff1f; }
@@ -133,6 +135,8 @@ kbd { display: inline-block; min-width: 24px; padding: 3px 6px; margin-right: 4p
 .strip .green { fill: #2fe07c; }
 .strip text { font: 600 10px system-ui; fill: #cfd6da; text-anchor: middle; }
 .keys { z-index: 1; }
+.keys .version { display: block; margin-top: 10px; font-size: 12px; color: #aeb8bf; }
+.keys .version a { color: #cfd6da; }
 #trip header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 #trip header h2 { margin: 0; }
 #trip header button { margin: -4px -6px -4px 0; padding: 3px 4px 3px 10px; font-size: 12px; }

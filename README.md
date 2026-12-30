@@ -76,6 +76,10 @@ The route build places trees from infrared aerial photos, road bridges, side tra
 
 `src/render/sky.ts` holds the weather for each rail condition: clouds, sun, haze and wetness. The same sky lights the scene and appears in reflections. `src/render/picture.ts` draws the final image with contact shadows and glow. Screens above 6 million pixels are drawn slightly less finely to hold 60 fps.
 
+## Versions
+
+The game follows [semantic versioning](https://semver.org), and [releases](https://github.com/jayrav13/train-simulator/releases) say what changed. The site runs the latest build of `main`; it becomes a release after being tried there. Info and Help show the version and commit you are playing.
+
 ## Publishing
 
 Every push to `main` runs `.github/workflows/publish.yml`: it fetches the route data, runs all checks, builds, and publishes to GitHub Pages. A failed check leaves the site as it was.

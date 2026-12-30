@@ -1,5 +1,6 @@
 import type { Region } from '../regions';
 import type { Simulation } from '../sim/simulation';
+import { versionHtml } from '../version';
 import { infoHtml } from './info';
 
 /** The Help list and Info page, with their buttons. */
@@ -9,6 +10,7 @@ export class Menus {
   private readonly helpButton = document.querySelector<HTMLButtonElement>('#help-button')!;
 
   constructor() {
+    for (const e of document.querySelectorAll('[data-version]')) e.innerHTML = versionHtml();
     this.bind('#help-button', () => this.toggleHelp());
     this.bind('#info-button', () => this.toggleInfo());
     this.bind('#info-close', () => this.info.close());

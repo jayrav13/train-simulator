@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import { journeys } from '../src/network';
 import { prepare, regionOf, REGIONS } from '../src/regions';
 import { Simulation } from '../src/sim/simulation';
+import { versionHtml } from '../src/version';
 import { infoHtml, SECTIONS } from '../src/ui/info';
 
 const page = readFileSync('index.html', 'utf8');
@@ -16,6 +17,14 @@ it.each(REGIONS.flatMap(journeys))('fills in every figure and section from $from
     expect(html).toContain(`<section id="${id}">`);
     expect(page).toContain(`href="#${id}"`);
   }
+});
+
+it('names the version and links to the source', () => {
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+  expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+  expect(versionHtml()).toContain(`Version ${version} (`);
+  expect(versionHtml()).toContain('https://github.com/jayrav13/train-simulator');
+  expect(page).toContain('data-version');
 });
 
 it('lists every key the simulator handles in Help', () => {

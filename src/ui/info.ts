@@ -128,7 +128,7 @@ ${about.invented ? `<p>${about.invented}</p>
 <p>This automatic stop is called a penalty brake. It lasts until the train is stationary; then press <kbd>Z</kbd> to reset and release the brakes as usual. Automatic block signals enforce speed through the cab signal, but only controlled signals enforce a complete stop. On slippery rail, and more so on a downgrade, that stop begins earlier, because the wheels cannot brake as hard. The simulator knows the grip and allows for it, which is a choice made here and not taken from the real system. Lower speed limits ahead do not allow for it: brake early for those on leaves. The autopilot brakes earlier on slippery rail too.</p></section>
 
 <section id="sound"><h2>Sounds</h2>
-<p>There are two groups: System sounds are short and each means something, and Train sounds are the train itself, running all the time. Each has a button in the menu, under Settings: mute System with <kbd>M</kbd> and Train with <kbd>K</kbd>. Your choices are remembered. Everything the System sounds tell you is also shown on screen.</p>
+<p>There are two groups: System sounds are short and each means something, and Train sounds are the train itself, running all the time. Mute System with <kbd>M</kbd> and Train with <kbd>K</kbd>, or in the menu under Settings, where each also has a volume. 100% is the loudest there is, and 50% sounds about half as loud. The horn, the bell and the levers follow the train's volume. A short ding lets you hear a new volume, as the train is silent while the menu is open. A muted group comes back at the volume it had, or at the one you pick by moving its slider. Your choices are remembered in this browser. Everything the System sounds tell you is also shown on screen.</p>
 <table><tr><th>System</th><th>Meaning</th></tr>${rows([
     ['Two soft notes the same', 'Something ahead needs braking: the panel says how much'],
     ['Two notes falling', 'The cab signal dropped: press <kbd>Z</kbd> or brake'],
@@ -141,6 +141,7 @@ ${about.invented ? `<p>${about.invented}</p>
     ['Three notes rising', 'Doors open at a stop on the way'],
     ['One long note', 'Doors closed: release the brakes and go'],
     ['Four notes rising', 'You have arrived'],
+    ['One short ding', 'How loud a group is after you moved its volume, for System or Train'],
   ])}</table>
 <table><tr><th>Train</th><th>Meaning</th></tr>${rows([
     ['Small clicks', 'A lever leaving 0%, passing each 10%, or reaching its end, which sounds deeper'],

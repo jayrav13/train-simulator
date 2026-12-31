@@ -2,7 +2,7 @@ import type { Cue } from './cues';
 import { Engine } from './engine';
 import type { Mix } from './mix';
 
-/** System sounds tell the driver something; train sounds come from the train and its controls. Each can be muted. */
+/** System sounds tell the driver something; train sounds come from the train and its controls. Each has its own volume and can be muted. */
 export const GROUPS = ['system', 'train'] as const;
 export type Group = (typeof GROUPS)[number];
 const TRAIN: Cue[] = ['notch', 'end', 'switch', 'emergency', 'vent'];
@@ -12,9 +12,11 @@ const URGENT: Cue[] = ['drop', 'over', 'attention', 'penalty', 'arrive'];
 /** Played on turning a group on */
 const SAMPLE: Record<Group, Cue> = { system: 'tick', train: 'notch' };
 
+/** How loud a group is at 100% */
 const VOLUME = 0.6;
 
 const key = (group: Group) => `train-simulator.sound.${group}.v1`;
+const levelKey = (group: Group) => `train-simulator.volume.${group}.v1`;
 /** Where one choice for all sounds was kept at first */
 const OLD_KEY = 'train-simulator.sound.v1';
 
@@ -95,34 +97,75 @@ const SOUNDS: Record<Cue, (m: Maker) => void> = {
 
 export const CUES = Object.keys(SOUNDS) as Cue[];
 
+/** Says how loud a group now is, the same for both so that they can be compared */
+const ding = (m: Maker) => m.note(1047, 0, 0.3, 0.4);
+
 /** Add one sound to an audio graph. */
 export const make = (cue: Cue, ctx: BaseAudioContext, out: AudioNode, start: number) => SOUNDS[cue](new Maker(ctx, out, start));
 
-/** Plays sounds, unless their group is muted. The choices are kept in the browser's local storage. */
+/** Plays sounds, each at the volume of its group, unless that is muted. The choices are kept in the browser's local storage. */
 export class Sounds {
   private ctx: AudioContext | null = null;
   /** One volume for each group, so that muting also cuts what is still sounding */
   private out: Record<Group, GainNode> | null = null;
   private engine: Engine | null = null;
   private readonly quiet = new Set<Group>();
+  /** From 0 to 1; kept while a group is muted */
+  private readonly levels: Record<Group, number> = { system: 1, train: 1 };
 
   constructor(private readonly storage: () => Pick<Storage, 'getItem' | 'setItem'> = () => localStorage) {
     try {
-      for (const g of GROUPS) if ((storage().getItem(key(g)) ?? storage().getItem(OLD_KEY)) === 'off') this.quiet.add(g);
+      for (const g of GROUPS) {
+        if ((storage().getItem(key(g)) ?? storage().getItem(OLD_KEY)) === 'off') this.quiet.add(g);
+        const level = parseFloat(storage().getItem(levelKey(g)) ?? '');
+        if (level >= 0 && level <= 1) this.levels[g] = level;
+      }
     } catch { /* Not remembered then */ }
   }
 
   muted(group: Group) { return this.quiet.has(group); }
+
+  level(group: Group) { return this.levels[group]; }
+
+  /** What the group's sounds are multiplied by. Squared, as ears hear steps in loudness and not in pressure: 50% sounds about half as loud. */
+  gain(group: Group) { return this.quiet.has(group) ? 0 : VOLUME * this.levels[group] ** 2; }
 
   private get silent() { return this.quiet.size === GROUPS.length; }
 
   toggle(group: Group) {
     const mute = !this.quiet.delete(group);
     if (mute) this.quiet.add(group);
-    try { this.storage().setItem(key(group), mute ? 'off' : 'on'); } catch { /* Lasts until the page closes */ }
-    if (this.ctx) this.out?.[group].gain.cancelScheduledValues(0).setTargetAtTime(mute ? 0 : VOLUME, this.ctx.currentTime, 0.02);
+    this.keep(key(group), mute ? 'off' : 'on');
+    this.apply(group);
     if (this.silent) void this.ctx?.suspend();
     if (!mute) void this.wake().then(() => this.play(SAMPLE[group]));
+  }
+
+  /** Heard at once, also in what is already sounding. A muted group is turned on, as nobody sets a volume to hear nothing. */
+  setLevel(group: Group, level: number) {
+    this.levels[group] = level;
+    this.keep(levelKey(group), String(level));
+    if (this.quiet.has(group)) {
+      this.quiet.delete(group);
+      this.keep(key(group), 'on');
+    }
+    this.apply(group);
+  }
+
+  /** Let hear how loud a group is now. */
+  sample(group: Group) {
+    void this.wake().then(() => {
+      // By then the group has come to its new volume.
+      if (this.out && this.ctx?.state === 'running') ding(new Maker(this.ctx, this.out[group], this.ctx.currentTime + 0.08));
+    });
+  }
+
+  private keep(name: string, value: string) {
+    try { this.storage().setItem(name, value); } catch { /* Lasts until the page closes */ }
+  }
+
+  private apply(group: Group) {
+    if (this.ctx) this.out?.[group].gain.cancelScheduledValues(0).setTargetAtTime(this.gain(group), this.ctx.currentTime, 0.02);
   }
 
   /** Browsers allow sound only after a click or key press, so call this on each one. */
@@ -135,7 +178,7 @@ export class Sounds {
         const limiter = new DynamicsCompressorNode(ctx, { threshold: -8, ratio: 12, attack: 0.003, release: 0.2 });
         limiter.connect(ctx.destination);
         const bus = (group: Group) => {
-          const g = new GainNode(ctx, { gain: this.quiet.has(group) ? 0 : VOLUME });
+          const g = new GainNode(ctx, { gain: this.gain(group) });
           g.connect(limiter);
           return g;
         };
@@ -159,7 +202,7 @@ export class Sounds {
     if (this.quiet.has(groupOf(cue)) || !this.out || this.ctx?.state !== 'running') return;
     const { currentTime: now } = this.ctx;
     if (URGENT.includes(cue) && !this.quiet.has('train')) {
-      this.out.train.gain.cancelScheduledValues(now).setTargetAtTime(VOLUME * 0.4, now, 0.03).setTargetAtTime(VOLUME, now + 0.7, 0.3);
+      this.out.train.gain.cancelScheduledValues(now).setTargetAtTime(this.gain('train') * 0.4, now, 0.03).setTargetAtTime(this.gain('train'), now + 0.7, 0.3);
     }
     make(cue, this.ctx, this.out[groupOf(cue)], this.ctx.currentTime);
   }

@@ -3,6 +3,7 @@ import { buffers } from './buffers';
 import { bridges, fences } from './bridges';
 import { buildings } from './buildings';
 import { cars } from './cars';
+import { Card } from './card';
 import { catenary } from './catenary';
 import { free, freeMaterial, freeShapes, isShared, keepOnCard } from './free';
 import type { Simulation } from '../sim/simulation';
@@ -11,7 +12,7 @@ import { Ground } from './ground';
 import { landmarks, type Landmark } from './landmarks';
 import { loadSquare, type WorldData } from './load';
 import { platforms } from './platforms';
-import { Sections, type Part } from './sections';
+import { Sections, WAIT, type Part } from './sections';
 import { Sight } from './sight';
 import { depth, tunnels } from './tunnels';
 import { markings } from './streets';
@@ -30,7 +31,11 @@ const SQUARE_REACH = 4000;
 const NEEDED = 1200;
 /** Time to spend on new parts in each frame, ms */
 const PER_FRAME = 2;
+/** Something new waits this long for its programs at most, frames */
+const PATIENCE = 30;
 
+/** Makes what draws a thing, and tells when that is ready. */
+export type Compile = (o: THREE.Object3D) => Promise<unknown>;
 /** Does something the rest of the frame can go on without, and tells of an error instead of passing it on. */
 export type Attempt = (name: string, act: () => void) => void;
 
@@ -49,10 +54,14 @@ export class World {
   private readonly shapes = new Set<THREE.BufferGeometry>();
   private readonly sections: Sections;
   private settling = false;
+  private readonly card = new Card();
+  /** What programs have been made for: a material, and what else about a thing makes them differ */
+  private readonly kinds = new Set<string>();
 
-  static async create(data: WorldData, renderer: THREE.WebGLRenderer) {
+  /** `compile` makes the programs that draw something. */
+  static async create(data: WorldData, renderer: THREE.WebGLRenderer, compile: Compile) {
     const [ground, special] = await Promise.all([Ground.create(data, renderer), landmarks(data)]);
-    return new World(data, ground, new Trees(renderer), special);
+    return new World(data, ground, new Trees(renderer), special, compile);
   }
 
   /** Road crossings with gates and bells in the squares now loaded, in route coordinates */
@@ -63,7 +72,7 @@ export class World {
   /** How deep in a tunnel a place is, from 0 to 1 */
   readonly depth: (eye: THREE.Vector3) => number;
 
-  private constructor({ region, file, line }: WorldData, private readonly ground: Ground, private readonly trees: Trees, private readonly special: Landmark[]) {
+  private constructor({ region, file, line }: WorldData, private readonly ground: Ground, private readonly trees: Trees, private readonly special: Landmark[], private readonly compile: Compile) {
     this.group.add(ground.far, trees.group);
     this.prepare(this.group);
     for (const m of [...ground.materials, ...trees.materials]) this.materials.add(m);
@@ -124,7 +133,7 @@ export class World {
   /** Something that comes and goes as one. */
   private part(reach: number, distance: Part['distance'], making: () => Making): Part {
     const group = new THREE.Group();
-    const [world, prepare, detail] = [this.group, this.prepare.bind(this), this.detail];
+    const [world, prepare, detail, card, programs] = [this.group, this.prepare.bind(this), this.detail, this.card, this.programs.bind(this)];
     return {
       reach, distance,
       *make() {
@@ -133,8 +142,12 @@ export class World {
           if (o) {
             keepOnCard(o);
             prepare(o);
+            // Not in the world yet: if the part is taken away meanwhile, nothing has to be undone.
+            yield* programs(o);
             group.add(o);
+            if (o.userData.reach) detail.add(o);
             o.updateMatrixWorld(true);
+            card.add(o);
           }
           yield;
         }
@@ -148,12 +161,31 @@ export class World {
     };
   }
 
+  /** Wait until the programs for something are ready, if it needs new ones. While loading there is no picture to hold up. */
+  private *programs(o: THREE.Object3D): Generator<typeof WAIT, void> {
+    if (this.settling) return;
+    let fresh = false;
+    o.traverse((m) => {
+      if (!(m instanceof THREE.Mesh)) return;
+      const how = m instanceof THREE.InstancedMesh ? (m.instanceColor ? 'copies in colours' : 'copies') : '';
+      for (const { uuid } of [m.material].flat() as THREE.Material[]) {
+        const kind = `${uuid} ${how} ${m.receiveShadow}`;
+        if (this.kinds.has(kind)) continue;
+        this.kinds.add(kind);
+        fresh = true;
+      }
+    });
+    if (!fresh) return;
+    let ready = false;
+    void this.compile(o).then(() => { ready = true; });
+    for (let n = 0; n < PATIENCE && !ready; n++) yield WAIT;
+  }
+
   private prepare(root: THREE.Object3D) {
     soak(root);
     root.traverse((o) => {
       o.matrixAutoUpdate = false;
       o.updateMatrix();
-      if (o.userData.reach) this.detail.add(o);
       if (!(o instanceof THREE.Mesh)) return;
       if (isShared(o.geometry)) this.shapes.add(o.geometry);
       for (const m of [o.material, o.customDepthMaterial ?? []].flat() as THREE.Material[]) this.materials.add(m);
@@ -192,14 +224,15 @@ export class World {
     this.materials.forEach(freeMaterial);
   }
 
-  /** `subject` is the distance to what the camera must not lose behind trees, or 0. */
-  update(eye: THREE.Vector3, subject: number, sim?: Simulation, attempt: Attempt = (_, act) => act()) {
+  /** `subject` is the distance to what the camera must not lose behind trees, or 0, and `hidden` whether the loading page covers the picture. */
+  update(eye: THREE.Vector3, subject: number, hidden: boolean, sim?: Simulation, attempt: Attempt = (_, act) => act()) {
     if (!this.settling) {
       attempt('scenery', () => {
         this.sections.plan(eye.x, eye.z);
         this.sections.work(PER_FRAME);
       });
     }
+    this.card.next(hidden);
     // Hide fine detail that is too far away to see.
     for (const o of this.detail) o.visible = (o.userData.centre as THREE.Vector3).distanceTo(eye) < o.userData.reach + 250;
     attempt('ground', () => this.ground.update(eye));

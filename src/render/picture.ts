@@ -157,6 +157,21 @@ export class Picture {
   /** A new trip begins. */
   begin() { this.guard.begin(); }
 
+  /** Make the programs that draw something, before it is in the scene. The promise is kept when they are ready. */
+  compile(object: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera): Promise<unknown> {
+    const { renderer } = this;
+    const before = renderer.getRenderTarget();
+    // They differ by where the picture goes.
+    renderer.setRenderTarget(this.hdr);
+    try {
+      return renderer.compileAsync(object, camera, scene);
+    } catch {
+      return Promise.resolve(); // Drawing it will fail too, and says which object it is.
+    } finally {
+      renderer.setRenderTarget(before);
+    }
+  }
+
   /** Match the canvas. */
   resize() {
     const { width, height } = this.renderer.domElement;

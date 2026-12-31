@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { Building, SquareFile, Tunnel } from '../../route-file';
+import type { Simulation } from '../../sim/simulation';
 import type { Stretch } from '../geometry';
 import type { WorldData } from '../load';
 import type { Sight } from '../sight';
@@ -21,10 +22,10 @@ export interface Landmark {
   parts: (Stretch & { reach: number })[];
   /** Where its roof is over the line, from and to as northbound chainages: no poles stand there, and it hangs the wires itself */
   roofs?: [number, number][];
-  /** What stands in the way of a camera, as a square of the world says it: its roof as a deck, to go under with the train */
+  /** What stands in the way of a camera, as a square of the world says it: walls and other buildings that differ from the map, and a roof over the line as a deck, to go under with the train */
   sight?: Parameters<Sight['add']>[0];
-  /** Called for every picture, for things that move. Must cost next to nothing while the camera is far away. */
-  update?: (eye: THREE.Vector3) => void;
+  /** Called for every picture, for things that move. Must cost next to nothing while the camera is far away. `sim` is the trip being driven, if any. */
+  update?: (eye: THREE.Vector3, sim?: Simulation) => void;
 }
 
 /** By region, and fetched only with it. */

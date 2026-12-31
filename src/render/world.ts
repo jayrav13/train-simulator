@@ -5,6 +5,7 @@ import { buildings } from './buildings';
 import { cars } from './cars';
 import { catenary } from './catenary';
 import { free, freeMaterial, freeShapes, isShared, keepOnCard } from './free';
+import type { Simulation } from '../sim/simulation';
 import type { Making } from './geometry';
 import { Ground } from './ground';
 import { landmarks, type Landmark } from './landmarks';
@@ -189,7 +190,7 @@ export class World {
   }
 
   /** `subject` is the distance to what the camera must not lose behind trees, or 0. */
-  update(eye: THREE.Vector3, subject: number) {
+  update(eye: THREE.Vector3, subject: number, sim?: Simulation) {
     if (!this.settling) {
       this.sections.plan(eye.x, eye.z);
       this.sections.work(PER_FRAME);
@@ -198,6 +199,6 @@ export class World {
     for (const o of this.detail) o.visible = (o.userData.centre as THREE.Vector3).distanceTo(eye) < o.userData.reach + 250;
     this.ground.update(eye);
     this.trees.update(eye, subject);
-    for (const l of this.special) l.update?.(eye);
+    for (const l of this.special) l.update?.(eye, sim);
   }
 }

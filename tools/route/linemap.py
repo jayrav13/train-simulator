@@ -10,7 +10,7 @@ import json
 import math
 import subprocess
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import numpy as np
 from scipy.ndimage import label
@@ -64,7 +64,8 @@ def joined(ways):
         for _ in range(2):  # from its end, then turned round, from its start
             while True:
                 q = ways[i][-1]
-                others = [j for j in ends[q] if j != i and j not in gone]
+                # Those that have grown past this point since no longer end here.
+                others = [j for j in ends[q] if j != i and j not in gone and q in (ways[j][0], ways[j][-1])]
                 j = min(others, key=lambda j: turn(ways[i], ways[j]), default=None)
                 if j is None or turn(ways[i], ways[j]) > STRAIGHT:
                     break
@@ -76,6 +77,19 @@ def joined(ways):
     return [w for i, w in enumerate(ways) if i not in gone]
 
 
+def pieces(ways):
+    """Every stretch between two points, whichever way it runs, and how often it is there."""
+    return Counter(tuple(sorted(map(tuple, ab))) for w in ways for ab in zip(np.asarray(w).tolist(), np.asarray(w).tolist()[1:]))
+
+
+def one(ways):
+    """`joined`, making sure that no street was lost or made up."""
+    out = joined(ways)
+    if (made := pieces(out) - pieces(ways)) or pieces(ways) - pieces(out):
+        raise SystemExit(f"ROUTE INVALID\njoining the streets of the map made up {len(made)} pieces")
+    return out
+
+
 def streets(geometry):
     kinds = [[] for _ in SIZES]
     for way in json.loads((CACHE / "streets.json").read_text())["elements"]:
@@ -84,7 +98,7 @@ def streets(geometry):
             w = simple(geometry(way), SIZES[kind][1])
             if len(w) > 1 and (w != w[0]).any():
                 kinds[kind].append(w)
-    return [[simple(w, off) for w in joined(ways)] for ways, (_, off) in zip(kinds, SIZES)]
+    return [[simple(w, off) for w in one(ways)] for ways, (_, off) in zip(kinds, SIZES)]
 
 
 def far_heights(far):

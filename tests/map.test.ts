@@ -7,7 +7,7 @@ import type { RouteFile } from '../src/route-file';
 import { Driver } from '../src/sim/driver';
 import { Simulation } from '../src/sim/simulation';
 import { DT } from '../src/sim/train';
-import { placeNames, wrap, type Measure } from '../src/ui/map/names';
+import { named, placeNames, wrap, type Measure } from '../src/ui/map/names';
 import { describe, marks, standing, upcoming, type Drive } from '../src/ui/map/stops';
 import { around, look, place, scaleOf, SPAN, strength, widest, wish } from '../src/ui/map/view';
 
@@ -209,6 +209,16 @@ it('never lays one name over another, and never loses the next stop', () => {
   }
   // With the whole line on the map there is not room for all of them.
   expect(left).toBeGreaterThan(0);
+});
+
+it('names the next stop wherever its dot is, at the latest at the upper edge', () => {
+  for (const { width, height } of SIZES) for (let y = -10; y < height + 10; y += 0.5) for (const name of ['Rahway', 'Newark Penn Station']) {
+    if (!named(y, height)) continue;
+    const dot = { name, x: 50, y, kind: 'next' as const, note: 'Next stop', rank: 110 };
+    expect(placeNames(measure, [dot], { width, top: 6, bottom: height - 24, train: [50, 100] }, false), `${name} at ${y} of ${height}`).toHaveLength(1);
+  }
+  expect(named(-1, 300)).toBe(false);
+  expect(named(301, 300)).toBe(false);
 });
 
 it('begins a name beside the train, not under it', () => {

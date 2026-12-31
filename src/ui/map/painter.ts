@@ -1,13 +1,15 @@
 /** Draws the map on a canvas. */
 import type { Route, Station } from '../../sim/route';
 import { decode, patches, type MapFile, type Patch } from './data';
-import { FONT, isMain, NOTE, placeNames, wrap, type Dot, type Measure, type Room } from './names';
+import { FONT, isMain, named, NOTE, placeNames, wrap, type Dot, type Measure, type Room } from './names';
 import { marks, noteOf, type Drive, type Kind } from './stops';
 import { look, place, scaleOf, strength, type Size, type View } from './view';
 
 /** What the map of a region is drawn from. Made once, as making paths takes longer than drawing them. */
-export interface Art { streets: Drawn[][]; sides: Drawn[]; water: Path2D }
+export interface Art { streets: Drawn[][]; sides: Drawn[]; water: Water }
 type Drawn = Omit<Patch, 'ways'> & { path: Path2D };
+/** Its rings, whether each was in sight when last drawn, and those that were as one path: islands are holes only in a path they share with the water. */
+interface Water { rings: (Drawn & { shown: boolean })[]; path: Path2D }
 
 const INKS = ['ground', 'water', 'street', 'ahead', 'behind', 'name', 'quiet', 'note', 'mark', 'own', 'core'] as const;
 type Inks = Record<(typeof INKS)[number], string>;
@@ -26,8 +28,11 @@ function pathOf(ways: number[][], close = false): Path2D {
   }
   return path;
 }
+const waterOf = (text: string): Water => ({
+  rings: decode(text).flatMap((ring) => patches([ring])).map(({ ways, ...box }) => ({ ...box, path: pathOf(ways, true), shown: false })), path: new Path2D(),
+});
 const drawn = (text: string): Drawn[] => patches(decode(text)).map(({ ways, ...box }) => ({ ...box, path: pathOf(ways) }));
-export const artOf = (file: MapFile): Art => ({ streets: file.streets.map(drawn), sides: drawn(file.sides), water: pathOf(decode(file.water), true) });
+export const artOf = (file: MapFile): Art => ({ streets: file.streets.map(drawn), sides: drawn(file.sides), water: waterOf(file.water) });
 
 export interface Scene { sim: Drive & { route: Route }; art: Art; span: number; here: Station | null; next: Station | null; back: boolean }
 
@@ -78,7 +83,7 @@ export class Painter {
 
     // The next stop is further on than the map reaches: say so at its upper edge.
     let top = 6;
-    if (next && !dots.some((d) => d.kind === 'next')) {
+    if (next && !dots.some((d) => d.kind === 'next' && named(d.y, height))) {
       const font = `700 14px ${FONT}`;
       const { lines } = wrap(this.measure, next.name, width - 20, font);
       const high = lines.length * 16 + 25;
@@ -98,7 +103,7 @@ export class Painter {
     }
     const own = route.position(train.front);
     const spot = place(view, own.x, own.y);
-    this.names(dots.filter((d) => d.y > top - 2), { width, top, bottom: height - 24, train: spot }, view.m);
+    this.names(dots.filter((d) => named(d.y, height) && d.y > top - 2), { width, top, bottom: height - 24, train: spot }, view.m);
     this.train(...spot, view.nose + (back ? Math.PI : 0));
     this.scale(width - 10, height - 9, view.m);
     this.north(16, height - 17, view.up);
@@ -111,12 +116,22 @@ export class Painter {
     const [dx, dy] = [width / 2 - e, height / 2 - f];
     const [x, y] = [(a * dx + b * dy) * m * m, (b * dx - a * dy) * m * m];
     const reach = (Math.hypot(width, height) / 2) * m;
-    const stroke = (list: Drawn[]) => {
-      for (const p of list) if (p.x0 < x + reach && p.x1 > x - reach && p.y0 < y + reach && p.y1 > y - reach) ctx.stroke(p.path);
-    };
+    const inSight = (p: Drawn) => p.x0 < x + reach && p.x1 > x - reach && p.y0 < y + reach && p.y1 > y - reach;
+    const stroke = (list: Drawn[]) => { for (const p of list) if (inSight(p)) ctx.stroke(p.path); };
+    const { water } = art;
+    let changed = false;
+    for (const r of water.rings) {
+      const shown = inSight(r);
+      changed ||= shown !== r.shown;
+      r.shown = shown;
+    }
+    if (changed) {
+      water.path = new Path2D();
+      for (const r of water.rings) if (r.shown) water.path.addPath(r.path);
+    }
     ctx.lineJoin = ctx.lineCap = 'round';
     ctx.fillStyle = ink.water;
-    ctx.fill(art.water, 'evenodd');
+    ctx.fill(water.path, 'evenodd');
     ctx.strokeStyle = ink.street;
     strength(m).forEach((alpha, i) => {
       if (alpha <= 0.02) return;

@@ -368,8 +368,11 @@ async function main() {
     Object.assign(document.createElement('a'), { href: url, download: `train-simulator-log-${new Date().toISOString().slice(0, 16).replace(':', '')}.txt` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   });
-  /** Where it made way for Help, it comes back in its place. */
-  const toggleMap = () => { if (lineMap.aside) showHelp(); else lineMap.toggle(); };
+  /** Where it makes way for Help, asking for the map closes Help. */
+  const toggleMap = () => {
+    if (!lineMap.aside) lineMap.toggle();
+    if (lineMap.aside) showHelp();
+  };
   const zoomIn = () => lineMap.zoomIn();
   const zoomOut = () => lineMap.zoomOut();
   const followStop = () => lineMap.followStop();

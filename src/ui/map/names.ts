@@ -42,6 +42,9 @@ export interface Name {
 /** Where names may stand, and where the train is */
 export interface Room { width: number; top: number; bottom: number; train: [x: number, y: number] }
 
+/** Whether a dot at this height gets a name. The next stop is named at the upper edge instead where this says no, so both must ask here. */
+export const named = (y: number, height: number) => y > 4 && y < height;
+
 /** This and the next stop */
 export const isMain = (kind: Kind) => kind === 'here' || kind === 'next';
 export const NOTE = { font: `500 12px ${FONT}`, line: 15 };

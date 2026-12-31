@@ -52,6 +52,8 @@ export class LineMap {
     // Not for the camera behind it, nor for the zoom of the page
     this.panel.addEventListener('wheel', (e) => {
       e.preventDefault();
+      // A sideways scroll asks for nothing.
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
       this.zoom(Math.exp(clamp(e.deltaY, -120, 120) * 0.004));
     }, { passive: false });
     this.show();

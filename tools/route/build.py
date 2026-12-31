@@ -47,6 +47,11 @@ TURNOUT = 60  # length of the turning side of a switch, to where the tracks run 
 PARKED = 300  # parking bays and cars along streets are drawn this close to the line, m
 BUFFERS = 10  # between a train and the end of the track
 OVERPASS = 6.6  # underside of structures over the track, above the rail
+STOREY = 3.3  # of a building whose floors are counted on the map, m
+LARGE = 2500  # footprint of a building taken for a warehouse if nothing says otherwise, m2
+TALL = 4 * STOREY + 1  # no building this high has the walls of one, m
+LIVED_IN = {"house", "residential", "detached", "semidetached_house", "terrace", "static_caravan"}
+NO_WAREHOUSE = {*LIVED_IN, "apartments", "dormitory", "hotel", "office"}  # however large
 NEAR = 400.0  # near terrain extends this far from the track
 # Levels of the aerial photos (red, green, blue) that become black and white
 HAZE, BRIGHT = CONF["levels"]
@@ -661,9 +666,10 @@ def use(tags, area):
         return "roof"
     if t in ("garage", "garages", "shed", "greenhouse", "storage_tank"):
         return "shed"
-    if t in ("industrial", "warehouse") or area > 2500:
+    plain = t in ("industrial", "warehouse") or (area > LARGE and t not in NO_WAREHOUSE and "office" not in tags)
+    if plain and height(tags, area) < TALL:
         return "industrial"
-    if t in ("house", "residential", "detached", "semidetached_house", "terrace", "static_caravan") or (t == "yes" and area < 260):
+    if (t in LIVED_IN and area <= LARGE) or (t == "yes" and area < 260):
         return "house"
     return "commercial"
 
@@ -674,7 +680,7 @@ def height(tags, area):
         if "height" in tags:
             return float(tags["height"].split()[0])
         if "building:levels" in tags:
-            return float(tags["building:levels"]) * 3.3 + 1
+            return float(tags["building:levels"]) * STOREY + 1
     except ValueError:
         pass
     if tags["building"] in ("garage", "garages", "shed", "carport"):
@@ -1159,8 +1165,8 @@ def main():
     masts, hung, ended = scenery.supports(ref, wired, low, [*near_line, *piers, *crossed], shapes, lines, STEP, conf.get("wireReach", 15), road_decks, hall, steel, halls, conf.get("longBridge", 200))
     rail_blocks += scenery.crossbeams(masts, hung, ref, STEP, conf.get("longBridge", 200))
     bare = scenery.bare(masts, wired, tracks, ended, {k: project([v], [next(iter(stops.values()))[1]])[0, 1] for k, v in conf.get("unwired", {}).items()})
-    fences = scenery.fences(lines, [*near_line, *shapes, *decks, *crossed], [scenery.outline(d) for d in rail_decks], ground)
     painted, marks, walks = streets.streets(ways, geometry, lines, [scenery.outline(d) for d in rail_decks], shapes, crossed, lifted)
+    fences = scenery.fences(lines, [*near_line, *shapes, *decks, *crossed], [scenery.outline(d) for d in rail_decks], painted, ground)
     print(f"{sum(p.length for *_, p in painted) / 1000:.0f} km of streets and paths, {len(marks)} marked stretches, {len(walks)} crosswalks")
     plants = scenery.trees(sorted({(k[0] // 2, k[1] // 2) for k in keys}), tone, open_tree, ground,
                            [*footprints, *decks, *shapes, *crossed, *streets.ground(painted)])

@@ -35,6 +35,8 @@ TRUSS = 9.0  # room above the rails inside a lift span, as in src/render/steel.t
 TREE_REACH = 350.0
 TREE_CLEAR = 13.5  # no trunks closer to a track than this
 FENCE = 12.3  # from the nearest track
+FENCE_CLOSEST = 5.0  # to a track, where a street leaves less room
+VERGE = 1.0  # between a street and a fence: its kerb, and up to half a metre by which its drawn edge can be off
 EDGE_WIDTH = 5.0  # of a platform known only by its edge
 PLATFORM_GAP = 1.7  # platform edge to track centre
 
@@ -912,12 +914,33 @@ def bare(masts, wired, tracks, ended, until):
     return out
 
 
-def fences(lines, solid, bridges, ground):
+def fences(lines, solid, bridges, painted, ground):
+    """Fences along both edges of the railway. Where a street comes closer than that, they stand between it and the track."""
     edge = unary_union([x.buffer(FENCE) for x in lines]).simplify(0.3)
     ends = unary_union([Point(x.coords[i]).buffer(30) for x in lines for i in (0, -1)])
-    rim = unary_union([g.exterior for g in getattr(edge, "geoms", [edge])])
-    path = rim.difference(unary_union([*[s.buffer(1.5) for s in solid if s.distance(rim) < 2],
-                                       *[b.buffer(3) for b in bridges], ends]))
+    rails = unary_union(lines)
+    shapely.prepare(rails)
+    paved = [p.buffer(w / 2 + VERGE) for k, w, p in painted if k != streets.PATH and p.distance(rails) < FENCE + w]
+    tree = STRtree(paved)
+    rows = []
+    for g in getattr(edge, "geoms", [edge]):
+        xy, _ = resample(np.array(g.exterior.coords), 3)
+        # Straight out from the nearest track, up to the first street on the way
+        out = shapely.shortest_line(rails, points(xy))
+        foot = shapely.get_coordinates(out).reshape(-1, 2, 2)[:, 0]
+        room = np.full(len(xy), np.inf)
+        i, j = tree.query(out, predicate="intersects")
+        np.minimum.at(room, i, shapely.distance(points(foot[i]), shapely.intersection(out[i], tree.geometries[j])))
+        # The same over a few metres, so that it does not cut the corner of a street.
+        room = minimum_filter(np.minimum(room, FENCE), 5, mode="wrap")
+        xy = foot + (xy - foot) * (room / FENCE)[:, None]
+        free = room >= FENCE_CLOSEST
+        rows += [LineString(p) for p in np.split(xy, np.flatnonzero(np.diff(free)) + 1)[0 if free[0] else 1::2] if len(p) > 1]
+    line = unary_union(rows)
+    path = line.difference(unary_union([*[s.buffer(1.5) for s in solid if s.distance(line) < 2],
+                                        *[b.buffer(3) for b in bridges], *[p for p in paved if p.intersects(line)],
+                                        rails.buffer(FENCE_CLOSEST - 0.1), ends]))
+    path = shapely.line_merge(path)
     out = []
     for g in getattr(path, "geoms", [path]):
         if g.length < 12:

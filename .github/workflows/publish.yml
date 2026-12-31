@@ -20,7 +20,8 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Checks take up to 9, and each of two tries to deploy may take 10.
+    timeout-minutes: 35
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url || steps.again.outputs.page_url }}

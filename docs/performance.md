@@ -20,7 +20,7 @@ Numbers are from one strong computer (Apple M5 Max, headless Chrome, 1440 × 800
 - JavaScript times do not show what the card does. Read a pixel back (`readPixels`) to wait for it.
 - Nothing in the repository compares two versions within one page yet, or counts bytes on the card (#169). Without such a tool calculate, and say what should be measured.
 - One browser at a time, muted, at low priority, and never while somebody plays on the same computer.
-- Download sizes come from the published site: the dev server neither compresses nor bundles.
+- Download sizes come from the published site: the dev server neither compresses nor bundles, and keeps nothing in the browser.
 
 ## The parts
 
@@ -33,7 +33,7 @@ Numbers are from one strong computer (Apple M5 Max, headless Chrome, 1440 × 800
 | Shader programs | `programs` in `world.ts` | made before a thing is in the scene; everything else being built waits too, 30 frames at most for each new material | A new light, or one that starts to cast shadows, makes every lit material new |
 | Land | `src/render/ground.ts`, `streets.ts` | the largest part of memory | Photos are 21 MB each on the card, the far photo of New Jersey 456 MB |
 | Trees, cars, buildings, track | `trees.ts`, `cars.ts`, `buildings.ts`, `track.ts` | short steps, few bytes | Small detail built far beyond where it is seen |
-| Stations by hand | `src/render/landmarks` | 60 to 80 draw calls each; pictures 36 MB Secaucus, 20 Newark, 12 New York (c) | All pictures drawn in one step |
+| Stations by hand | `src/render/landmarks` | 60 to 80 draw calls each; pictures 36 MB Secaucus, 20 Newark, 12 New York, 10 New Brunswick (c) | All pictures drawn in one step. `replaces` is asked for every building of the region: distance first |
 | Finished picture | `src/render/picture.ts`, `sky.ts` | 60 bytes for each pixel (c); shadow map 168 MB, 34 of it unused but needed by three.js | A new target or attachment nobody reads |
 | Dials and menus | `src/ui` | one or two texts change a frame | Reading a layout back inside the loop |
 | Cameras | `src/render/cameras.ts`, `sight.ts` | 0.1 ms, 0.2 at 99 % | A search over solids that does not narrow them first with `sight.around`; the frame in which camera 3 picks a new place |
@@ -79,6 +79,9 @@ Numbers are from one strong computer (Apple M5 Max, headless Chrome, 1440 × 800
 
 **Files**
 - What is added to `loadWorld` or to `files` in `build.py` holds up every first picture. Can it go in the squares?
+- The order at the start: what the region always needs, then the squares and sharp photos around the train (`firstFiles` in `world.ts`), while the world is still being made. Small photos come last. A new thing the first picture waits for belongs in that list.
+- After a publish a returning player downloads only what changed, and the page with its code, about 0.4 MB (`src/files.ts`). The host marks everything as new with each publish and lets browsers keep it for ten minutes, so a file fetched without `bytesOf` comes again every time. How long a browser keeps files is up to the browser.
+- A map build that writes the same land in other bytes costs every player that download: keep its output the same where nothing changed.
 - If `data/published.json` changes: size of each changed region, its largest square (726 kB in New Jersey), `far.webp` and `route.json`.
 - A station made by hand stays behind `import()`.
 - What fails to load is asked for again, and must not keep the trip from starting. Aerial photos are, five times at most (`AGAIN` in `ground.ts`).

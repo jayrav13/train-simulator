@@ -35,6 +35,7 @@ const name = (f: string) => relative('src', f).replace(/\.ts$/, '').replaceAll('
 
 // Other checkouts of this project, where agents work, have tests of their own.
 export default mergeConfig(base, defineConfig({
-  test: { exclude: [...configDefaults.exclude, '.claude/**'] },
+  // GitHub's computers can be several times slower than usual, and a test that is only slow must not stop a publish.
+  test: { exclude: [...configDefaults.exclude, '.claude/**'], testTimeout: 30_000 },
   plugins: process.argv.includes('run') ? [plainModules()] : [],
 }));

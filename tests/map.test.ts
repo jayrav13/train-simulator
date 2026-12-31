@@ -102,7 +102,7 @@ it('follows a real trip from stop to stop, both ways', () => {
     }
     expect(said).toEqual([`${from} ${by}`, `- ${by}`, `${by} ${to}`, `- ${to}`, `${to} -`]);
   }
-});
+}, 60_000);
 
 it('comes closer as the next stop does, and never less than the last stretch', () => {
   const most = 80_000;

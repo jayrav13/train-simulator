@@ -42,6 +42,21 @@ describe.each(REGIONS)('$name', ({ id }) => {
     expect(buried).toEqual([]);
   });
 
+  it('keeps the ground below the surface of every platform', () => {
+    const through: string[] = [];
+    for (const p of squares.flatMap((s) => s.platforms)) {
+      if (p.hall) continue;
+      for (const piece of p.top) {
+        const middle = [0, 1, 2].map((k) => piece.reduce((t, c) => t + c[k], 0) / piece.length);
+        for (const [x, y, z] of [middle, ...piece]) {
+          const above = ground(x, y) - z - file.look.platformHeight;
+          if (above > -0.1) through.push(`${p.name} at ${x.toFixed(0)}, ${y.toFixed(0)}: ${above.toFixed(1)} m`);
+        }
+      }
+    }
+    expect(through).toEqual([]);
+  });
+
   it('leaves the mouths of tunnels open, with the land low on one side and over the roof on the other', () => {
     for (const [i, m] of mouthsOf({ file, line }).entries()) {
       const sides = [-1, 1].map((way) => {

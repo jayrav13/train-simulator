@@ -5,7 +5,7 @@ import numpy as np
 from shapely import LineString, Point, STRtree, box, get_num_coordinates, intersects, points, polygons, prepare, unary_union
 
 LANE = 3.4
-ROAD, SERVICE, PATH = 0, 1, 2  # with kerbs, without, and for walking
+ROAD, SERVICE, PATH, BARE = 0, 1, 2, 3  # with kerbs, without, for walking, and where nothing is painted
 # Without a lane count: lanes, and space beside the lanes, m. Parked cars stand in the wide ones.
 CLASS = {"motorway": (3, 5), "trunk": (2, 3), "primary": (2, 2.5), "secondary": (2, 2.5), "tertiary": (2, 3.5),
          "unclassified": (2, 3), "residential": (2, 3.4), "living_street": (2, 0), "road": (2, 1),

@@ -86,7 +86,7 @@ export interface SquareFile {
   /** Roads and paths across the rails. `gates` are the lowered arms, each [x, y, angle, length, height] from its post;
    *  `tracks` the pieces of track that lie in it, along the middle at the height of the rails. */
   crossings: (Deck & { tracks: [x: number, y: number, z: number][][]; gates: [x: number, y: number, angle: number, length: number, z: number][] })[];
-  /** Streets, driveways and paths to paint on the ground: kind (0 street, 1 driveway or car park, 2 path), width, and
+  /** Streets, driveways and paths to paint on the ground: kind (0 street, 1 driveway or car park, 2 path, 3 nothing, over the others), width, and
    *  then x and y of each point. All in decimetres, from the south-west corner of the square. */
   streets: number[][];
   /** Streets with lines on them: lanes, 1 if one way, 1 if the edges have lines, and then points as above */
@@ -102,6 +102,10 @@ export interface SquareFile {
   tunnels: Tunnel[];
   /** Ground points along each fence */
   fences: [number, number, number][][];
+  /** Where a wall between a street and the bank of the line cuts the squares of the ground: chunk x and y, the pieces of
+   *  those squares as [column, row, then x, y and height of each corner], and the walls, with the street on the left, as
+   *  [column, row, then x, y, foot and top at either end]. In centimetres, x and y from the corner of the square. Only where there are any. */
+  cuts?: [x: number, y: number, pieces: number[][], walls: number[][]][];
   /** Chunk x, chunk y and first height of each terrain chunk */
   ground: [number, number, number][];
   /** `low` is the lowest ground under a tree. Each chunk: x, y and number of trees. */

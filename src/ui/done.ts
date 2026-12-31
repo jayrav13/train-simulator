@@ -1,20 +1,7 @@
-import { stationOf, type Journey } from '../network';
-import { regionOf } from '../regions';
-import { SCORE } from '../sim/config';
-import type { Drive, Result, Stop } from '../sim/score';
-import { duration, lateness, offMark } from './units';
-
-/** How a stop went: against the timetable, and against the mark. */
-export const stopNotes = ({ late, off }: Stop) => (off === null ? ['', 'Missed'] : [lateness(late), offMark(off)]);
-
-const kWh = (joules: number) => `${Math.round(joules / 3.6e6)} kWh`;
-
-/** Speeding, automatic stops and energy, in a few words each. */
-export const driveNotes = ({ over, stopped, used, returned }: Drive) => [
-  over < 1 ? 'No speeding' : `${duration(over)} over the track limit`,
-  stopped === 0 ? 'No automatic stops' : stopped === 1 ? '1 automatic stop' : `${stopped} automatic stops`,
-  `${kWh(used)} used, ${kWh(returned)} returned by braking`,
-];
+import type { Arrival } from './arrival';
+import { CROWD, lineOf, partsOf, pastOf } from './arrival-view';
+import { make } from './make';
+import { GRADES, mark } from './stop-marks';
 
 /** Offers a run back at the end of the line, in open mode. */
 export class TurnScreen {
@@ -44,54 +31,62 @@ export class TurnScreen {
   }
 }
 
-/** The screen shown when a trip is finished. */
+/** The screen shown when a trip is finished: the run as the line it ran over, with its score and those before. */
 export class DoneScreen {
   private readonly dialog = document.querySelector<HTMLDialogElement>('#done')!;
   private readonly title = this.dialog.querySelector<HTMLElement>('h1')!;
   private showing = false;
+  private read: (() => Arrival) | null = null;
 
-  constructor(retry: () => void, menu: () => void) {
+  /** `career` opens over this screen, which is still there when it closes. */
+  constructor(retry: () => void, menu: () => void, career: () => void) {
     // Closing it any other way, such as with Escape, leaves the player driving on without a score.
     this.dialog.addEventListener('close', () => {
       this.showing = false;
       if (this.dialog.returnValue === 'retry') retry();
       else if (this.dialog.returnValue === 'menu') menu();
     });
+    // Escape held down to leave Career closes Career only.
+    this.dialog.addEventListener('keydown', (e) => { if (e.code === 'Escape' && e.repeat) e.preventDefault(); });
+    this.dialog.querySelector('[data-done=career]')!.addEventListener('click', career);
   }
 
   /** Stays true until the choice has been acted on. */
   get open() { return this.showing; }
 
-  /** `best` is the top score before this trip; `saved` is false for trips that do not count. */
-  show(line: Journey, r: Result, best: number | null, saved: boolean) {
-    const set = (key: string, text: string) => { this.dialog.querySelector(`[data-done=${key}]`)!.textContent = text; };
-    const nameOf = (id: string) => stationOf(regionOf(line.region), id)?.name ?? id;
-    this.title.textContent = `Arrived at ${nameOf(line.to)}`;
-    set('total', String(r.total));
-    set('best', !saved ? 'Not saved: the autopilot drove part of this trip'
-      : best === null ? 'Your first score on this line'
-        : r.total > best ? `New top score, up from ${best}`
-          : r.total === best ? 'Equals your top score' : `Your top score is ${best}`);
-    set('timeNote', `${duration(r.seconds)}, ${lateness(r.late).toLowerCase()}`);
-    set('smoothNote', r.smooth >= SCORE.smooth * 0.9 ? 'A gentle ride' : r.smooth >= SCORE.smooth * 0.6 ? 'Some rough moments' : 'A rough ride');
-    const several = r.stops.length > 1;
-    set('stopNote', several ? `Average of ${r.stops.length} stops` : offMark(r.off));
-    const table = this.dialog.querySelector<HTMLTableElement>('[data-done=stops]')!;
-    table.hidden = !several;
-    table.replaceChildren();
-    if (several) for (const s of r.stops) {
-      const row = table.insertRow();
-      for (const text of [nameOf(s.station), ...stopNotes(s)]) row.insertCell().textContent = text;
-    }
-    for (const part of ['time', 'smooth', 'stop'] as const) {
-      set(part, `${r[part]} of ${SCORE[part]}`);
-      this.dialog.querySelector<HTMLElement>(`[data-done=${part}Bar]`)!.style.width = `${(r[part] / SCORE[part]) * 100}%`;
-    }
-    set('drive', r.drive ? driveNotes(r.drive).join(' · ') : '');
+  /** `read` works out what to say, now and again when trips may have been imported. */
+  show(read: () => Arrival) {
+    this.read = read;
+    this.draw(true);
     this.dialog.returnValue = '';
     this.showing = true;
     this.dialog.showModal();
     // Not a button, so that a driving key pressed late does not dismiss the score.
     this.title.focus();
+  }
+
+  /** Career has closed over it. */
+  renew() { if (this.dialog.open) this.draw(false); }
+
+  /** Make way for a trip picked in Career. */
+  leave() { if (this.dialog.open) this.dialog.close(); }
+
+  /** `fresh` is whether a 100 gets its moment. */
+  private draw(fresh: boolean) {
+    const a = this.read!();
+    const part = (key: string) => this.dialog.querySelector<HTMLElement>(`[data-done=${key}]`)!;
+    this.title.textContent = a.title;
+    for (const key of ['about', 'rank', 'note', 'warning', 'tip', 'drive'] as const) part(key).textContent = a[key];
+    part('warning').hidden = !a.warning;
+    part('total').replaceChildren(make('b', String(a.total)), ...(a.full ? [mark(GRADES[0])] : []));
+    part('total').setAttribute('aria-label', `${a.total} out of 100`);
+    part('line').replaceChildren(...lineOf(a));
+    part('parts').replaceChildren(...partsOf(a));
+    part('past').replaceChildren(...pastOf(a));
+    this.dialog.classList.toggle('full', a.full);
+    this.dialog.classList.toggle('fresh', fresh);
+    this.dialog.classList.toggle('crowd', a.places.length > CROWD);
+    this.dialog.classList.toggle('rows', a.places.filter((p) => p.stop).length > 1);
+    part('sheet').scrollTop = 0;
   }
 }

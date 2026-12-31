@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Train } from '../sim/train';
-import { clearOrbit, orbitPlace, trackside, type Offset, type Orbit, type Place, type Sight } from './sight';
+import { clearOrbit, orbitPlace, runsThrough, trackside, type Offset, type Orbit, type Place, type Sight } from './sight';
 import type { TrainView } from './train-view';
 
 /** Beyond this the chase view is an overview, and is left where the player put it, m. */
@@ -46,6 +46,8 @@ export class Cameras {
   /** Chainages of the wire supports, in order */
   private masts: number[] = [];
   private sight: Sight | null = null;
+  /** Where this trip runs through steel bridges, by their outline, as chainages */
+  private runs = new WeakMap<object, [number, number] | null>();
   private toTrack: (x: number, y: number) => number = () => Infinity;
 
   constructor(readonly camera: THREE.PerspectiveCamera, el: HTMLElement) {
@@ -113,7 +115,14 @@ export class Cameras {
     if (anew || !this.sight.spanned(shown)) {
       this.over = wanted[2] > HIGH && (wanted[2] > 0.5 * Math.hypot(wanted[0], wanted[1]) || orbit.distance > FAR);
     }
-    const need = this.sight.duck(focus, [fx, fy], wanted, low, this.over);
+    // An overview stays where the player put it: from there one looks through the bars of a steel bridge.
+    const through = orbit.distance > FAR ? undefined : (outline: [number, number][]): [number, number] | null => {
+      let runs = this.runs.get(outline);
+      if (runs === undefined) this.runs.set(outline, runs = runsThrough(train.route, outline));
+      const here = train.front - MIDDLE;
+      return runs && [runs[0] - here, runs[1] - here];
+    };
+    const need = this.sight.duck(focus, [fx, fy], wanted, low, this.over, through);
     // The train reaches a bridge more slowly than this; it only softens a drag, a scroll or a curve.
     this.low = anew ? need : this.low + THREE.MathUtils.clamp(need - this.low, -2 * dt, 3 * dt);
     return part();
@@ -122,6 +131,7 @@ export class Cameras {
   /** Start again beside another train. */
   begin(masts: number[], sight: Sight, toTrack: (x: number, y: number) => number) {
     this.sight = sight;
+    this.runs = new WeakMap();
     this.toTrack = toTrack;
     this.mode = 'chase';
     this.masts = masts;

@@ -11,8 +11,9 @@ body { margin: 0; overflow: hidden; background: #b9cfe0; color: #f2f4f5; font: 1
 #loading progress[hidden] { display: none; }
 #loading p { margin: 0; min-height: 1.4em; color: #cfd6da; }
 .panel { border: 1px solid #ffffff24; border-radius: 12px; background: #11171ce6; }
-button { padding: 7px 8px 7px 14px; font: 600 14px system-ui, sans-serif; color: inherit; background: #11171ccc; border: 1px solid #ffffff33; border-radius: 8px; cursor: pointer; }
+button { padding: 8px 16px; font: 600 14px system-ui, sans-serif; color: inherit; background: #11171ccc; border: 1px solid #ffffff33; border-radius: 8px; cursor: pointer; }
 button:hover, button[aria-expanded=true] { background: #2b3741; }
+button:has(kbd) { padding-right: 10px; }
 button kbd { margin: 0 0 0 6px; }
 .sounds svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .sounds .horn { fill: currentColor; }
@@ -60,26 +61,25 @@ kbd { display: inline-block; min-width: 24px; padding: 3px 6px; margin-right: 4p
 
 #trips, #done, #turn { width: min(560px, 94vw); padding: 26px 30px 22px; color: #e9edef; background: #161d23f2; border: 1px solid #ffffff26; border-radius: 12px; }
 #trips header { position: static; display: flex; align-items: center; justify-content: space-between; padding: 0; background: none; border: 0; }
-#trips header button { padding: 6px 14px; font-size: 14px; }
 #trips::backdrop, #done::backdrop, #turn::backdrop { background: #0006; }
 #trips h1, #done h1, #turn h1 { margin: 0; font-size: 26px; }
 #trips .note, #done .note, #turn .note { margin: 6px 0 0; color: #cfd6da; }
-.regions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 20px; margin: 20px 0 0; padding: 0; border: 0; }
+.regions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin: 20px 0 0; padding: 0; border: 0; }
 .regions legend { padding: 0 0 8px; font-size: 13px; font-weight: 600; color: #aeb8bf; }
-.regions label { display: flex; align-items: center; gap: 10px; padding: 11px 12px; font-size: 16px; border: 1px solid #ffffff26; border-radius: 8px; cursor: pointer; }
+.regions label { display: flex; align-items: center; gap: 10px; padding: 12px 10px 12px 14px; font-size: 16px; border: 1px solid #ffffff26; border-radius: 8px; cursor: pointer; }
 .regions label:hover { background: #ffffff0f; }
 .regions label:has(:checked) { background: #24435a; border-color: #7fc4f5; }
 :is(.regions, .map) label:has(:focus-visible) { outline: 2px solid #fff; outline-offset: 2px; }
 .regions[hidden] { display: none; }
 [data-trips=region] { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 10px; }
-[data-trips=region] label { gap: 7px; padding-inline: 8px 4px; font-size: 14px; }
+[data-trips=region] label { gap: 10px; padding-inline: 12px 8px; font-size: 14px; }
 .regions small { display: block; font-size: 12px; color: #cfd6da; }
 #trips input { color-scheme: dark; margin: 0; accent-color: #7fc4f5; outline: none; }
 /* The line, with a dot for each station: start on the left, destination on the right */
 .heads { display: grid; grid-template-columns: 1fr auto 56px; gap: 8px; margin: 20px 0 6px; font-size: 13px; font-weight: 600; color: #aeb8bf; }
 .heads :last-child { text-align: center; }
-.map { max-height: min(46vh, 460px); overflow-y: auto; border: 1px solid #ffffff26; border-radius: 8px; }
-.station { display: grid; grid-template-columns: 48px 26px 1fr auto 56px; align-items: center; height: 44px; font-size: 16px; }
+.map { display: flex; flex-direction: column; overflow-y: auto; border: 1px solid #ffffff26; border-radius: 8px; }
+.station { display: grid; grid-template-columns: 48px 26px 1fr auto 56px; align-items: center; flex: 0 1 44px; min-height: 29px; font-size: 16px; }
 .station label { display: grid; place-items: center; height: 36px; border-radius: 6px; cursor: pointer; }
 .station label:hover { background: #ffffff14; }
 .station input { width: 18px; height: 18px; }
@@ -97,7 +97,7 @@ kbd { display: inline-block; min-width: 24px; padding: 3px 6px; margin-right: 4p
 #trips footer { margin-top: 20px; }
 #trips footer, #done footer, #turn footer { position: static; display: flex; align-items: center; gap: 10px; padding: 0; background: none; font-size: 14px; }
 #trips footer p { flex: 1; white-space: pre-line; margin: 0; color: #cfd6da; }
-#trips footer button, #done footer button, #turn footer button { padding: 10px 18px; font-size: 16px; }
+#trips footer button, #done footer button, #turn footer button { padding: 11px 22px; font-size: 16px; }
 button.main { color: #10202b; background: #8fd0fb; border-color: transparent; }
 button.main:hover { background: #b5e0fd; }
 dialog button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
@@ -106,8 +106,8 @@ dialog button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 #turn footer button { white-space: nowrap; }
 #career .columns { grid-template-columns: 300px 1fr; }
 #career nav { gap: 4px; padding-inline: 12px; }
-#career nav h2 { margin: 14px 12px 4px; font-size: 13px; font-weight: 600; color: #aeb8bf; }
-#career nav button { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 12px; font-weight: 400; text-align: left; background: none; border-color: transparent; }
+#career nav h2 { margin: 14px 16px 4px; font-size: 13px; font-weight: 600; color: #aeb8bf; }
+#career nav button { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; font-weight: 400; text-align: left; background: none; border-color: transparent; }
 #career nav button:hover { background: #ffffff14; }
 #career nav [aria-current] { background: #24435a; border-color: #7fc4f5; }
 #career nav small { display: block; font-size: 12px; color: #aeb8bf; }
@@ -250,30 +250,30 @@ body > footer { position: fixed; right: var(--edge); bottom: 4px; font-size: 11p
 body > footer a { color: inherit; }
 
 /* The menu: a first page with little on it, and a page each for settings and help */
-#menu { width: 340px; height: calc(100vh - 2 * var(--edge)); max-height: none; margin: var(--edge) var(--edge) 0 auto; padding: 16px 18px; overflow-y: auto; color: #fff; background: #11171c; border: 1px solid #ffffff24; border-radius: 12px; }
+#menu { width: 360px; height: calc(100vh - 2 * var(--edge)); max-height: none; margin: var(--edge) var(--edge) 0 auto; padding: 18px 20px; overflow-y: auto; color: #fff; background: #11171c; border: 1px solid #ffffff24; border-radius: 12px; }
 #menu::backdrop { background: #0008; }
-#menu section { display: flex; flex-direction: column; gap: 8px; min-height: 100%; }
+#menu section { display: flex; flex-direction: column; gap: 10px; min-height: 100%; }
 #menu section[hidden], #menu p[hidden] { display: none; }
 #menu header { display: flex; align-items: center; justify-content: space-between; }
 #menu h1 { margin: 0; font-size: 22px; }
 #menu :is(h2, legend) { padding: 0; font-size: 13px; font-weight: 600; color: #b7c1c7; }
-#menu h2 { margin: 10px 0 0; }
+#menu h2 { margin: 14px 0 0; }
 #menu .back + h2 { margin-top: 0; }
 #menu p { margin: 0; font-size: 13px; color: #dbe1e5; }
-#menu .about { margin-bottom: 10px; text-wrap: balance; }
+#menu .about { margin-bottom: 14px; text-wrap: balance; }
 #menu .about p:first-child { font-size: 15px; color: #fff; }
-#menu button { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 10px 0 14px; font-size: 15px; text-align: left; background: #1d262d; border-color: transparent; }
+#menu button { display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 0 16px 0 18px; font-size: 15px; text-align: left; background: #1d262d; border-color: transparent; }
 #menu button:hover { background: #2b3741; }
 #menu button small { display: block; font-size: 13px; font-weight: 400; color: #c3ccd2; }
-#menu button.main { justify-content: center; padding-inline: 14px; background: #8fd0fb; }
+#menu button.main { justify-content: center; padding-inline: 18px; background: #8fd0fb; }
 #menu button.main:hover { background: #b5e0fd; }
-#menu header button { min-height: 40px; }
+#menu header button { min-height: 44px; }
 /* Keys are there to be found, not to catch the eye. */
 #menu kbd { min-width: 16px; margin: 0 0 0 auto; padding-inline: 2px; font-family: inherit; color: #b7c1c7; background: none; border-color: transparent; }
 /* The rest of the page is at its foot */
 #menu .low { margin-top: auto; }
 #menu .door::after { content: ''; flex: none; width: 8px; height: 8px; margin: 0 6px 0 auto; border: solid #b7c1c7; border-width: 2px 2px 0 0; rotate: 45deg; }
-#menu .back { align-self: flex-start; min-height: 40px; padding-left: 8px; font-size: 20px; background: none; }
+#menu .back { align-self: flex-start; min-height: 44px; padding-left: 8px; font-size: 20px; background: none; }
 #menu .back:hover { background: #2b3741; }
 #menu .back::before { content: ''; width: 9px; height: 9px; margin-right: 2px; border: solid #8fd0fb; border-width: 0 0 2px 2px; rotate: 45deg; }
 #menu .switch i { flex: none; width: 34px; height: 20px; margin-left: auto; padding: 3px; border-radius: 10px; background: #56636c; }
@@ -282,20 +282,20 @@ body > footer a { color: inherit; }
 #menu .switch:is([aria-pressed=true], [aria-checked=true]) i { background: #3f93cc; }
 #menu .switch:is([aria-pressed=true], [aria-checked=true]) i::after { margin-left: 14px; }
 #menu .switch kbd { margin-left: 0; }
-#menu .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#menu .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 #menu .pair[hidden] { display: none; }
-#menu :is(.pair, .volume) button { min-height: 40px; }
-#menu .sounds { gap: 6px; padding-left: 10px; }
+#menu :is(.pair, .volume) button { min-height: 50px; }
+#menu .sounds { gap: 8px; padding-inline: 14px 10px; }
 #menu .sounds[aria-pressed=false] { color: #ffb02e; }
-#menu .volume { display: grid; grid-template-columns: 124px minmax(0, 1fr) 42px; align-items: center; gap: 10px; }
+#menu .volume { display: grid; grid-template-columns: 138px minmax(0, 1fr) 42px; align-items: center; gap: 10px; }
 #menu .volume input { width: 100%; height: 24px; margin: 0; color-scheme: dark; accent-color: #8fd0fb; border-radius: 6px; cursor: pointer; }
 #menu .volume input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 #menu .volume input.muted { opacity: .55; }
 #menu .volume output { font-weight: 600; text-align: right; }
 #menu .volume .muted + output { color: #ffb02e; }
-#menu fieldset { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 10px 0; padding: 0; border: 0; }
-#menu legend { display: flex; width: 100%; padding-bottom: 6px; }
-#menu label { position: relative; display: grid; place-items: center; min-height: 40px; font-size: 15px; font-weight: 600; border: 1px solid #ffffff33; border-radius: 8px; background: #1d262d; cursor: pointer; }
+#menu fieldset { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0; padding: 0; border: 0; }
+#menu legend { display: flex; width: 100%; padding-bottom: 8px; }
+#menu label { position: relative; display: grid; place-items: center; min-height: 50px; font-size: 15px; font-weight: 600; border: 1px solid #ffffff33; border-radius: 8px; background: #1d262d; cursor: pointer; }
 #menu label:hover { background: #2b3741; }
 #menu label:has(:checked) { background: #24435a; border-color: #7fc4f5; }
 #menu label:has(:focus-visible) { outline: 2px solid #fff; outline-offset: 2px; }
@@ -368,14 +368,16 @@ body > footer a { color: inherit; }
   .regions, .heads, #trips footer { margin-top: 11px; }
   .regions legend { padding-bottom: 4px; }
   .regions label { padding-block: 6px; }
-  .station { height: 36px; }
   #menu { padding-block: 12px; }
-  #menu button { min-height: 42px; }
+  #menu section { gap: 8px; }
+  #menu .about { margin-bottom: 6px; }
+  #menu fieldset { margin-block: 8px; }
+  #menu button { min-height: 50px; }
+  #menu :is(label, .pair button, .volume button) { min-height: 44px; }
 }
 @media (max-height: 640px) {
   #trips { padding-block: 10px; }
   .regions, .heads, #trips footer { margin-top: 8px; }
-  .station { height: 32px; }
   #trips footer p { font-size: 13px; }
 }
 /* The main menu: choices on the left, the line on the right, which scrolls if it is longer than the window. */
@@ -383,7 +385,7 @@ body > footer a { color: inherit; }
 #trips[open] { display: flex; flex-direction: column; }
 #trips form {
   flex: 0 1 auto; min-height: 0; display: grid; column-gap: 26px;
-  grid-template: 'head head' auto 'note note' auto 'mode line' auto 'region line' auto 'pattern line' auto 'foot line' minmax(min-content, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
+  grid-template: 'head head' auto 'note note' auto 'mode line' auto 'region line' auto 'pattern line' auto 'foot line' minmax(auto, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
 }
 #trips header { grid-area: head; }
 #trips .note { grid-area: note; }
@@ -393,7 +395,7 @@ body > footer a { color: inherit; }
 #trips footer { grid-area: foot; align-self: end; flex-wrap: wrap; justify-content: flex-end; }
 #trips footer p { flex: 1 0 100%; }
 #trips .line { grid-area: line; min-height: 0; display: flex; flex-direction: column; }
-#trips .map { flex: 0 1 auto; min-height: 0; max-height: none; }
+#trips .map { flex: 0 1 auto; min-height: 0; }
 .station label { height: min(36px, 100%); }
 /* The buttons stay in view when many stops make the report taller than the window. */
 #done footer { position: sticky; bottom: -22px; margin-inline: -30px; padding: 12px 30px 22px; margin-bottom: -22px; background: #161d23; }

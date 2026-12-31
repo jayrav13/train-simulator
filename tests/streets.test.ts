@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { REGIONS } from '../src/regions';
-import { BAY, bayRow, corners, distances, pairs, REACH, SIZE, split, surface, walk } from '../src/render/streets';
+import { BAY, bayRow, corners, distances, paint, pairs, REACH, SIZE, split, surface, walk, waysOf } from '../src/render/streets';
+import type { RouteFile } from '../src/route-file';
+import type { Square } from '../src/render/world-file';
 import { readRegion } from './world';
 
 it('walks a line in even steps, with the direction at each', () => {
@@ -14,7 +16,7 @@ it('walks a line in even steps, with the direction at each', () => {
 describe('the picture of the streets', () => {
   const CHUNK = 500;
   const make = (ways: number[][], x0 = 0, y0 = 0) => {
-    const making = distances(ways, x0, y0, CHUNK);
+    const making = distances(waysOf(ways), x0, y0, CHUNK);
     let step = making.next();
     while (!step.done) step = making.next();
     return step.value;
@@ -28,6 +30,8 @@ describe('the picture of the streets', () => {
     const value = (at(0, 0) * (1 - p) + at(1, 0) * p) * (1 - q) + (at(0, 1) * (1 - p) + at(1, 1) * p) * q;
     return (value - 0.5) * 2 * REACH * (CHUNK / (SIZE - 1));
   };
+
+  const pairsBack = (p: number[]) => p.flatMap((_, i) => (i % 2 ? [] : [p[p.length - 2 - i], p[p.length - 1 - i]]));
 
   it('keeps straight edges straight, whichever way they run', () => {
     for (const degrees of [0, 1, 5, 21.7, 45, 70, 89, 90, 135]) {
@@ -54,6 +58,43 @@ describe('the picture of the streets', () => {
     expect(read(data, 102, 300, 2)).toBeGreaterThan(2);
     expect(read(data, 204, 97)).toBeCloseTo(0, 1);
     expect(read(data, 200, 100)).toBeGreaterThan(2.8);
+  });
+
+  it('joins flat ends that meet, also of ways that differ in width, without a crack', () => {
+    for (const [kind, channel, one, two] of [[1, 2, 32, 32], [2, 1, 18, 18], [2, 1, 18, 30], [2, 1, 30, 18]]) {
+      // At a slight bend, between two points of the picture
+      const data = make([[kind, one, 1000, 1000, 2005, 1003], [kind, two, 3000, 1030, 2005, 1003]])!;
+      const whole = make([[kind, Math.min(one, two), 1000, 1000, 2005, 1003, 3000, 1030]])!;
+      for (let x = 198; x < 203; x += 0.1) expect(read(data, x, 100.3, channel)).toBeGreaterThan(read(whole, x, 100.3, channel) - 0.02);
+      // The wider one still ends where it ends.
+      const past = one > two ? 201.6 : 199.4;
+      if (one !== two) expect(read(data, past, 101.7, channel)).toBeLessThan(0);
+    }
+  });
+
+  it('keeps the flat end of a way whose twin starts at the same place', () => {
+    const data = make([[1, 60, 1000, 1000, 2000, 1000], [1, 60, 1000, 1000, 2000, 1010]])!;
+    expect(read(data, 98, 100, 2)).toBeLessThan(-REACH * 0.9);
+  });
+
+  it('ends flat also where the last bit of a way is short', () => {
+    for (const bits of [[1005, 1000], [1002, 1000, 1005, 1000, 1010, 1001]]) {
+      const [first, last] = [[1, 55, 1000, 1000, ...bits, 2000, 1000], [1, 55, 2000, 1000, ...pairsBack(bits), 1000, 1000]];
+      for (const way of [first, last]) {
+        const data = make([way])!;
+        for (const y of [98, 99, 100, 101, 102]) expect(read(data, 98, y, 2)).toBeLessThan(-REACH * 0.9);
+        expect(read(data, 102, 100, 2)).toBeGreaterThan(1.8);
+      }
+    }
+  });
+
+  it('forgets a picture once the graphics card has it', () => {
+    const square = { streets: [[0, 100, 0, 1000, 5000, 1000]], ground: [{ key: '0_0' }] } as unknown as Square;
+    const file = { terrain: { chunk: CHUNK }, world: { square: 1000 } } as RouteFile;
+    const made = [...paint(square, [0, 0], file)].find((x) => x)!;
+    expect(made.texture.image.data).toHaveLength(SIZE * SIZE * 4);
+    made.texture.onUpdate!(made.texture);
+    expect(made.texture.image).toMatchObject({ data: null, width: SIZE, height: SIZE });
   });
 
   it('leaves nothing on top of a wall, and no picture where there is no way', () => {

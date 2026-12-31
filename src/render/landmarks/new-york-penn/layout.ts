@@ -58,12 +58,18 @@ export class Layout {
     for (const p of PLATFORMS) this.light(p);
   }
 
-  /** The columns as the chase camera keeps away from them */
+  /** The columns, and the walls where the station is only as wide as our two tracks, as the chase camera keeps away from them */
   close(): Close[] {
-    return this.columns.map(({ u, v, foot, head, kind }) => {
+    const walls: Close[] = [];
+    for (let u = this.site.start; u < FAN; u += 10) {
+      const [a, b] = [room(this.site, u), room(this.site, Math.min(u + 10, FAN - 0.01))];
+      const z = this.site.level(u);
+      for (const side of [0, 1]) walls.push({ from: toRoute(u, a[side]), to: toRoute(Math.min(u + 10, FAN), b[side]), half: 0, z, top: z + H.deck });
+    }
+    return walls.concat(this.columns.map(({ u, v, foot, head, kind }) => {
       const [at, rail] = [toRoute(u, v), this.site.level(u)];
       return { from: at, to: at, half: WIDE[kind] / 2, z: rail + foot, top: rail + head };
-    });
+    }));
   }
 
   /** The middle and width of a platform at a place along it. */

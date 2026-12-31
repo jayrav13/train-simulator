@@ -1,6 +1,6 @@
 /**
- * What does not fit on the screen while driving: panels that overlap or leave the window, and
- * text that is cut off. For checks in development builds, where it is `sim.fit()`.
+ * What does not fit on the screen while driving or in the menu: panels that overlap or leave the
+ * window, and text that is cut off. For checks in development builds, where it is `sim.fit()`.
  */
 export function misfits(): string[] {
   const found = new Set<string>();
@@ -18,13 +18,17 @@ export function misfits(): string[] {
       if (r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1) found.add(`${name(e)} overlaps ${name(other)}`);
     }
   });
-  for (const part of all('.levers > *, .pace, #signal, #details, #trip, .score, #menu-button, .alerts > *')) {
+  for (const part of all('.levers > *, .pace, #signal, #details, #trip, .score, #menu-button, .alerts > *, #menu')) {
     const q = part.getBoundingClientRect();
     for (const e of part.querySelectorAll<HTMLElement>(':not(svg *)')) {
       if (!seen(e)) continue;
       const r = e.getBoundingClientRect();
       if (r.left < q.left - 1 || r.right > q.right + 1 || r.top < q.top - 1 || r.bottom > q.bottom + 1) found.add(`${name(e)} sticks out of ${name(part)}`);
     }
+  }
+  // It would scroll, but it should not have to.
+  for (const part of all('#menu, #menu button, #menu label')) {
+    if (part.scrollHeight > part.clientHeight + 1 || part.scrollWidth > part.clientWidth + 1) found.add(`${name(part)} is cut off or scrolls`);
   }
   return [...found];
 }

@@ -47,12 +47,12 @@ A region's world loads around the train as it runs: about 4 km each way, in squa
 | 1 / 2 / 3 | Chase, front, trackside camera |
 | Mouse drag, wheel | Orbit and zoom the chase camera. It moves by itself if a building or bridge hides the locomotive |
 | L | Autopilot on / off, also from the menu. Any driving key takes over. Career trips it drives are not saved |
-| Esc | Menu: other trips, autopilot, Career, weather, sounds and help (pauses the run) |
+| Esc | Menu (pauses the run): autopilot, Career, other trips, Settings with sounds and weather, and Help with the debug log. Inside Settings or Help it goes back a page |
 | G | Details: motors, air pressures, rail and direction |
 | N | Main menu: start another trip |
 | C | Career: every finished trip and the top score on each line, with export and import |
 | P | Pause |
-| M / K | Mute system / train sounds, also from the menu |
+| M / K | Mute system / train sounds, also from the menu under Settings |
 | H | Help: show or hide the controls |
 | I | Info: how everything works (pauses the run) |
 
@@ -74,7 +74,7 @@ Each trip scores up to 100: time 40, smooth ride 30, stop 30. It ends when the t
 
 ## Debug log
 
-Menu → Debug log writes down what the screen says, limits, keys, stutters and errors, with the time, place, speed and levers (`src/ui/log.ts`). It is off until switched on, holds 3,000 lines in local storage under `train-simulator.log.v1`, forgets what is older than 30 days when the page opens, and can be copied or saved from the menu. Attach it to an issue when asking for help.
+Menu → Help → Debug log writes down what the screen says, limits, keys, stutters and errors, with the time, place, speed and levers (`src/ui/log.ts`). It is off until switched on, holds 3,000 lines in local storage under `train-simulator.log.v1`, forgets what is older than 30 days when the page opens, and can be copied or saved there. Attach it to an issue when asking for help.
 
 ## Scenery
 

@@ -44,7 +44,7 @@ function drop(this: THREE.BufferAttribute) {
   this.array = new (this.array.constructor as Float32ArrayConstructor)(0);
 }
 
-/** Forget shapes that never change once the graphics card has them, instead of keeping them twice. */
+/** Forget shapes once the graphics card has them, instead of keeping them twice. What changes later must say so with `setUsage(THREE.DynamicDrawUsage)`, and is kept. */
 export function keepOnCard(root: THREE.Object3D) {
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
@@ -53,6 +53,6 @@ export function keepOnCard(root: THREE.Object3D) {
     if (!g.boundingSphere) g.computeBoundingSphere();
     const own = o instanceof THREE.InstancedMesh ? [o.instanceMatrix] : [];
     if (o instanceof THREE.InstancedMesh && !o.boundingSphere) o.computeBoundingSphere();
-    for (const a of [...Object.values(g.attributes), g.index, ...own]) if (a instanceof THREE.BufferAttribute) a.onUpload(drop);
+    for (const a of [...Object.values(g.attributes), g.index, ...own]) if (a instanceof THREE.BufferAttribute && a.usage !== THREE.DynamicDrawUsage) a.onUpload(drop);
   });
 }

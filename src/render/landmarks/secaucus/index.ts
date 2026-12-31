@@ -32,14 +32,14 @@ export function make(data: WorldData): Landmark {
   function* clocks(): Making {
     hands = new THREE.InstancedMesh(look().shapes.hand, look().black, CLOCKS.length * 2);
     hands.frustumCulled = false;
+    // They change, so the world must not forget them once the graphics card has them.
+    hands.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     minute = -1;
     yield hands;
   }
   const setClocks = () => {
     const now = new Date();
     if (!hands?.parent || now.getMinutes() === minute) return;
-    // The world forgets shapes once the graphics card has them; these change, so they are kept.
-    hands.instanceMatrix.onUpload(() => {});
     minute = now.getMinutes();
     const angles = [((now.getHours() % 12) + minute / 60) / 12, minute / 60].map((turns) => -turns * Math.PI * 2);
     CLOCKS.forEach((c, i) => angles.forEach((a, k) => {

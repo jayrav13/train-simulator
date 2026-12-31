@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { bytesOf } from '../files';
 
 /** One vehicle, prepared by tools/models/build.py: metres, origin on the rail, front towards +Z. */
 export interface VehicleModel {
@@ -10,7 +11,7 @@ export interface VehicleModel {
 export interface TrainModels { loco: VehicleModel; coach: VehicleModel }
 
 async function load(name: string): Promise<VehicleModel> {
-  const { scene } = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`);
+  const { scene } = await new GLTFLoader().parseAsync((await bytesOf(`models/${name}.glb`)).buffer, '');
   scene.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true; });
   const node = (n: string) => {
     const o = scene.getObjectByName(n);

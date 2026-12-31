@@ -103,7 +103,7 @@ export function* names(kit: Kit): Making {
   const { layout, band } = kit;
   const { fine, sign } = kit.painters();
   const [LOW, TALL] = [3.42, 0.56];
-  PLATFORMS.forEach((p, index) => {
+  for (const [index, p] of PLATFORMS.entries()) {
     for (let u = Math.ceil(-470 / (2 * BAY)) * 2 * BAY + BAY / 2; u < 70; u += 2 * BAY) {
       const at = Layout.middle(p, u);
       if (!at || at[1] < 2.6 || layout.placed.some((o) => o.platform === p && Math.abs(o.u - u) < o.along / 2 + 0.6)) continue;
@@ -116,8 +116,8 @@ export function* names(kit: Kit): Making {
       for (const v of [s + 0.3, n - 0.3]) fine.box(u, v, 0.05, 0.05, LOW + tall, H.slab, () => strip(band.white, 0, 1), [0.25, 0.25, 0.27], false);
       fine.box(u, at[0], 0.08, 2 * half, LOW + tall, LOW + tall + 0.03, () => strip(band.white, 0, 1), [0.25, 0.25, 0.27]);
     }
-  });
-  yield;
+    yield;
+  }
   // Plates on the columns, towards the tracks on both sides
   let count = 0;
   for (const c of layout.columns) {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Landmark } from '..';
-import type { Making } from '../../geometry';
+import { stepwise, type Making } from '../../geometry';
 import type { WorldData } from '../../load';
 import { furniture } from './furniture';
 import { greeter } from './greeting';
@@ -21,7 +21,10 @@ export function make(data: WorldData): Landmark {
   const tracks = tracksOf(data);
   // Drawn only when a train first comes near, so that trips elsewhere on the line pay nothing.
   let made: Look | null = null;
-  const look = () => (made ??= lookOf());
+  const look = stepwise(lookOf);
+  const part = (reach: number, making: (look: Look) => Making) => ({
+    centre, reach, *make(): Making { yield* making(made = yield* look()); },
+  });
   const centre = at(150, 14, 12);
   const height = topOf(tracks);
   let greet: ReturnType<typeof greeter> | null = null;
@@ -29,8 +32,8 @@ export function make(data: WorldData): Landmark {
   let minute = -1;
 
   /** The hands of the tower's four clocks. They tell the time where the player is. */
-  function* clocks(): Making {
-    hands = new THREE.InstancedMesh(look().shapes.hand, look().black, CLOCKS.length * 2);
+  function* clocks({ shapes, black }: Look): Making {
+    hands = new THREE.InstancedMesh(shapes.hand, black, CLOCKS.length * 2);
     hands.frustumCulled = false;
     // They change, so the world must not forget them once the graphics card has them.
     hands.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -61,10 +64,7 @@ export function make(data: WorldData): Landmark {
     },
     sight: { buildings: SOLIDS.map(({ p, z, top }) => ({ p: p.map(([u, v]) => toRoute(u, v)), z, top })), decks: [], blocks: [] },
     parts: [
-      { centre, reach: 4000, make: () => shell(look(), height(150)) },
-      { centre, reach: 3000, make: () => upper(look(), tracks) },
-      { centre, reach: 1500, make: () => furniture(look(), tracks) },
-      { centre, reach: 1500, make: clocks },
+      part(4000, (l) => shell(l, height(150))), part(3000, (l) => upper(l, tracks)), part(1500, (l) => furniture(l, tracks)), part(1500, clocks),
     ],
     update(eye, sim) {
       if (!made || Math.hypot(eye.x - centre.x, eye.z - centre.z) > AWAKE) return;

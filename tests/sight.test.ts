@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { clearOrbit, orbitPlace, Sight, trackside, type Place } from '../src/render/sight';
 import { REGIONS } from '../src/regions';
-import { toTracks } from '../src/render/signal-place';
+import { Tracks } from '../src/render/signal-place';
 import { routeFor, type Building, type Direction } from '../src/route-file';
 import { readRegion } from './world';
 
@@ -64,13 +64,13 @@ describe.each(REGIONS)('chase view in $name', ({ id }) => {
   it.each(['north', 'south'] as Direction[])('has a trackside view of the train all along the line, going %s', (way) => {
     const route = routeFor(file, way);
     const masts = route.locate(line.supports.map(([, x, y]) => [x, y]));
-    const rails = [...Object.values(file.tracks), ...line.sides];
+    const tracks = new Tracks([...Object.values(file.tracks), ...line.sides]);
     for (let s = 300; s < route.length - 700; s += 400) {
-      const spot = trackside(sight, route, s, masts, (x, y) => toTracks(rails, x, y));
+      const spot = trackside(sight, route, s, masts, (x, y) => tracks.away(x, y));
       // Also just outside a tunnel, where part of the train is still in it.
       const inside = [-100, -50, 0, 50].some((d) => buried(route.position(s + d).x, route.position(s + d).y));
       expect(spot.seen, `${s}`).toBeGreaterThan(inside ? 0.7 : 0.75);
-      expect(toTracks(rails, spot.place[0], spot.place[1]), `${s}`).toBeGreaterThan(inside ? (line.hall ? 1 : 2.2) : 4);
+      expect(tracks.away(spot.place[0], spot.place[1]), `${s}`).toBeGreaterThan(inside ? (line.hall ? 1 : 2.2) : 4);
     }
   }, 60_000);
 });

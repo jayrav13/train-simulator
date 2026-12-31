@@ -2,8 +2,15 @@ import * as THREE from 'three';
 
 /** Every surface texture is drawn here at start-up, so there is nothing to download. */
 
+/** The next seed is (seed × 48271) mod (2³¹ − 1), worked out by adding the upper bits to the lower ones: `%` takes three times as long, and a picture asks for up to half a million. */
 export function random(seed: number) {
-  return () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+  return () => {
+    const next = seed * 48271;
+    const high = Math.floor(next / 0x80000000);
+    seed = next - high * 0x80000000 + high;
+    if (seed >= 0x7fffffff) seed -= 0x7fffffff;
+    return seed / 0x7fffffff;
+  };
 }
 
 function repeating<T extends THREE.Texture>(t: T, color = true): T {

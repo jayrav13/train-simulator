@@ -86,8 +86,12 @@ export class Site {
   away(u: number, v: number, within = 12): number {
     let best = Infinity;
     for (let k = Math.floor((u - within) / CELL); k <= Math.floor((u + within) / CELL); k++) {
-      for (const [ax, ay, bx, by] of this.cells.get(k) ?? []) {
-        const [dx, dy] = [bx - ax, by - ay];
+      const pieces = this.cells.get(k) ?? [];
+      for (let i = 0; i < pieces.length; i++) {
+        const p = pieces[i], ax = p[0], ay = p[1], by = p[3];
+        // Most tracks are too far north or south to be nearer.
+        if (Math.min(ay, by) - v > best || v - Math.max(ay, by) > best) continue;
+        const dx = p[2] - ax, dy = by - ay;
         const t = Math.min(Math.max(((u - ax) * dx + (v - ay) * dy) / (dx * dx + dy * dy || 1), 0), 1);
         best = Math.min(best, Math.hypot(ax + dx * t - u, ay + dy * t - v));
       }
@@ -97,7 +101,8 @@ export class Site {
 
   /** Whether a box, `along` by `across` metres and turned to the platforms, is clear of every track. */
   clear(u: number, v: number, along: number, across: number, room = CLEAR): boolean {
-    for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) if (this.away(u + (a * along) / 2, v + (b * across) / 2) < room) return false;
+    // Tracks further off than that need no look.
+    for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) if (this.away(u + (a * along) / 2, v + (b * across) / 2, room) < room) return false;
     return true;
   }
 

@@ -33,8 +33,10 @@ export function make(data: WorldData): Landmark {
   return {
     replaces: { platform: (p) => p.name === 'Newark Penn Station' },
     parts: [
-      part(3500, () => shell(f, look), function* () { hands.length = 0; minute = -1; yield* house(f, look, hands); }, () => portals(f, look)),
-      part(1500, () => steel(f, look), () => platforms(f, look), () => fittings(f, look)),
+      part(3500, () => look.ahead(
+        'bayInside', 'bayOutside', 'brick', 'stone', 'slab', 'soffit', 'tar', 'glassAbove', 'glassBelow', 'girder', 'paint', 'facade', 'archClock', 'archSun', 'frieze', 'portal',
+      ), () => shell(f, look), function* () { hands.length = 0; minute = -1; yield* house(f, look, hands); }, () => portals(f, look)),
+      part(1500, () => look.ahead('signs', 'pool'), () => steel(f, look), () => platforms(f, look), () => fittings(f, look)),
     ],
     update: (eye) => {
       if (hands.length < 2 || Math.abs(eye.x - centre.x) > 900 || Math.abs(eye.z - centre.z) > 900) return;

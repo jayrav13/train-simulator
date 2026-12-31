@@ -7,15 +7,23 @@ export interface Band { v0: number; v1: number; tile: number }
 const WIDE = 1024;
 type Draw = (c: CanvasRenderingContext2D, high: number) => void;
 
+/** Light and dark specks, `step` pixels wide. They are laid over the strip as one picture, as a rectangle for each takes far longer. */
 const grain = (c: CanvasRenderingContext2D, high: number, amount: number, seed: number, step = 2) => {
   const r = random(seed);
-  for (let y = 0; y < high; y += step) {
-    for (let x = 0; x < WIDE; x += step) {
-      const v = r();
-      c.fillStyle = v > 0.5 ? `rgba(255,255,255,${(v - 0.5) * amount})` : `rgba(0,0,0,${(0.5 - v) * amount})`;
-      c.fillRect(x, y, step, step);
-    }
+  const [across, up] = [Math.ceil(WIDE / step), Math.ceil(high / step)];
+  const specks = new ImageData(across, up);
+  for (let i = 0; i < specks.data.length; i += 4) {
+    const v = r();
+    specks.data.fill(v > 0.5 ? 255 : 0, i, i + 3);
+    specks.data[i + 3] = Math.abs(v - 0.5) * amount * 255;
   }
+  const el = document.createElement('canvas');
+  [el.width, el.height] = [across, up];
+  el.getContext('2d')!.putImageData(specks, 0, 0);
+  c.save();
+  c.imageSmoothingEnabled = false;
+  c.drawImage(el, 0, 0, across * step, up * step);
+  c.restore();
 };
 
 const streaks = (c: CanvasRenderingContext2D, high: number, count: number, seed: number, colour = '20,16,10') => {
@@ -206,26 +214,27 @@ const BANDS = {
 
 export type BandName = keyof typeof BANDS;
 
-/** One picture for everything that is not plain concrete, drawn once. */
-export function bands(): { map: THREE.Texture; band: Record<BandName, Band> } {
+/** One picture for everything that is not plain concrete, drawn once, a strip at each step. */
+export function* bands(): Generator<void, { map: THREE.Texture; band: Record<BandName, Band> }> {
   const GAP = 4;
   const high = Object.values(BANDS).reduce((sum, [h]) => sum + h + GAP, 0);
   const band = {} as Record<BandName, Band>;
-  const map = canvas(WIDE, high, (c) => {
-    let y = GAP / 2;
-    for (const [name, [h, tile, draw]] of Object.entries(BANDS) as [BandName, [number, number, Draw]][]) {
-      c.save();
-      c.beginPath(); c.rect(0, y, WIDE, h); c.clip();
-      c.translate(0, y);
-      draw(c, h);
-      c.restore();
-      // The rows above and below repeat its edge, so that it does not take up its neighbour's colour from afar.
-      c.drawImage(c.canvas, 0, y, WIDE, 1, 0, y - GAP / 2, WIDE, GAP / 2);
-      c.drawImage(c.canvas, 0, y + h - 1, WIDE, 1, 0, y + h, WIDE, GAP / 2);
-      band[name] = { v0: 1 - (y + h - 0.5) / high, v1: 1 - (y + 0.5) / high, tile };
-      y += h + GAP;
-    }
-  });
+  let c!: CanvasRenderingContext2D;
+  const map = canvas(WIDE, high, (own) => { c = own; });
+  let y = GAP / 2;
+  for (const [name, [h, tile, draw]] of Object.entries(BANDS) as [BandName, [number, number, Draw]][]) {
+    c.save();
+    c.beginPath(); c.rect(0, y, WIDE, h); c.clip();
+    c.translate(0, y);
+    draw(c, h);
+    c.restore();
+    // The rows above and below repeat its edge, so that it does not take up its neighbour's colour from afar.
+    c.drawImage(c.canvas, 0, y, WIDE, 1, 0, y - GAP / 2, WIDE, GAP / 2);
+    c.drawImage(c.canvas, 0, y + h - 1, WIDE, 1, 0, y + h, WIDE, GAP / 2);
+    band[name] = { v0: 1 - (y + h - 0.5) / high, v1: 1 - (y + 0.5) / high, tile };
+    y += h + GAP;
+    yield;
+  }
   map.wrapT = THREE.ClampToEdgeWrapping;
   return { map, band };
 }

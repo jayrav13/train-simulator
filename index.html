@@ -180,10 +180,20 @@
     </form>
   </dialog>
   <dialog id="career" aria-labelledby="career-title">
-    <header><h1 id="career-title">Career</h1><span data-career="note" role="status"></span><button id="career-export" type="button">Export</button><button id="career-import" type="button">Import</button><input id="career-file" type="file" accept=".json,application/json" aria-label="File of exported scores" hidden><button id="career-close" type="button" autofocus>Close <kbd>C</kbd></button></header>
-    <div class="columns">
-      <nav data-career="lines" aria-label="Lines and top scores"></nav>
-      <div class="content" data-career="runs" tabindex="0"></div>
+    <header><h1 id="career-title">Career</h1><div class="tabs" role="group" aria-label="Line" data-career="regions"></div><div class="tabs" role="group" aria-label="Show"><button type="button" data-career-page="map">Map</button><button type="button" data-career-page="trips">Trips</button></div><button id="career-close" type="button" autofocus>Close <kbd>C</kbd></button></header>
+    <div class="body" data-shows="map">
+      <section id="career-map" aria-label="Map of the line">
+        <div class="chart">
+          <canvas aria-hidden="true"></canvas>
+          <div class="zoom"><button id="career-out" class="sign" type="button" aria-label="Zoom out">−</button><button id="career-in" class="sign" type="button" aria-label="Zoom in">+</button><button id="career-whole" type="button" aria-pressed="true">Whole line</button></div>
+          <div class="names" role="group" aria-label="Stations. The up and down arrow keys go along the line"></div>
+          <p class="missing" role="status"></p>
+        </div>
+        <div class="key"><b>Best stop, each way</b></div>
+      </section>
+      <div class="side" data-career="side" role="region" aria-label="Details" tabindex="0"></div>
+      <div class="trips" data-career="trips" role="region" aria-label="Trips" tabindex="0"></div>
+      <footer><span data-career="note" role="status"></span><button id="career-export" type="button">Export</button><button id="career-import" type="button">Import</button><input id="career-file" type="file" accept=".json,application/json" aria-label="File of exported scores" hidden></footer>
     </div>
   </dialog>
   <dialog id="info" aria-labelledby="info-title">
@@ -235,7 +245,7 @@
     <p><span><kbd>O</kbd></span> Rail and weather</p>
     <p><span><kbd>P</kbd></span> Pause</p>
     <p><span><kbd>M</kbd><kbd>K</kbd></span> Mute system / train sounds</p>
-    <p><span><kbd>C</kbd></span> Career: trips and top scores</p>
+    <p><span><kbd>C</kbd></span> Career: map of your stops, and all trips</p>
     <p><span><kbd>H</kbd></span> Show or hide this list</p>
     <p><span><kbd>I</kbd></span> How everything works</p>
     </div>

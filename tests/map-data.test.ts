@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import { REGIONS } from '../src/regions';
 import { routeFor, type RouteFile } from '../src/route-file';
 import { decode, patches, type MapFile } from '../src/ui/map/data';
+import { Track } from '../src/ui/map/frame';
 
 const nearest = (route: ReturnType<typeof routeFor>, [x, y]: number[]) => {
   const [s] = route.locate([[x, y]]);
@@ -19,6 +20,16 @@ it.each(REGIONS.map((r) => r.id))('has a map of %s that fits its line (if not: n
   for (const { id: station, mark } of route.data.stations) {
     const p = route.position(mark);
     expect(Math.hypot(p.x - map.stations[station][0], p.y - map.stations[station][1]), station).toBeLessThan(1);
+  }
+
+  // Career draws the line from the map, as it can show a region that is not loaded.
+  const [line, ...more] = decode(map.line);
+  expect(more).toEqual([]);
+  for (let i = 0; i < line.length; i += 2) expect(nearest(route, line.slice(i, i + 2))).toBeLessThan(2);
+  const track = new Track(map);
+  for (const [station, { s, ...p }] of track.stations) {
+    const [x, y] = track.position(s);
+    expect(Math.hypot(p.x - x, p.y - y), station).toBeLessThan(4);
   }
 
   // It is fetched while the train already runs.

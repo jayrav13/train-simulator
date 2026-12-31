@@ -4,7 +4,7 @@ One folder per region, listed in `src/regions.ts`.
 
 - `network.json`: stations and lines (types in `src/network.ts`). Its ids are permanent.
 - `region.json`: what the route build follows.
-- `map.json`: streets, side tracks and water for the map in the game. Made by the route build or by `npm run route:map -- <region>`; never edit it.
+- `map.json`: the line, streets, side tracks and water for the maps in the game, beside the train and in Career. Made by the route build or by `npm run route:map -- <region>`; never edit it.
 - `about.json`: what the Info page says about this region only. Each field is HTML.
 
 | Field in `about.json` | What it says |

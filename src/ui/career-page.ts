@@ -1,36 +1,64 @@
-import { between, journeys, same, stationOf, type Journey } from '../network';
-import { titleOf, type Region } from '../regions';
+import type { Journey } from '../network';
+import type { Region } from '../regions';
 import { IMPORT, type Career, type Look, type Run } from './career';
+import { CareerMap } from './career-map';
+import { beside, dayOf, drivenOf, kindOf, lineSide, longTable, nameOf, stationSide, type Side } from './career-side';
 import { driveNotes, stopNotes } from './done';
-import { lateness, offMark } from './units';
+import { make, press } from './make';
+import { stationResults } from './station-results';
+import { gradeOf, mark } from './stop-marks';
+import { lateness } from './units';
 
-/** Regions with more journeys than this list only those driven */
-const MOST = 12;
+type Page = 'map' | 'trips';
 
-const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = '') =>
-  Object.assign(document.createElement(tag), { textContent: text, className });
-const cell = (tag: 'td' | 'th', text: string, small = '') => {
-  const e = make(tag, text);
-  if (small) e.append(make('small', small));
-  return e;
-};
-
-/** The page listing every trip driven, line by line. */
+/** Every trip driven, on a map of the line and as a list. Nothing here changes what is saved, except an import. */
 export class CareerPage {
   private readonly dialog = document.querySelector<HTMLDialogElement>('#career')!;
-  private readonly list = this.dialog.querySelector<HTMLElement>('[data-career=lines]')!;
-  private readonly detail = this.dialog.querySelector<HTMLElement>('[data-career=runs]')!;
-  private readonly note = this.dialog.querySelector<HTMLElement>('[data-career=note]')!;
-  private shown: Journey | null = null;
+  private readonly part = (name: string) => this.dialog.querySelector<HTMLElement>(`[data-career=${name}]`)!;
+  private readonly side = this.part('side');
+  private readonly trips = this.part('trips');
+  private readonly note = this.part('note');
+  private readonly body = this.dialog.querySelector<HTMLElement>('.body')!;
+  private readonly map = new CareerMap((station) => this.pick(station), () => this.beside());
+  private readonly tabs = this.dialog.querySelectorAll<HTMLButtonElement>('[data-career-page]');
+  private readonly lines: { region: Region; button: HTMLButtonElement }[];
+  private region: Region;
+  private page: Page = 'map';
+  private station: string | null = null;
+  private shown: Pick<Side, 'region' | 'runs' | 'results'> | null = null;
   /** Read on opening and after an import only, not on each click */
   private saved: Look;
 
-  constructor(private readonly career: Career, private readonly regions: Region[], closed: () => void) {
+  constructor(
+    private readonly career: Career, regions: Region[], private readonly drive: (journey: Journey) => void,
+    /** Whether a trip is under way that another one would end */
+    private readonly driving: () => boolean, closed: () => void,
+  ) {
     this.saved = career.look();
-    this.dialog.addEventListener('close', closed);
+    [this.region] = regions;
+    this.lines = regions.map((region) => ({ region, button: press(region.name.split(': ')[1] ?? region.name, () => this.line(region)) }));
+    this.part('regions').append(...this.lines.map((l) => l.button));
+    for (const b of this.tabs) b.addEventListener('click', () => this.turn(b.dataset.careerPage as Page));
+    this.dialog.addEventListener('close', () => {
+      // This is told a moment later, and it may be open again by then.
+      if (this.dialog.open) return;
+      this.map.leave();
+      this.shown = null;
+      for (const e of [this.side, this.trips]) e.replaceChildren();
+      closed();
+    });
     const on = (id: string, act: () => void) => this.dialog.querySelector(id)!.addEventListener('click', act);
     on('#career-close', () => this.dialog.close());
     this.dialog.addEventListener('click', (e) => { if (e.target === this.dialog) this.dialog.close(); });
+    // From anywhere, as a click on the map leaves nothing in the page with the keyboard.
+    addEventListener('keydown', (e) => {
+      if (!this.open || e.metaKey || e.ctrlKey || e.altKey || this.page !== 'map') return;
+      // Without Shift, + is = on many keyboards.
+      const act = { '+': () => this.map.zoom(1.8), '=': () => this.map.zoom(1.8), '-': () => this.map.zoom(1 / 1.8), 0: () => this.map.fit() }[e.key];
+      if (!act) return;
+      e.preventDefault();
+      act();
+    });
     on('#career-export', () => this.export());
     const file = this.dialog.querySelector<HTMLInputElement>('#career-file')!;
     on('#career-import', () => file.click());
@@ -46,11 +74,88 @@ export class CareerPage {
   close() { this.dialog.close(); }
 
   /** Open at a line, such as the one now being driven. */
-  show(line: Journey) {
+  show({ region }: Pick<Journey, 'region'>) {
     this.saved = this.career.look();
-    this.fill(line);
     this.count();
     this.dialog.showModal();
+    this.turn('map');
+    this.line(this.lines.find((l) => l.region.id === region)!.region);
+  }
+
+  private line(region: Region) {
+    this.region = region;
+    this.station = null;
+    for (const l of this.lines) l.button.setAttribute('aria-pressed', String(l.region === region));
+    this.fill();
+  }
+
+  private turn(page: Page) {
+    this.page = page;
+    this.body.dataset.shows = page;
+    for (const b of this.tabs) b.setAttribute('aria-pressed', String(b.dataset.careerPage === page));
+  }
+
+  /** Everything about the region, from what is saved */
+  private fill() {
+    const { region, saved } = this;
+    const runs = saved.runs.filter((r) => r.region === region.id);
+    this.shown = { region, runs, results: stationResults(runs, region) };
+    this.map.show({ region, results: this.shown.results, driven: drivenOf(region, runs) });
+    this.map.mark(this.station);
+    this.beside();
+    this.list(runs);
+  }
+
+  private pick(station: string | null) {
+    this.station = station;
+    this.map.mark(station);
+    this.beside();
+  }
+
+  private beside() {
+    const { shown, station } = this;
+    if (!shown) return;
+    const side: Side = { ...shown, pick: (s) => this.pick(s), drive: this.drive, driving: this.driving(), metres: (a, b) => this.map.metres(a, b) };
+    const inside = this.side.contains(document.activeElement);
+    this.side.replaceChildren(...(station === null ? lineSide(side) : stationSide(side, station)));
+    this.side.scrollTop = 0;
+    // The keyboard would be lost with the button it was on.
+    if (inside) this.side.focus();
+  }
+
+  /** Every trip in the region, the latest first */
+  private list(runs: readonly Run[]) {
+    if (!runs.length) {
+      this.trips.replaceChildren(make('p', 'No trips on this line yet. Each trip you finish is listed here with its score.'));
+      return;
+    }
+    const { saved, region } = this;
+    const tops = new Map<string, number | null>();
+    const isTop = (r: Run) => {
+      const key = [r.from, r.to, r.pattern].join();
+      if (!tops.has(key)) tops.set(key, saved.best(r));
+      return r.result.total === tops.get(key) && saved.counts(r);
+    };
+    const small = (value: string, note: string) => {
+      const e = make('span', value);
+      if (note) e.append(make('small', note));
+      return e;
+    };
+    this.trips.replaceChildren(...longTable(['Finished', 'Trip', 'Score', 'Time', 'Smooth', 'Stop', 'Stops'], [...runs].reverse(), (run) => {
+      const { result: r } = run;
+      const when = small(dayOf(run.at), new Date(run.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }));
+      const trip = make('details');
+      const summary = make('summary', `${nameOf(region, run.from)} to ${nameOf(region, run.to)}`);
+      const kind = kindOf(region, run);
+      if (kind) summary.append(make('small', kind));
+      trip.append(summary, ...r.stops.map((s) => make('p', `${nameOf(region, s.station)}: ${stopNotes(s).filter(Boolean).join(', ').toLowerCase()}`)), ...(r.drive ? driveNotes(r.drive).map((t) => make('p', t)) : []));
+      const score = small(String(r.total), isTop(run) ? 'Top score' : '');
+      score.className = 'total';
+      const marks = make('span', '', 'marks');
+      marks.append(...r.stops.map((s) => mark(gradeOf(s.off), `${nameOf(region, s.station)}: ${beside(s.off).toLowerCase()}`)));
+      return [when, trip, score, small(String(r.time), lateness(r.late)), String(r.smooth), String(r.stop), marks];
+    }));
+    this.trips.scrollTop = 0;
   }
 
   private count() {
@@ -58,7 +163,7 @@ export class CareerPage {
     this.note.textContent = {
       refused: 'This browser refused to save trips, so they last until you close the page',
       newer: 'Saved by a newer version of the simulator. Reload the page to save new trips',
-      none: `${length} ${length === 1 ? 'trip' : 'trips'}, saved in this browser`,
+      none: `${length.toLocaleString('en')} ${length === 1 ? 'trip' : 'trips'}, saved in this browser`,
     }[this.career.problem ?? 'none'];
   }
 
@@ -74,7 +179,7 @@ export class CareerPage {
       if (file.size > IMPORT.bytes) throw new Error('That file is too large to hold exported scores');
       const { added, known, unreadable } = this.career.import(await file.text());
       this.saved = this.career.look();
-      if (this.shown) this.fill(this.shown);
+      if (this.open) this.fill();
       this.count();
       // If they last only until the page closes, that must still be said.
       const warning = this.career.problem ? `. ${this.note.textContent}` : '';
@@ -82,78 +187,5 @@ export class CareerPage {
     } catch (e) {
       this.note.textContent = e instanceof Error ? e.message : String(e);
     }
-  }
-
-  private kind(j: Journey) {
-    const n = this.regions.find((r) => r.id === j.region)!;
-    return between(n, j.from, j.to).length ? (j.pattern === 'local' ? 'Local' : 'Express') : '';
-  }
-
-  private fill(line: Journey) {
-    this.shown = line;
-    const { saved } = this;
-    const lineButton = (l: Journey) => {
-      const b = make('button');
-      b.type = 'button';
-      const best = saved.best(l);
-      const name = make('span', titleOf(l));
-      const kind = this.kind(l);
-      if (kind) name.append(make('small', kind));
-      const top = make('b', best === null ? '–' : String(best));
-      top.setAttribute('aria-label', best === null ? 'not driven yet' : `top score ${best}`);
-      b.append(name, top);
-      if (same(l, line)) b.setAttribute('aria-current', 'true');
-      b.addEventListener('click', () => {
-        this.fill(l);
-        this.list.querySelector<HTMLElement>('[aria-current]')!.focus();
-      });
-      return b;
-    };
-    const driven = (j: Journey) => Number(saved.on(j).length > 0);
-    const regions = new Set(saved.runs.map((r) => r.region));
-    const here = (r: Region) => Number(regions.has(r.id));
-    this.list.replaceChildren(...[...this.regions].sort((a, b) => here(b) - here(a)).flatMap((r) => {
-      const all = journeys(r);
-      const some = all.length <= MOST ? all : all.filter((j) => same(j, line) || driven(j));
-      some.sort((a, b) => driven(b) - driven(a));
-      return some.length ? [make('h2', r.name), ...some.map(lineButton)] : [];
-    }));
-
-    const mine = saved.on(line);
-    const kind = this.kind(line);
-    const title = make('h2', kind ? `${titleOf(line)}, ${kind.toLowerCase()}` : titleOf(line));
-    if (!mine.length) {
-      this.detail.replaceChildren(title, make('p', 'You have not finished this trip yet. Your scores will be listed here.'));
-      return;
-    }
-    const best = saved.best(line);
-    const top = make('p', 'Top score ', 'top');
-    top.append(make('b', best === null ? '–' : String(best)));
-    const table = make('table');
-    table.createTHead().insertRow().append(...['Finished', 'Score', 'Time', 'Smooth', 'Stop'].map((t) => cell('th', t)));
-    const body = table.createTBody();
-    for (const r of [...mine].reverse()) this.row(body, r, r.result.total === best && saved.counts(r));
-    this.detail.replaceChildren(title, top, table);
-  }
-
-  private row(body: HTMLTableSectionElement, { at, region, result: r }: Run, best: boolean) {
-    const tr = body.insertRow();
-    tr.classList.toggle('best', best);
-    const when = new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-    const several = r.stops.length > 1;
-    tr.append(
-      cell('td', when), cell('td', String(r.total), best ? 'Top score' : ''), cell('td', String(r.time), lateness(r.late)),
-      cell('td', String(r.smooth)), cell('td', String(r.stop), several ? `${r.stops.length} stops` : offMark(r.off)),
-    );
-    const n = this.regions.find((x) => x.id === region)!;
-    const notes: string[] = [];
-    const more = cell('td', '');
-    more.colSpan = 5;
-    more.className = 'stops';
-    if (several) notes.push(r.stops.map((s) => `${stationOf(n, s.station)?.name ?? s.station}: ${stopNotes(s).filter(Boolean).join(', ').toLowerCase()}`).join(' · '));
-    if (r.drive) notes.push(driveNotes(r.drive).join(' · '));
-    if (!notes.length) return;
-    more.append(...notes.map((t) => make('small', t)));
-    body.insertRow().append(more);
   }
 }

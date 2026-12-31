@@ -53,7 +53,7 @@ A region's world loads around the train as it runs: about 4 km each way, in squa
 | + / - | Zoom the map, as the wheel over it does |
 | 0 | Let the map zoom by itself again, to keep the next stop in sight |
 | N | Main menu: start another trip |
-| C | Career: every finished trip and the top score on each line, with export and import |
+| C | Career: a map of the line with your best stop at each station both ways, and every finished trip with its score, with export and import. On its map, + and - zoom, 0 shows the whole line, and the up and down arrows go from station to station |
 | P | Pause |
 | M / K | Mute system / train sounds, also from the menu under Settings, where each has a volume |
 | H | Help: show or hide the controls |
@@ -81,7 +81,7 @@ The menu runs a trip at 1x, 1.5x or 2x, at any moment. `src/sim/clock.ts` hands 
 
 ## Score
 
-Each trip scores up to 100: time 40, smooth ride 30, stop 30. It ends when the train stands within 50 m of the mark with the brake fully on; stop points run out at 10 m. `SCORE` in `src/sim/config.ts` holds the rules, `src/sim/score.ts` applies them, and `src/sim/pace.ts` estimates the arrival time for the live score. Local trips average time and stop points over their stops. Finished trips are saved in the browser's local storage under `train-simulator.career.v2`, and can be exported to a file and imported from the Career page. Trips from the first version (`.v1`) are converted once and left in place; trips driven by the scripted driver are not.
+Each trip scores up to 100: time 40, smooth ride 30, stop 30. It ends when the train stands within 50 m of the mark with the brake fully on; stop points run out at 10 m. `SCORE` in `src/sim/config.ts` holds the rules, `src/sim/score.ts` applies them, and `src/sim/pace.ts` estimates the arrival time for the live score. Local trips average time and stop points over their stops. Finished trips are saved in the browser's local storage under `train-simulator.career.v2`, and can be exported to a file and imported from the Career page. That page (`src/ui/career-page.ts`) shows them on a map drawn from `data/<region>/map.json`, so it needs no region to be loaded. Trips from the first version (`.v1`) are converted once and left in place; trips driven by the scripted driver are not.
 
 ## Debug log
 

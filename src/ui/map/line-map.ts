@@ -1,9 +1,10 @@
 import type { Station } from '../../sim/route';
 import type { Simulation } from '../../sim/simulation';
 import { clamp } from '../../sim/units';
+import { artOf, type Art } from './brush';
 import { loadMap } from './data';
 import { brief } from './names';
-import { artOf, Painter, type Art } from './painter';
+import { Painter } from './painter';
 import { describe, standing, upcoming } from './stops';
 import { SPAN, widest, wish } from './view';
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { REGIONS } from '../src/regions';
-import { BAY, bayRow, corners, distances, paint, pairs, REACH, SIZE, split, surface, walk, waysOf } from '../src/render/streets';
+import { BAY, bayRow, corners, distances, paint, pairs, REACH, SIZE, spike, split, surface, walk, waysOf } from '../src/render/streets';
 import type { RouteFile } from '../src/route-file';
 import type { Square } from '../src/render/world-file';
 import { readRegion } from './world';
@@ -11,6 +11,15 @@ it('walks a line in even steps, with the direction at each', () => {
   expect(p[4]).toMatchObject({ x: 10, y: 0, s: 10 });
   expect(p[1].dx).toBeCloseTo(1);
   expect(p[7].dy).toBeCloseTo(1);
+});
+
+it('leaves out paint that stands up at a wall, but not on a slope', () => {
+  // A line between two parking bays, 5.2 m long, and one between lanes
+  const line = (long: number, up: number) => [{ x: 0, y: 5, z: 0 }, { x: long, y: 5 + up, z: 0 }, { x: long, y: 5 + up, z: 0.1 }, { x: 0, y: 5, z: 0.1 }];
+  expect(spike(line(5.2, 0.8))).toBe(false);
+  expect(spike(line(2.8, 0.5))).toBe(false);
+  expect(spike(line(2.8, 0.9))).toBe(true);
+  expect(spike(line(5.2, 2.5))).toBe(true);
 });
 
 describe('the picture of the streets', () => {

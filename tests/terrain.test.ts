@@ -69,6 +69,50 @@ describe.each(REGIONS)('$name', ({ id }) => {
     expect(buried).toEqual([]);
   });
 
+  it('has tracks that join at one height for as long as they lie on top of each other', () => {
+    // A connection between two tracks 2.4 m apart in height, which has to leave both early
+    const known = (x: number, y: number) => id === 'new-jersey' && Math.hypot(x - 39716, y - 42676) < 80;
+    const seen = file.tracks[file.main];
+    const beyond = (x: number, y: number) => [0, seen.x.length - 1].some((i) => Math.hypot(seen.x[i] - x, seen.y[i] - y) < 400);
+    const all = [...line.sides, ...Object.values(file.tracks)];
+    const patches = new Map<string, [number, number][]>();
+    all.forEach((t, n) => t.x.forEach((x, i) => {
+      const key = `${Math.floor(x / 20)},${Math.floor(t.y[i] / 20)}`;
+      patches.set(key, [...patches.get(key) ?? [], [n, i]]);
+    }));
+    /** How far a place is from the line of each track near it, and the height of the rails there */
+    const near = (x: number, y: number) => {
+      const best = new Map<number, [number, number]>();
+      for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) for (const [n, i] of patches.get(`${Math.floor(x / 20) + a},${Math.floor(y / 20) + b}`) ?? []) {
+        const t = all[n];
+        for (const j of [i, i - 1]) {
+          if (j < 0 || j + 1 >= t.x.length) continue;
+          const [dx, dy] = [t.x[j + 1] - t.x[j], t.y[j + 1] - t.y[j]];
+          const u = Math.min(Math.max(((x - t.x[j]) * dx + (y - t.y[j]) * dy) / (dx * dx + dy * dy), 0), 1);
+          const d = Math.hypot(t.x[j] + dx * u - x, t.y[j] + dy * u - y);
+          if (d < (best.get(n)?.[0] ?? Infinity)) best.set(n, [d, t.z[j] + (t.z[j + 1] - t.z[j]) * u]);
+        }
+      }
+      return best;
+    };
+    const steps: string[] = [];
+    line.sides.forEach((t, n) => {
+      for (const way of [1, -1]) {
+        const first = way > 0 ? 0 : t.x.length - 1;
+        if (beyond(t.x[first], t.y[first]) || below(t.x[first], t.y[first])) continue;
+        for (const [other, [d, z]] of near(t.x[first], t.y[first])) {
+          if (other === n || d > 0.3 || Math.abs(z - t.z[first]) > 3) continue;
+          for (let i = first; i >= 0 && i < t.x.length; i += way) {
+            const [far, height] = near(t.x[i], t.y[i]).get(other) ?? [Infinity, 0];
+            if (far > 1.9) break;
+            if (Math.abs(height - t.z[i]) > 0.15 && !known(t.x[i], t.y[i])) steps.push(`side ${n} and ${other} at ${t.x[i].toFixed(0)}, ${t.y[i].toFixed(0)}: ${(height - t.z[i]).toFixed(2)} m`);
+          }
+        }
+      }
+    });
+    expect(steps).toEqual([]);
+  });
+
   it('keeps the ground below the surface of every platform', () => {
     const through: string[] = [];
     for (const p of squares.flatMap((s) => s.platforms)) {

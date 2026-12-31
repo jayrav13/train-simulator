@@ -21,7 +21,7 @@ import tifffile
 from PIL import Image
 from pyproj import Transformer
 from scipy.interpolate import CubicSpline, make_smoothing_spline, splev, splprep
-from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates
+from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates, maximum_filter1d
 from scipy.spatial import cKDTree
 from shapely import LineString, Point, Polygon, make_valid, prepare, unary_union
 
@@ -278,6 +278,8 @@ PASS_LEAST = 5.0  # the same, where the survey shows both
 LEVEL = (0.8, 1.6)  # a side track this much above or below the main ones in the survey begins to, and does, follow the survey, m
 BESIDE = 20.0  # what carries the main tracks may carry a side track this close to them, m
 JOIN = 150.0  # over which a side track comes to the height of the one it joins, m
+CLIMB = 0.04  # the steepest that a side track between two others gets to stay at the height of both for longer
+TOGETHER = 2.0  # up to this far apart two tracks that join are at one height, m
 LEAD = 18.0  # a track leaves another one this far before the mapped switch, in a smooth curve
 EASE = 7.0  # evens out bends over about this distance
 
@@ -370,7 +372,7 @@ def side_tracks(ways, mains, dem, main_z, ref):
             if gap > 0.3:
                 raise SystemExit(f"ROUTE INVALID\na side track misses the track it joins by {gap:.1f} m near {curve[end]}")
 
-    out, ends_of, inner = [], [], []
+    out, ends_of, tips, inner = [], [], [], []
     tree = cKDTree(np.vstack([t["q"] for t in mains]))
     main_q = tree.data
     # Where the main tracks stand on something that the survey leaves out, it says nothing about those close beside them.
@@ -390,7 +392,7 @@ def side_tracks(ways, mains, dem, main_z, ref):
         """How far a side track lies above or below the main ones, by the survey. Yards and flyovers are on their own level."""
         at = np.arange(a, b)
         own = dem(*q[a:b].T)
-        away = np.convolve(bridge, np.ones(7), "same") > 0
+        away = maximum_filter1d(bridge.astype(np.uint8), 7, mode="constant") > 0
         for m in passes:
             away |= np.abs(at - m) * STEP < 30
         away |= np.isnan(own)
@@ -453,8 +455,8 @@ def side_tracks(ways, mains, dem, main_z, ref):
                     pass
                 elif abs(up := z[m - a] - main_z[i[m]]) > PASS_LEAST and not blind[i[m]]:
                     continue  # the survey has it above or below already
-                elif abs(up) < 1.5 and not blind[i[m]]:
-                    continue  # it runs straight across, on one level
+                elif abs(up) < 1.5 and not above and not blind[i[m]]:
+                    continue  # it runs straight across, on one level, unless the map has a bridge there
                 free = np.maximum(ground[a:b], rail + PASS - slope) if above else np.minimum(ground[a:b], rail - PASS + slope)
                 u = np.clip((300 - away) / 180, 0, 1)
                 u = u * u * (3 - 2 * u)
@@ -464,23 +466,53 @@ def side_tracks(ways, mains, dem, main_z, ref):
             # A little lower than the main tracks, so that the two never flicker where they meet.
             out.append({"stop": stop, "q": q[a:b], "z": z - 0.03, "bridge": bridge, "tunnel": deep[a:b] & over[a:b], "spans": [(float(m * STEP), float((n - 1) * STEP)) for m, n in runs if n - m > 1]})
             ends_of.append([nodes[k] if whole and not blind[i[at_end]] else None for k, whole, at_end in ((0, a == 0, a), (-1, b == len(q), b - 1))])
+            tips.append([nodes[k] if whole else None for k, whole in ((0, a == 0), (-1, b == len(q)))])
             inner.append(set(nodes[1:-1]))
-    # The survey is not the same to the decimetre from track to track, but where they join they are at one height.
+    # The survey is not the same to the decimetre from track to track, but where they join they are at one height, for as long as
+    # they lie almost on top of each other.
+    def joined(k, n, here):
+        """The heights along track `k` of the one that it joins at node `n`, and how far that is away."""
+        lower = 0.03  # than a main track, as above
+        host = next((t for t, own in zip(mains, main_nodes) if n in own and nearest_s(t["q"], here)[0, 1] < 3), None)
+        if host is None:
+            lower = 0
+            host = next((o for o, own in zip(out, inner) if n in own and nearest_s(o["q"], here)[0, 1] < 3), None)
+        if host is None:
+            # Where all of them end, the others follow one, which is one whose height is fixed if there is any.
+            met = [m for m, t in enumerate(tips) if n in t and np.hypot(*(out[m]["q"][-t.index(n)] - here)) < 3]
+            first = min(met, key=lambda m: (n in ends_of[m], m))
+            if first == k:
+                return None
+            host = out[first]
+        s, d = nearest_s(host["q"], out[k]["q"]).T
+        return np.interp(s, chainage(host["q"]), host["z"]) - lower, d
+
     for _ in range(4):
-        for t, both in zip(out, ends_of):
-            for end, n in zip((0, -1), both):
-                if n is None:
-                    continue
-                here = t["q"][end]
-                if any(n in own for own in main_nodes):
-                    up = main_z[tree.query(here)[1]] - 0.03
-                elif hosts := [o for o, own in zip(out, inner) if n in own and nearest_s(o["q"], here)[0, 1] < 3]:
-                    up = float(np.interp(nearest_s(hosts[0]["q"], here)[0, 0], chainage(hosts[0]["q"]), hosts[0]["z"]))
-                else:
-                    continue
-                along = chainage(t["q"])
-                away = along if end == 0 else along[-1] - along
-                t["z"] = t["z"] + (up - t["z"][end]) * np.clip(1 - away / min(JOIN, along[-1]), 0, 1)
+        for k, t in enumerate(out):
+            along = chainage(t["q"])
+            shared = {}
+            for end, n in zip((0, -1), ends_of[k]):
+                if n is not None and (other := joined(k, n, t["q"][end])):
+                    level, d = (v[::-1] if end else v for v in other)
+                    apart_at = np.flatnonzero(d > TOGETHER)
+                    shared[end] = level, max(apart_at[0] if len(apart_at) else len(d), 1)
+            if len(shared) == 2:
+                # Between two tracks at different heights it needs room to climb, so it leaves both sooner.
+                (one, a), (two, b) = shared[0], shared[-1]
+                b = min(b, len(along) - 1)
+                while a + b > 2 and (a + b >= len(along) or abs(one[a - 1] - two[b - 1]) > CLIMB * (along[-b] - along[a - 1])):
+                    a, b = (a - 1, b) if a >= b else (a, b - 1)
+                shared = {0: (one, a), -1: (two, b)}
+            shift = np.zeros(len(along))
+            for end, (level, n) in shared.items():
+                z, away = (t["z"][::-1], along[-1] - along[::-1]) if end else (t["z"], along)
+                last = n - 1
+                # Not into the part that the other end shares with its own neighbour
+                room = away[len(z) - max(shared[-1 - end][1] if -1 - end in shared else 0, 1)] - away[last]
+                more = np.clip(1 - (away - away[last]) / max(min(JOIN, room), 0.1), 0, 1) * (level - z)[last]
+                more[:n] = (level - z)[:n]
+                shift += more[::-1] if end else more
+            t["z"] = t["z"] + shift
     return out
 
 
@@ -496,10 +528,14 @@ def by_hand(q, s):
 def carry_over(laid, tree, z, inside):
     """A track that crosses well above another one is on a bridge there, also where the map does not say so."""
     start = 0
+    # Points every STEP metres of two tracks at a right angle can miss each other by more than a track beside may be away: what
+    # counts is how far the point is off the line of the other track.
+    ahead = np.vstack([scenery.unit(np.gradient(t["q"], axis=0)) for t in laid.values()])
+    off = lambda p, j: abs(ahead[j, 0] * (p[1] - tree.data[j, 1]) - ahead[j, 1] * (p[0] - tree.data[j, 0]))
     for t in laid.values():
         n = len(t["q"])
-        near = tree.query_ball_point(t["q"], 3.0)
-        over = np.array([any(t["z"][k] - z[j] > 4 and not inside[j] for j in some) for k, some in enumerate(near)]) & ~inside[start:start + n]
+        near = tree.query_ball_point(t["q"], 0.72 * STEP)
+        over = np.array([any(t["z"][k] - z[j] > 4 and not inside[j] and off(t["q"][k], j) < 3 for j in some) for k, some in enumerate(near)]) & ~inside[start:start + n]
         start += n
         for a, b in np.flatnonzero(np.diff(np.concatenate([[0], over & ~t["bridge"], [0]]))).reshape(-1, 2):
             a, b = max(a - 1, 0), min(b + 1, n - 1)
@@ -787,18 +823,25 @@ def height(tags, area):
     return 9.0 if area > 2000 else 7.0 if area > 60 else 3.5
 
 
-def unmapped(found, mapped, keep, ways, dem, skip):
+def outlines(rings):
+    """The outer rings of a shape as ArcGIS gives it, which run clockwise. Courtyards run the other way, and may have more points."""
+    turn = lambda g: float((g[:-1, 0] * g[1:, 1] - g[1:, 0] * g[:-1, 1]).sum())
+    rings = [np.array(g, float) for g in rings]
+    return [g for g in rings if turn(g - g[0]) < 0] or [max(rings, key=lambda g: abs(turn(g - g[0])))]
+
+
+def unmapped(found, mapped, keep, ways, bridges, dem, skip):
     """Buildings of USA Structures where the map has none. The map always wins, and so do tracks, platforms and streets, as nothing
     says which outline is an overpass."""
     roads = [LineString(geometry(w)).buffer(s[1] / 2 - 0.5) for w in ways
              if w["type"] == "way" and len(w["geometry"]) > 1 and (s := streets.shape(w["tags"])) and s[0] == streets.ROAD]
     shapes, about = [], []
     for f in found:
-        g = np.array(max(f["geometry"]["rings"], key=len))
-        p = make_valid(Polygon(project(g[:, 1], g[:, 0]))).simplify(0.4)
-        if p.geom_type == "Polygon" and p.area > 30:
-            shapes.append(p)
-            about.append(f["attributes"])
+        for g in outlines(f["geometry"]["rings"]):
+            p = make_valid(Polygon(project(g[:, 1], g[:, 0]))).simplify(0.4)
+            if p.geom_type == "Polygon" and p.area > 30:
+                shapes.append(p)
+                about.append(f["attributes"])
     good = ~skip(np.array([p.centroid.coords[0] for p in shapes]))
     prepare(keep)
     good &= ~shapely.intersects(keep, shapes)
@@ -807,6 +850,10 @@ def unmapped(found, mapped, keep, ways, dem, skip):
         i, j = shapely.STRtree(others).query(shapes, predicate="intersects")
         both = shapely.area(shapely.intersection(np.array(shapes)[i], np.array(others)[j]))
         good[i[both > 0.1 * np.minimum(size[i], shapely.area(np.array(others)[j]))]] = False
+    # What is mostly the deck of a bridge is one, also for walking. A building may well touch one.
+    decks = unary_union([LineString(geometry(w)).buffer(s[1] / 2 + 1) for w in bridges
+                         if len(w["geometry"]) > 1 and (s := streets.shape({k: v for k, v in w["tags"].items() if k not in ("bridge", "layer", "covered")}))])
+    good &= shapely.area(shapely.intersection(shapes, decks)) < 0.3 * size
     i, j = shapely.STRtree(shapes).query(shapes, predicate="intersects")
     both = shapely.area(shapely.intersection(np.array(shapes)[i], np.array(shapes)[j]))
     for a, b in sorted(zip(*(k[(i > j) & (both > 0.1 * np.minimum(size[i], size[j]))].tolist() for k in (i, j)))):
@@ -816,12 +863,14 @@ def unmapped(found, mapped, keep, ways, dem, skip):
         p, t, area = shapes[k], about[k], float(size[k])
         lived = t["OCC_CLS"] == "Residential"
         tags = {"building": ("house" if area < 260 else "apartments") if lived else {"Industrial": "industrial", "Unclassified": "yes"}.get(t["OCC_CLS"], "commercial")}
-        if t["HEIGHT"]:
+        # What cannot be the height of a building is guessed, as if there were none.
+        measured = isinstance(t["HEIGHT"], (int, float)) and 2 <= t["HEIGHT"] <= 300
+        if measured:
             tags["height"] = str(t["HEIGHT"])
         g = np.array(p.exterior.coords)
         kind, high = use(tags, area), height(tags, area)
         ridge = scenery.house_roof(p) if kind == "house" else None
-        if ridge and t["HEIGHT"]:
+        if ridge and measured:
             high -= min(ridge[5] * 0.36, 4) / 2  # measured somewhere between the eaves and the ridge
         ground_z = round(float(np.nanmin(dem(*g.T))), 1)
         b = {"p": r(g[:-1], 1), "z": ground_z - 1, "top": round(ground_z + max(high, 3), 1), "kind": kind}
@@ -1274,7 +1323,9 @@ def main():
         first, last = np.reshape(conf["structures"], (2, 2))
         there = np.flatnonzero((lat > first[0]) & (lon > first[1]) & (lat < last[0]) & (lon < last[1]))[::20]
         fetch.fetch_structures(np.column_stack([lat, lon])[there].round(6).tolist())
-        buildings += unmapped(json.loads((CACHE / "structures.json").read_text()), mapped, unary_union([*(line.buffer(6) for line in lines), *areas]), ways, dem, lambda p: by_hand(q, ref_tree.query(p)[1] * STEP))
+        buildings += unmapped(json.loads((CACHE / "structures.json").read_text()), mapped, unary_union([*(line.buffer(6) for line in lines), *areas]), ways,
+                              [w for w in {w["id"]: w for w in [*osm, *ways] if w["type"] == "way"}.values() if w["tags"].get("bridge", "no") != "no" and "highway" in w["tags"]],
+                              dem, lambda p: by_hand(q, ref_tree.query(p)[1] * STEP))
 
     scenery.doors(buildings, [t for t in sides if not t["tunnel"].any()])
     # The land depends on the platforms and streets, so it is only laid out here.

@@ -322,8 +322,10 @@ def far_bridges(osm, ways, geometry, tracks, tree, dem, bored, crossing, taken, 
 
     ends_at = Counter(n for r in roads for n in set(r["w"]["nodes"])) + Counter(n for w, *_ in crossing for n in set(w["nodes"]))
     longer = 0
+    nodes_of = {w["id"]: w["nodes"] for w, _ in on_ground}
     for r in roads:
         w = r["w"]
+        r["onto"] = set()  # points of the streets that a longer end takes the place of
         g = np.array(geometry(w))
         for k, o in ((0, 1), (-1, -2)):
             if r["foot"] or ends_at[w["nodes"][k]] > 1:
@@ -339,6 +341,7 @@ def far_bridges(osm, ways, geometry, tracks, tree, dem, bored, crossing, taken, 
             bare = substring(LineString(q), 0, long + r["width"] / 4).buffer(r["width"] / 2, cap_style="flat")
             for i in used:
                 lifted.setdefault(i, []).append(bare)
+                r["onto"].update(nodes_of.get(i, ()))
             new = [("on", w["id"], k, i) for i in range(1, len(more))]
             g = np.vstack([more[:0:-1], g]) if k == 0 else np.vstack([g, more[1:]])
             w["nodes"] = [*new[::-1], *w["nodes"]] if k == 0 else [*w["nodes"], *new]
@@ -381,7 +384,7 @@ def far_bridges(osm, ways, geometry, tracks, tree, dem, bored, crossing, taken, 
         w, line, width = r["w"], r["line"], r["width"]
         xy, at = resample(points_of(w), 6)
         flat_z = np.interp(at, r["along"], [height[n] for n in w["nodes"]])
-        need, nodes = np.full(len(at), -np.inf), set(w["nodes"])
+        need, nodes = np.full(len(at), -np.inf), {*w["nodes"], *r["onto"]}
         below = [(on_ground[i][1], None) for i in low.query(line, predicate="intersects") if not nodes & set(on_ground[i][0]["nodes"])]
         below += [(o, (a, h)) for o, a, h, layer in drawn if layer < r["layer"] and o.intersects(line)]
         for o, top in below:

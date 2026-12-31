@@ -179,6 +179,9 @@ def fetch_structures(path: list[tuple[float, float]]) -> str:
             "orderByFields": "BUILD_ID", "resultOffset": len(found), "resultRecordCount": 2000, "f": "json"}).encode()))
         if "features" not in body:
             raise RuntimeError(f"{name}: unexpected response {str(body)[:200]}")
+        if not body["features"]:
+            # Half a list must not be kept as if it were whole, nor the same page be asked for again and again.
+            raise RuntimeError(f"{name}: an empty answer after {len(found)} outlines")
         found += body["features"]
         print(f"{len(found)} outlines", flush=True)
         if not body.get("exceededTransferLimit"):

@@ -36,22 +36,28 @@ interface Chunk {
 
 /** Regular grids of the same size share their triangles and texture coordinates. */
 type Layouts = Map<string, { index: THREE.BufferAttribute; uv: THREE.BufferAttribute }>;
+function triangles(nx: number, ny: number) {
+  const index = new Uint32Array((nx - 1) * (ny - 1) * 6);
+  let t = 0;
+  for (let j = 0, i = 0; j < ny; j++) {
+    for (let k = 0; k < nx; k++, i++) {
+      if (j === ny - 1 || k === nx - 1) continue;
+      index.set([i, i + 1, i + nx, i + 1, i + nx + 1, i + nx], t);
+      t += 6;
+    }
+  }
+  return index;
+}
+
 function layout(shared: Layouts, nx: number, ny: number) {
   const key = `${nx},${ny}`;
   let l = shared.get(key);
   if (!l) {
-    const index = new Uint32Array((nx - 1) * (ny - 1) * 6);
     const uv = new Float32Array(nx * ny * 2);
-    let t = 0;
     for (let j = 0, i = 0; j < ny; j++) {
-      for (let k = 0; k < nx; k++, i++) {
-        uv.set([k / (nx - 1), j / (ny - 1)], i * 2);
-        if (j === ny - 1 || k === nx - 1) continue;
-        index.set([i, i + 1, i + nx, i + 1, i + nx + 1, i + nx], t);
-        t += 6;
-      }
+      for (let k = 0; k < nx; k++, i++) uv.set([k / (nx - 1), j / (ny - 1)], i * 2);
     }
-    l = { index: share(new THREE.BufferAttribute(index, 1)), uv: share(new THREE.BufferAttribute(uv, 2)) };
+    l = { index: share(new THREE.BufferAttribute(triangles(nx, ny), 1)), uv: share(new THREE.BufferAttribute(uv, 2)) };
     shared.set(key, l);
   }
   return l;
@@ -319,10 +325,11 @@ export class Ground {
   }
 
   /** The land rises from the track to the hill at the mouth of a tunnel. That step is left out, for the train to go in. */
-  private opened(g: THREE.BufferGeometry, x0: number, y0: number) {
+  private opened(g: THREE.BufferGeometry, n: number, x0: number, y0: number) {
     const near = this.mouths.filter(({ x, y }) => x > x0 - 20 && x < x0 + this.size + 20 && y > y0 - 20 && y < y0 + this.size + 20);
     if (!near.length) return g;
-    const [index, pos] = [g.getIndex()!.array, g.getAttribute('position')];
+    // Not from the shape: it shares its triangles, and those are forgotten once the graphics card has them.
+    const [index, pos] = [triangles(n, n), g.getAttribute('position')];
     const kept: number[] = [];
     for (let i = 0; i < index.length; i += 3) {
       const three = [index[i], index[i + 1], index[i + 2]];
@@ -342,7 +349,7 @@ export class Ground {
       const c = this.byKey.get(key)!;
       const n = this.size / c.cell + 1;
       const [x0, y0] = [c.centre.x - this.size / 2, -c.centre.z - this.size / 2];
-      const mesh = new THREE.Mesh(this.opened(grid(this.layouts, n, n, c.cell, heights), x0, y0), c.material);
+      const mesh = new THREE.Mesh(this.opened(grid(this.layouts, n, n, c.cell, heights), n, x0, y0), c.material);
       mesh.position.set(c.centre.x - this.size / 2, 0, c.centre.z + this.size / 2);
       mesh.receiveShadow = true;
       this.fill(key, false);

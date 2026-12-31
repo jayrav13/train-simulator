@@ -215,6 +215,9 @@ export function surface(square: Square, [kx, ky]: [number, number], file: RouteF
   };
 }
 
+/** Paint that would rise more than this between its corners, which are 2.8 m apart at most, is left out, m */
+const STEEPEST = 0.7;
+
 /** Lines between lanes, yellow between directions, and crosswalks, laid on the ground. */
 export function markings(file: RouteFile): (square: Square, at: [number, number]) => Making {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 });
@@ -228,6 +231,9 @@ export function markings(file: RouteFile): (square: Square, at: [number, number]
     const quad = (color: THREE.Color, corners: [number, number][]) => {
       const points = corners.map(([x, y]) => { const z = height(x, y); return z === null ? null : toScene(ox + x, oy + y, z + LIFT); });
       if (points.includes(null)) return;
+      // At a wall one corner can lie on top of it, and the paint would stand up as a spike.
+      const tops = points.map((p) => p!.y);
+      if (Math.max(...tops) - Math.min(...tops) > STEEPEST) return;
       const key = `${Math.floor(corners[0][0] / (size / 2))},${Math.floor(corners[0][1] / (size / 2))}`;
       if (!parts.has(key)) parts.set(key, new Builder());
       const b = parts.get(key)!;

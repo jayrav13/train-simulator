@@ -195,9 +195,15 @@ class Streets:
                 continue
             for p in streets.parts(line.intersection(wider)):
                 at = shapely.get_coordinates(shapely.line_interpolate_point(p, np.linspace(0, p.length, int(p.length / SAMPLE) + 2)))
-                z = grey_opening(dem(*at.T), int(HUMP / SAMPLE), mode="nearest")
-                places.append(at)
-                heights.append(gaussian_filter1d(z, 2, mode="nearest"))
+                more = 0
+                if p.length < HUMP + 4 and not skip(at).any():
+                    # All of a short one would be as low as its lower end, such as the edge of a cutting that a bridge begins at.
+                    more, on = int(HUMP / SAMPLE), np.arange(1, HUMP / SAMPLE + 1)[:, None] * SAMPLE
+                    at = np.vstack([at[0] + unit(at[0] - at[1]) * on[::-1], at, at[-1] + unit(at[-1] - at[-2]) * on])
+                z = dem(*at.T)
+                own = slice(more, len(at) - more)
+                z = grey_opening(np.where(np.isnan(z), np.nanmean(z[own]), z), int(HUMP / SAMPLE), mode="nearest")
+                places.append(at[own])
                 heights.append(gaussian_filter1d(z, 2, mode="nearest")[own])
             areas.append(line.intersection(near).buffer(s[1] / 2 + VERGE, cap_style="round" if s[0] == streets.ROAD else "flat"))
         self.parts, self.walled = np.array([*trenches.parts, *self.abut([])]), []

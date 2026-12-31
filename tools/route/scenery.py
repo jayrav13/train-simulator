@@ -291,11 +291,13 @@ def merge(decks):
             decks[i]["sections"][k][4] = round(decks[i]["sections"][k][4] - 0.04, 2)
 
 
-def far_bridges(osm, ways, geometry, tracks, tree, dem, bored, crossing, taken):
+def far_bridges(osm, ways, geometry, tracks, tree, dem, bored, crossing, taken, ground, grounded, lifted):
     """Road bridges near the line that do not cross it. The land is known without them, so a road would dive into each
     creek or street below. Their ends lie on the ground, and between those they run evenly, also where several meet
     in the air, but always clear of the roads below. `crossing` are the bridges over the line: [way, line, at, z].
-    `taken` is where no footbridge goes, as there is one already."""
+    `taken` is where no footbridge goes, as there is one already. A bridge that ends above a dip goes on to the land behind
+    it, and the street there is `lifted`."""
+    points_of = lambda w: w["points"] if "points" in w else geometry(w)
     flat = lambda t: {k: v for k, v in t.items() if k not in ("bridge", "layer", "covered")}
     on_ground = [(w, LineString(geometry(w))) for w in ways if w["type"] == "way" and len(w["geometry"]) > 1
                  and (s := streets.shape(w["tags"])) and s[0] != streets.PATH]
@@ -318,16 +320,43 @@ def far_bridges(osm, ways, geometry, tracks, tree, dem, bored, crossing, taken):
             layer = w["tags"].get("layer", "1")
             roads.append({"w": w, "line": line, "foot": foot, "width": max(width, 3.0), "lanes": lanes, "along": nodes, "layer": int(layer) if layer.lstrip("-").isdigit() else 1})
 
+    ends_at = Counter(n for r in roads for n in set(r["w"]["nodes"])) + Counter(n for w, *_ in crossing for n in set(w["nodes"]))
+    longer = 0
+    for r in roads:
+        w = r["w"]
+        g = np.array(geometry(w))
+        for k, o in ((0, 1), (-1, -2)):
+            if r["foot"] or ends_at[w["nodes"][k]] > 1:
+                continue
+            start = g[k]
+            q, _, used = onward(w["nodes"][k], start, unit(start - g[o]), LONGER + 10.0, grounded, geometry)
+            long = out_of_cutting(LineString(q), r["width"], tracks, ground)
+            if not long or not used:
+                continue
+            more = np.array(substring(LineString(q), 0, long).coords)
+            if LineString(more).distance(tracks) < r["width"] / 2 + 3:
+                continue
+            bare = substring(LineString(q), 0, long + r["width"] / 4).buffer(r["width"] / 2, cap_style="flat")
+            for i in used:
+                lifted.setdefault(i, []).append(bare)
+            new = [("on", w["id"], k, i) for i in range(1, len(more))]
+            g = np.vstack([more[:0:-1], g]) if k == 0 else np.vstack([g, more[1:]])
+            w["nodes"] = [*new[::-1], *w["nodes"]] if k == 0 else [*w["nodes"], *new]
+            longer += 1
+        w["points"], r["line"] = g, LineString(g)
+        r["along"] = [r["line"].project(Point(p)) for p in g]
+    print(f"{longer} ends of bridges beside the line go on to the edge of a dip")
+
     # Heights that are known: at bridges over the line, and where a road comes down to the ground.
     fixed = {n: float(np.interp(line.project(Point(p)), at, z)) for w, line, at, z in crossing for n, p in zip(w["nodes"], geometry(w))}
     uses = Counter(n for r in roads for n in set(r["w"]["nodes"]))
     free = set()
     for r in roads:
-        g = np.array(geometry(r["w"]))
+        g = np.array(points_of(r["w"]))
         for k, d in ((0, g[0] - g[1]), (-1, g[-1] - g[-2])):
             n = r["w"]["nodes"][k]
             if n not in fixed and uses[n] == 1:
-                fixed[n] = float(max(dem(*(g[k] + unit(d)[None] * np.arange(0, 9, 2.0)[:, None]).T)))
+                fixed[n] = float(max(ground(*(g[k] + unit(d)[None] * np.arange(0, 9, 2.0)[:, None]).T)))
                 free.add(n)
     # Everywhere else each point lies evenly between its neighbours.
     ids = {n: i for i, n in enumerate(dict.fromkeys(n for r in roads for n in r["w"]["nodes"]))}
@@ -339,7 +368,7 @@ def far_bridges(osm, ways, geometry, tracks, tree, dem, bored, crossing, taken):
             m[j, j] += pull
             m[i, j] -= pull
             m[j, i] -= pull
-        for n, p in zip(r["w"]["nodes"], geometry(r["w"])):  # a faint pull to the land, for any that never come down
+        for n, p in zip(r["w"]["nodes"], points_of(r["w"])):  # a faint pull to the land, for any that never come down
             m[ids[n], ids[n]] += 1e-7
             b[ids[n]] += 1e-7 * float(dem(*np.array(p)[:, None])[0])
     for n in fixed.keys() & ids.keys():
@@ -350,7 +379,7 @@ def far_bridges(osm, ways, geometry, tracks, tree, dem, bored, crossing, taken):
     decks, blocks, drawn = [], [], [(line, at, z, int(w["tags"].get("layer", "1")) if w["tags"].get("layer", "1").isdigit() else 1) for w, line, at, z in crossing]
     for r in sorted(roads, key=lambda r: r["layer"]):
         w, line, width = r["w"], r["line"], r["width"]
-        xy, at = resample(geometry(w), 6)
+        xy, at = resample(points_of(w), 6)
         flat_z = np.interp(at, r["along"], [height[n] for n in w["nodes"]])
         need, nodes = np.full(len(at), -np.inf), set(w["nodes"])
         below = [(on_ground[i][1], None) for i in low.query(line, predicate="intersects") if not nodes & set(on_ground[i][0]["nodes"])]
@@ -502,7 +531,7 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, ground, clear, overpas
         blocks += piers(line, at, z, width, tracks, tree, dem, bored)
         print(f"road bridge: {name}, {line.length:.0f} m, deck {tops[0] - r['rail']:.1f} m above the rail"
               f"{', raised' if max(np.array(tops) - ends) > 0.3 else ''}")
-    more = far_bridges(osm, on_map, geometry, tracks, tree, dem, bored, drawn, unary_union([overpasses, *taken]))
+    more = far_bridges(osm, on_map, geometry, tracks, tree, dem, bored, drawn, unary_union([overpasses, *taken]), ground, grounded, lifted)
     decks += more[0]
     merge(decks)
     return decks, blocks + more[1], lifted

@@ -433,8 +433,10 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, ground, clear, overpas
         for k, (path, _, used, long) in on.items():
             if long:
                 more = np.array(substring(path, 0, long).coords)
+                # Streets are painted with round ends, which would show below the deck, so this one begins a little later.
+                bare = substring(path, 0, long + width / 4).buffer(width / 2, cap_style="flat")
                 for i in used:
-                    lifted.setdefault(i, []).append(LineString(more).buffer(width / 2, cap_style="flat"))
+                    lifted.setdefault(i, []).append(bare)
                 g = np.vstack([more[:0:-1], g]) if k == 0 else np.vstack([g, more[1:]])
                 print(f"{name}: {long:.0f} m longer than on the map, to the edge of the cutting")
         line = LineString(g)

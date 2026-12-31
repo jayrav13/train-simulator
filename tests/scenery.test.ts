@@ -42,6 +42,15 @@ describe.each(REGIONS)('$name', ({ id }) => {
     }
     return { distance, rail };
   }
+  const { chunk, cells, keys } = file.terrain;
+  const slots = new Map(keys.map((k, i) => [k.join('_'), cells[i]]));
+  const land = new Map(squares.flatMap((s) => s.ground.map((g) => [g.key, g.heights])));
+  /** Height of the land, at the nearest point of its grid. */
+  function ground(x: number, y: number) {
+    const [kx, ky] = [Math.floor(x / chunk), Math.floor(y / chunk)];
+    const cell = slots.get(`${kx}_${ky}`);
+    return cell ? land.get(`${kx}_${ky}`)![Math.round((y - ky * chunk) / cell) * (chunk / cell + 1) + Math.round((x - kx * chunk) / cell)] : Infinity;
+  }
   /** Points about every 0.5 m around an outline. */
   const around = (p: [number, number][]) => p.flatMap((a, i) => {
     const b = p[(i + 1) % p.length];
@@ -78,14 +87,6 @@ describe.each(REGIONS)('$name', ({ id }) => {
     });
 
     it('roads that end in the air at another bridge meet it at its height', () => {
-      const { chunk, cells, keys } = file.terrain;
-      const slots = new Map(keys.map((k, i) => [k.join('_'), cells[i]]));
-      const land = new Map(squares.flatMap((s) => s.ground.map((g) => [g.key, g.heights])));
-      const ground = (x: number, y: number) => {
-        const [kx, ky] = [Math.floor(x / chunk), Math.floor(y / chunk)];
-        const cell = slots.get(`${kx}_${ky}`);
-        return cell ? land.get(`${kx}_${ky}`)![Math.round((y - ky * chunk) / cell) * (chunk / cell + 1) + Math.round((x - kx * chunk) / cell)] : Infinity;
-      };
       const roads = scenery.decks.filter((d) => d.kind === 'road');
       const faults: string[] = [];
       for (const d of roads) {
@@ -94,6 +95,8 @@ describe.each(REGIONS)('$name', ({ id }) => {
           const long = Math.hypot(x - u, y - v);
           const [px, py] = [x + ((x - u) / long) * 2, y + ((y - v) / long) * 2];
           if (d.sections[e][4] - ground(px, py) < 4) continue;
+          // A ramp that begins there takes it down.
+          if (scenery.decks.some((r) => r.kind === 'ramp' && Math.hypot((r.sections[0][0] + r.sections[0][2]) / 2 - x, (r.sections[0][1] + r.sections[0][3]) / 2 - y) < 0.5)) continue;
           const steps = roads.filter((other) => other !== d).flatMap((other) => other.sections.slice(1).flatMap((b, i) => {
             const a = other.sections[i];
             const corners = [[a[0], a[1]], [b[0], b[1]], [b[2], b[3]], [a[2], a[3]]];
@@ -103,8 +106,41 @@ describe.each(REGIONS)('$name', ({ id }) => {
           if (steps.length && Math.min(...steps) > 1) faults.push(`${x.toFixed(0)}, ${y.toFixed(0)}: ${Math.min(...steps).toFixed(1)} m`);
         }
       }
-      // 22nd Street ends below a freeway that it does not join (#125).
-      expect(faults.filter((f) => !f.startsWith('-43694, 47070'))).toEqual([]);
+      expect(faults).toEqual([]);
+    });
+
+    it('road bridges over the line end on land, on a ramp or at another bridge', () => {
+      const middle = (q: number[]) => [(q[0] + q[2]) / 2, (q[1] + q[3]) / 2];
+      const roads = scenery.decks.filter((d) => d.kind === 'road' || d.kind === 'ramp');
+      const over = roads.filter((d) => d.kind === 'road' && d.sections.slice(1).some((b, i) => {
+        const [[x, y], [u, v]] = [middle(d.sections[i]), middle(b)];
+        return [0, 0.25, 0.5, 0.75, 1].some((w) => nearest(x + (u - x) * w, y + (v - y) * w).distance < 2.2);
+      }));
+      expect(over.length).toBeGreaterThan(5);
+      const faults: string[] = [];
+      for (const d of over) {
+        const last = d.sections.length - 1;
+        for (const [e, o] of [[0, 1], [last, last - 1]]) {
+          const [[x, y], [u, v], z] = [middle(d.sections[e]), middle(d.sections[o]), d.sections[e][4]];
+          const long = Math.hypot(x - u, y - v);
+          const [ax, ay] = [(x - u) / long, (y - v) / long];
+          // Right behind the end, in the middle and halfway to both sides
+          const half = Math.hypot(d.sections[e][0] - d.sections[e][2], d.sections[e][1] - d.sections[e][3]) / 4;
+          const drop = [-half, 0, half].map((w) => z - ground(x + ax * 3 - ay * w, y + ay * 3 + ax * w)).sort((a, b) => a - b)[1];
+          if (drop < 2) continue;
+          // Something at its height begins or passes there. One that runs in a circle ends where it begins.
+          const goesOn = roads.some((r) => r.sections.slice(1).some((q, i) => {
+            const p = r.sections[i];
+            if ((r === d && Math.abs(i - Math.min(e, o)) < last - 1) || Math.abs((p[4] + q[4]) / 2 - z) > 1.7) return false;
+            const [[px, py], [qx, qy]] = [middle(p), middle(q)];
+            const w = Math.min(Math.max(((x + ax - px) * (qx - px) + (y + ay - py) * (qy - py)) / ((qx - px) ** 2 + (qy - py) ** 2), 0), 1);
+            return Math.hypot(px + (qx - px) * w - x - ax, py + (qy - py) * w - y - ay) < Math.hypot(p[0] - p[2], p[1] - p[3]) / 2;
+          }));
+          if (goesOn) continue;
+          faults.push(`${x.toFixed(0)}, ${y.toFixed(0)}: ${drop.toFixed(1)} m`);
+        }
+      }
+      expect(faults).toEqual([]);
     });
 
     it('road decks pass well above every track', () => {

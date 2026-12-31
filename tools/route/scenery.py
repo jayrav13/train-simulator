@@ -22,6 +22,8 @@ OVER_ROAD = 4.9  # from a road to the underside of a bridge over it
 BRIDGE_REACH = 300.0  # bridges further from the line than this are not drawn
 SPAN = 24.0  # longest road span wanted between supports
 RAMP = 0.07  # steepest approach added where a deck had to be raised
+RAMP_LONG = 130  # and the longest, m
+LONGER = 60  # a bridge is made longer than on the map by this much at most, m
 FOOT = {"footway", "path", "cycleway", "steps", "pedestrian"}
 LANE = 3.5
 CROWN = 7.2  # top of a tunnel above the rails
@@ -157,17 +159,17 @@ def road_width(t):
     return lanes * LANE + (4.0 if kind.startswith("motorway") else 4.6), lanes
 
 
-def rest_on(xy, at, z, half, dem):
+def rest_on(xy, at, z, half, ground):
     """Lift a deck just clear of the land it rests on, over its whole width, or the bank would show through the road. It
     rises to such a place as gently as any ramp."""
     n = left(unit(np.gradient(xy, axis=0)))
-    high = np.max([dem(*(xy + n * half * u).T) for u in (-0.8, -0.4, 0, 0.4, 0.8)], axis=0) + 0.08
+    high = np.max([ground(*(xy + n * half * u).T) for u in (-0.8, -0.4, 0, 0.4, 0.8)], axis=0) + 0.08
     return np.maximum(z, (high[None] - RAMP * np.abs(at[:, None] - at[None])).max(1))
 
 
 def onward(node, start, out, length, ways, geometry):
-    """Where a road goes on from the end of a bridge: points every 5 m, straight on once the map has no more, and the
-    width of the road there, or None if there is none."""
+    """Where a road goes on from the end of a bridge: points every 5 m, straight on once the map has no more, the
+    width of the road there, or None if there is none, and the ways it follows."""
     at, p, width, used, slip = 0.0, [start], None, set(), False
     while at < length:
         if slip:
@@ -202,7 +204,23 @@ def onward(node, start, out, length, ways, geometry):
     line = LineString([*p, p[-1] + out * length])
     q = np.array([line.interpolate(v).coords[0] for v in np.arange(0, length, 5.0)])
     # Round the corners of the map a little, and still begin at the bridge.
-    return np.vstack([q[:1], gaussian_filter(q, (1, 0), mode="nearest")[1:]]), width
+    return np.vstack([q[:1], gaussian_filter(q, (1, 0), mode="nearest")[1:]]), width, {i for i, _ in used}
+
+
+def out_of_cutting(path, width, tracks, ground):
+    """How far a bridge must go on along `path` to end on the land beside a cutting, which can be wider than the bridge
+    on the map is long, and always is where the land is levelled for the tracks: to where its end wall stands clear of the tracks and the land climbs no steeper than a ramp.
+    None if there is no such place."""
+    at = np.arange(0, LONGER + 9.0)
+    p = np.array([path.interpolate(v).coords[0] for v in at])
+    n = left(unit(np.gradient(p, axis=0))) * width / 2
+    land = np.median([ground(*(p + n * u).T) for u in (-0.5, 0, 0.5)], axis=0)
+    for v in range(LONGER + 1):
+        if v and LineString(p[:v + 1]).intersects(tracks):
+            return None
+        if land[v:v + 9].max() - land[v] < 8 * RAMP and LineString([p[v] - n[v], p[v] + n[v]]).distance(tracks) > 3.8:
+            return float(v)
+    return None
 
 
 def piers(line, at, z, width, tracks, tree, dem, bored, avoid=None):
@@ -283,7 +301,9 @@ def far_bridges(osm, ways, geometry, tracks, tree, dem, bored, crossing, taken):
     all_ways = {w["id"]: w for w in [*osm, *ways] if w["type"] == "way" and w["tags"].get("bridge", "no") != "no" and "highway" in w["tags"]}
     roads = []
     kinds = {i: s[0] for i, w in all_ways.items() if (s := streets.shape(flat(w["tags"])))}
-    driven = join_ways([w for i, w in all_ways.items() if kinds.get(i, streets.PATH) != streets.PATH])
+    # What goes on from a bridge over the line is a bridge of its own, even with the same name.
+    known = [set(w["nodes"]) for w, *_ in crossing]
+    driven = join_ways([w for i, w in all_ways.items() if kinds.get(i, streets.PATH) != streets.PATH and not any(k.issuperset(w["nodes"]) for k in known)])
     beside = unary_union([taken, *[LineString(geometry(w)) for w in driven]])
     for w in driven + join_ways([w for i, w in all_ways.items() if kinds.get(i) == streets.PATH]):
         line = LineString(geometry(w))
@@ -380,19 +400,20 @@ def join_heights(roads, geometry):
     raise SystemExit("bridges that meet found no height in common")
 
 
-def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses, ways, bored):
+def road_bridges(osm, geometry, lines, tree, rail_z, dem, ground, clear, overpasses, ways, bored):
     grounded, on_map = {}, ways
     for w in ways:
         if w["type"] == "way" and (s := streets.shape(w["tags"])) and s[0] != streets.PATH:
             for n in set(w["nodes"]):
                 grounded.setdefault(n, []).append(w)
 
-    decks, blocks, taken, drawn, over = [], [], [], [], []
+    decks, blocks, taken, drawn, over, lifted = [], [], [], [], [], {}
     tracks = unary_union(lines)
     ways = [e for e in osm if e["type"] == "way" and "highway" in e["tags"] and e["tags"].get("bridge", "no") != "no"]
     foot = {"footway", "path", "cycleway", "steps"}
     roads = join_ways([w for w in ways if w["tags"]["highway"] not in foot])
-    spans = [LineString(geometry(w)) for w in roads]
+    every = {w["id"]: w for w in [*ways, *on_map] if w["type"] == "way" and w["tags"].get("bridge", "no") != "no" and w["tags"].get("highway", "steps") not in foot}
+    uses = Counter(n for w in join_ways(every.values()) for n in set(w["nodes"]))
     paths = join_ways([w for w in ways if w["tags"]["highway"] in foot])
     for w in roads + paths:
         g = geometry(w)
@@ -405,15 +426,37 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses, way
                                      or any(line.distance(o) < 14 for o in taken)):
             continue  # stairs, a corridor inside a station, or the pavement of a road bridge
         width, lanes = road_width(t)
+        on = {}  # how it goes on from each end, unless as another bridge
+        for k, o in ((0, 1), (-1, -2)):
+            if t["highway"] in foot or uses[w["nodes"][k]] > 1:
+                continue
+            out = unit(g[k] - g[o])
+            p, wide, used = onward(w["nodes"][k], g[k], out, LONGER + RAMP_LONG, grounded, geometry)
+            on[k] = (LineString(p), wide, used)
+            long = out_of_cutting(on[k][0], width, tracks, ground)
+            if long is None:  # the road turns to run beside the track, or below it
+                on[k] = (LineString([g[k], g[k] + out * (LONGER + RAMP_LONG)]), None, used)
+                long = out_of_cutting(on[k][0], width, tracks, ground) or 0.0
+            on[k] = (*on[k], long)
+        for k, (path, _, used, long) in on.items():
+            if long:
+                more = np.array(substring(path, 0, long).coords)
+                # Streets are painted with round ends, which would show below the deck, so this one begins a little later.
+                bare = substring(path, 0, long + width / 4).buffer(width / 2, cap_style="flat")
+                for i in used:
+                    lifted.setdefault(i, []).append(bare)
+                g = np.vstack([more[:0:-1], g]) if k == 0 else np.vstack([g, more[1:]])
+                print(f"{name}: {long:.0f} m longer than on the map, to the edge of the cutting")
+        line = LineString(g)
         xy, at = resample(g, 6)
         near, i = tree.query(np.array(line.intersection(tracks).centroid.coords[0]))
         met = line.intersection(tracks)
         met = [np.array(m.coords[0]) for m in getattr(met, "geoms", [met]) if m.geom_type == "Point"]
         need = max([rail_z[i], *(rail_z[tree.query(m)[1]] for m in met)]) + clear + ROAD_DEPTH
         out = [unit(xy[0] - xy[1]), unit(xy[-1] - xy[-2])]
-        # Bare-earth heights just beyond each end, where the road is back on the ground.
+        # Heights just beyond each end, where the road is back on the ground.
         reach = np.arange(0, 9, 2.0)
-        ends = [max(dem(*(xy[k] + out[k][None] * reach[:, None]).T)) for k in (0, -1)]
+        ends = [max(ground(*(xy[k] + out[k][None] * reach[:, None]).T)) for k in (0, -1)]
         tops = [max(e, need) for e in ends]
         z = np.interp(at, [0, at[-1]], tops)
         # A long bridge can run along above the line, whose height changes below it.
@@ -421,22 +464,22 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses, way
             short = max([0, *(rail_z[below] + clear + ROAD_DEPTH - z[k])])
             z[k] += short if short > 0.1 else 0
         if t["highway"] not in foot:
-            z = rest_on(xy, at, z, width / 2, dem)
-        over.append({"w": w, "line": line, "xy": xy, "at": at, "z": z, "width": width, "lanes": lanes, "out": out, "ends": ends, "rail": rail_z[i],
+            z = rest_on(xy, at, z, width / 2, ground)
+        over.append({"w": w, "line": line, "xy": xy, "at": at, "z": z, "width": width, "lanes": lanes, "out": out, "ends": ends, "rail": rail_z[i], "on": on,
                      "kind": "foot" if t["highway"] in foot else "road"})
         taken.append(line)
     join_heights([r for r in over if r["kind"] == "road"], geometry)
     for r in over:
-        w, line, xy, at, z, width, lanes, out, ends, kind = (r[k] for k in ("w", "line", "xy", "at", "z", "width", "lanes", "out", "ends", "kind"))
-        g, t, tops = geometry(w), w["tags"], [z[0], z[-1]]
+        w, line, xy, at, z, width, lanes, out, ends, kind, on = (r[k] for k in ("w", "line", "xy", "at", "z", "width", "lanes", "out", "ends", "kind", "on"))
+        t, tops = w["tags"], [z[0], z[-1]]
         name = t.get("name", w["id"])
         decks.append(slab(xy, z, width / 2, kind, ROAD_DEPTH, lanes=lanes, oneway=t.get("oneway") == "yes"))
         if kind == "road":
             drawn.append((w, line, at, z))
         for k in (0, -1):
-            if kind == "road" and any(o.distance(Point(g[k])) < 1 for o in spans if not o.equals(line)):
+            if kind == "road" and k not in on:
                 continue  # it goes on as another bridge, or joins one
-            gap, far = tops[k] - ends[k], np.arange(0, 130, 5.0)
+            gap, far = tops[k] - ends[k], np.arange(0, RAMP_LONG, 5.0)
             wall = block(*(xy[k] - out[k] * 0.5), out[k], width, 1.0, ends[k] - 9, tops[k] - ROAD_DEPTH + 0.05)
             if footprint(wall).distance(tracks) < 2.7:
                 print(f"{name}: no end wall beside the track, as the bridge goes on there")
@@ -444,13 +487,14 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses, way
             blocks.append(wall)
             if gap > 0.3 and kind == "road":
                 # Bring the raised road back down to the ground on a filled ramp.
-                p, wide = onward(w["nodes"][k], xy[k], out[k], far[-1] + 5, grounded, geometry)
+                path, wide, _, long = on[k]
+                p = np.array([path.interpolate(long + v).coords[0] for v in far])
                 if LineString(p).distance(tracks) < width / 2 + 5:
                     print(f"{name}: a straight ramp, as the road goes on beside or below the track")
                     p, wide = xy[k] + out[k] * far[:, None], None
                 h = tops[k] - RAMP * far
-                on = np.nonzero(h <= dem(*p.T) + 0.05)[0]
-                n = int(on[0]) + 1 if len(on) else len(far)
+                down = np.nonzero(h <= ground(*p.T) + 0.05)[0]
+                n = int(down[0]) + 1 if len(down) else len(far)
                 half = np.interp(far[:n], [0, max(far[n - 1], 1)], [width / 2, (wide or width) / 2])[:, None]
                 decks.append(slab(p[:n], h[:n], half, "ramp", 9.0, lanes=lanes, oneway=t.get("oneway") == "yes"))
         blocks += piers(line, at, z, width, tracks, tree, dem, bored)
@@ -459,7 +503,7 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses, way
     more = far_bridges(osm, on_map, geometry, tracks, tree, dem, bored, drawn, unary_union([overpasses, *taken]))
     decks += more[0]
     merge(decks)
-    return decks, blocks + more[1]
+    return decks, blocks + more[1], lifted
 
 
 GATE_CLEAR = 4.5  # from the middle of any track to the nearest part of a gate

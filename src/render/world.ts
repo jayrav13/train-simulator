@@ -7,6 +7,7 @@ import { catenary } from './catenary';
 import { free, freeMaterial, freeShapes, isShared, keepOnCard } from './free';
 import type { Making } from './geometry';
 import { Ground } from './ground';
+import { landmarks, type Landmark } from './landmarks';
 import { loadSquare, type WorldData } from './load';
 import { platforms } from './platforms';
 import { Sections, type Part } from './sections';
@@ -45,7 +46,8 @@ export class World {
   private settling = false;
 
   static async create(data: WorldData, renderer: THREE.WebGLRenderer) {
-    return new World(data, await Ground.create(data, renderer), new Trees(renderer));
+    const [ground, special] = await Promise.all([Ground.create(data, renderer), landmarks(data)]);
+    return new World(data, ground, new Trees(renderer), special);
   }
 
   /** Road crossings with gates and bells in the squares now loaded, in route coordinates */
@@ -56,7 +58,7 @@ export class World {
   /** How deep in a tunnel a place is, from 0 to 1 */
   readonly depth: (eye: THREE.Vector3) => number;
 
-  private constructor({ region, file, line }: WorldData, private readonly ground: Ground, private readonly trees: Trees) {
+  private constructor({ region, file, line }: WorldData, private readonly ground: Ground, private readonly trees: Trees, private readonly special: Landmark[]) {
     this.group.add(ground.far, trees.group);
     this.prepare(this.group);
     for (const m of [...ground.materials, ...trees.materials]) this.materials.add(m);
@@ -65,12 +67,21 @@ export class World {
     this.depth = depth({ file, line });
 
     const { square: size, squares } = file.world;
+    /** A square without what stations made by hand take the place of */
+    const plain = (s: Square): Square => ({
+      ...s,
+      platforms: s.platforms.filter((p) => !special.some((l) => l.replaces?.platform?.(p))),
+      buildings: s.buildings.filter((b) => !special.some((l) => l.replaces?.building?.(b))),
+    });
+    const [stops, houses] = [platforms(file), buildings(ground)];
     const makers = [
-      (s: Square, at: [number, number]) => ground.make(s, at), markings(file), cars(file), bridges(), steel(), tunnels(line.tunnels), platforms(file), fences, buildings(ground), (s: Square) => trees.make(s),
+      (s: Square, at: [number, number]) => ground.make(s, at), markings(file), cars(file), bridges(), steel(), tunnels(line.tunnels), (s: Square) => stops(plain(s)), fences, (s: Square) => houses(plain(s)), (s: Square) => trees.make(s),
     ];
     this.sections = new Sections([
       ...[...track({ file, line }), ...wires.stretches, ...buffers({ file, line })].map(({ centre, make }) => this.part(
         LINE_REACH, (x, z) => Math.hypot(centre.x - x, centre.z - z), make)),
+      ...special.flatMap((l) => l.parts).map(({ centre, make, reach }) => this.part(
+        reach, (x, z) => Math.hypot(centre.x - x, centre.z - z), make)),
       ...squares.map((entry): Part => {
         const [kx, ky] = entry;
         let square: Square | null = null;
@@ -182,5 +193,6 @@ export class World {
     for (const o of this.detail) o.visible = (o.userData.centre as THREE.Vector3).distanceTo(eye) < o.userData.reach + 250;
     this.ground.update(eye);
     this.trees.update(eye, subject);
+    for (const l of this.special) l.update?.(eye);
   }
 }

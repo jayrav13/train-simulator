@@ -50,9 +50,10 @@ export function prepare(file: RouteFile, journey: Journey) {
   const direction = directionOf(file, journey);
   const route = routeFor(file, direction);
   const open = journey.pattern === 'open';
+  const holds = open ? undefined : stationOf(region, journey.from)?.holds;
   const trip = planTrip(route, {
     open, from: journey.from, calls: callsOf(region, journey), coaches: region.coaches,
-    holds: open ? undefined : stationOf(region, journey.from)?.holds,
+    holds: holds && { ...holds, signal: typeof holds.signal === 'string' ? holds.signal : holds.signal[direction] },
   });
   return { region, direction, route, trip };
 }

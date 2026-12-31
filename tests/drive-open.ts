@@ -55,6 +55,9 @@ export function driveOpen(id: string, way: Direction) {
     };
   };
 
+  /** Sand while climbing, as from below a river on leaves, but never while braking, which would hide a train that slides. */
+  const climb = ({ train }: Simulation) => { train.controls.sand = !train.penalty && train.vehicles[0].slipping; };
+
   describe.each(runs)('from $from toward $to', (j) => {
     it('starts with a clear signal, a train ahead and no score', () => {
       const { sim, ahead } = begin(j);
@@ -144,13 +147,13 @@ export function driveOpen(id: string, way: Direction) {
     // It answers alarms but never brakes; after a penalty it sets off again.
     let from = 0;
     for (let i = 0; i < 20 && !sim.atEnd; i++) {
-      run(400, () => { if (!sim.train.penalty) sim.safety.acknowledge(); return sim.train.penalty && sim.train.speed < DT; }, true);
+      run(400, () => { climb(sim); if (!sim.train.penalty) sim.safety.acknowledge(); return sim.train.penalty && sim.train.speed < DT; }, true);
       from = sim.train.front;
       run(1, () => false, true);
       if (sim.atEnd) break;
       sim.safety.acknowledge();
       Object.assign(sim.train.controls, { brake: 0, throttle: 0.5 });
-      run(30, () => false, true);
+      run(30, () => { climb(sim); return false; }, true);
     }
     if (terminal) {
       // It stands before the buffers, wherever the last of its stops was.
@@ -168,7 +171,7 @@ export function driveOpen(id: string, way: Direction) {
     sim.traffic = null;
     train.rail = 'leaves';
     Object.assign(train.controls, { brake: 0, throttle: 0.5 });
-    expect(run(400, () => { if (!train.penalty) safety.acknowledge(); return train.penalty && train.speed < DT; }, true)).toBe(true);
+    expect(run(400, () => { climb(sim); if (!train.penalty) safety.acknowledge(); return train.penalty && train.speed < DT; }, true)).toBe(true);
     expect(train.front).toBeLessThan(last);
   }, 30_000);
 

@@ -70,7 +70,7 @@ describe.each(REGIONS)('chase view in $name', ({ id }) => {
       // Also just outside a tunnel, where part of the train is still in it.
       const inside = [-100, -50, 0, 50].some((d) => buried(route.position(s + d).x, route.position(s + d).y));
       expect(spot.seen, `${s}`).toBeGreaterThan(inside ? 0.7 : 0.75);
-      expect(toTracks(rails, spot.place[0], spot.place[1]), `${s}`).toBeGreaterThan(inside ? 2.2 : 4);
+      expect(toTracks(rails, spot.place[0], spot.place[1]), `${s}`).toBeGreaterThan(inside ? (line.hall ? 1 : 2.2) : 4);
     }
   }, 60_000);
 });

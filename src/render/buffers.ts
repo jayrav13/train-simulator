@@ -15,6 +15,7 @@ export function buffers({ file, line }: Pick<WorldData, 'file' | 'line'>): Stret
   const main = Object.values(file.tracks);
   const last = main[0].x.length - 1;
   if (!terminal({ signals: file.directions.north.signals, length: last * file.step })) return [];
+  if (line.hall) return []; // the tracks go on, only not for us
   const [x, y] = [main[0].x[last], main[0].y[last]];
   const joined = (t: Rails, i: number) => [...main, ...line.sides].some((o) => o !== t && o.x.some((ox, k) => Math.hypot(ox - t.x[i], o.y[k] - t.y[i]) < 3));
   const ends = [

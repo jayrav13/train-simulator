@@ -1,3 +1,4 @@
+import { findRegion } from '../address';
 import { callsOf, same, stationOf, tidy, type Journey, type Network, type Pattern } from '../network';
 import { SCORE } from '../sim/config';
 import type { Result } from '../sim/score';
@@ -96,11 +97,11 @@ export class Career {
     }
   }
 
-  /** Oldest first, without any whose stations are unknown here. */
+  /** Oldest first, without any whose stations are unknown here. Those of a region that has become part of another are listed there. */
   get runs(): Run[] {
-    return this.read().filter(isRun).filter((r) => {
-      const n = this.regions.find((x) => x.id === r.region);
-      return n && stationOf(n, r.from) && stationOf(n, r.to);
+    return this.read().filter(isRun).flatMap((r) => {
+      const n = findRegion(this.regions, r.region);
+      return n && stationOf(n, r.from) && stationOf(n, r.to) ? [{ ...r, region: n.id }] : [];
     });
   }
 
@@ -110,7 +111,7 @@ export class Career {
   counts(run: Run): boolean {
     if (run.rules !== SCORE.rules) return false;
     if (run.pattern !== 'local') return true;
-    const n = this.regions.find((x) => x.id === run.region);
+    const n = findRegion(this.regions, run.region);
     return !!n && callsOf(n, run).join() === run.result.stops.map((s) => s.station).join();
   }
 
@@ -138,7 +139,7 @@ export class Career {
     const ids = new Set(have.map(idOf));
     const readable = file.runs.filter(isRun);
     const fresh = readable.filter((r) => !ids.has(r.id) && ids.add(r.id)).map((r) => {
-      const n = this.regions.find((x) => x.id === r.region);
+      const n = findRegion(this.regions, r.region);
       return n ? { ...r, ...tidy(n, r), pattern: tidy(n, r).pattern as Pattern } : r;
     });
     if (fresh.length) this.write([...have, ...fresh]);

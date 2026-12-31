@@ -67,6 +67,8 @@ export interface LineFile {
   under: [number, number][];
   /** Tunnels, from and to, along the northbound track */
   tunnels: [number, number][];
+  /** The part of a tunnel, from and to, that is the wide hall of a station */
+  hall?: [number, number];
 }
 /** What stands in one square of the world. Heights and trees follow as packed numbers. */
 export interface SquareFile {
@@ -131,8 +133,17 @@ export interface Platform {
   /** The surface and the warning strips, cut into short pieces as they follow the track up and down: x, y and height of the rails */
   top: [number, number, number][][];
   strip: [number, number, number][][];
+  /** In a hall below ground */
+  hall?: 1;
 }
-export interface Tunnel { sections: [number, number, number, number, number][]; at: number; mouths: [number, number] }
+export interface Tunnel {
+  sections: [number, number, number, number, number][];
+  at: number;
+  mouths: [number, number];
+  /** Only for a wide hall with a flat ceiling: the middle of each tunnel that opens into its first piece, and 1 where a wall ends it */
+  hall?: [x: number, y: number][];
+  shut?: 0 | 1;
+}
 export interface Deck {
   kind: 'road' | 'foot' | 'ramp' | 'rail';
   depth: number;

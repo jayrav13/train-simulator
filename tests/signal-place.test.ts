@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { beside, CLEAR, placeSignal, toTracks } from '../src/render/signal-place';
 import { REGIONS } from '../src/regions';
+import { buriedIn } from '../src/render/tunnels';
 import { routeFor, type Direction } from '../src/route-file';
 import { spread } from '../src/ui/signal-panel';
 import { readRegion } from './world';
 
 describe.each(REGIONS)('signals in $name', ({ id }) => {
   const { file, line, squares } = readRegion(id);
+  const buried = buriedIn({ file, line });
   const decks = squares.flatMap((s) => s.decks);
   const rails = [...Object.values(file.tracks), ...line.sides];
   it.each(['north', 'south'] as Direction[])('stand clear of every track, going %s', (way) => {
@@ -14,8 +16,11 @@ describe.each(REGIONS)('signals in $name', ({ id }) => {
     let hanging = 0;
     for (const { s } of route.data.signals) {
       if (s > route.length) continue; // behind buffers, where nothing is drawn
-      const { head, post } = placeSignal(route, rails, s);
-      expect(toTracks(rails, ...beside(route, s, post)), `post at ${s}`).toBeGreaterThanOrEqual(CLEAR);
+      const spot = route.position(s);
+      const inside = buried(spot.x, spot.y);
+      const { head, post, low } = placeSignal(route, rails, s, inside);
+      // In a tunnel it stands closer, against the wall, but still clear of the trains.
+      expect(toTracks(rails, ...beside(route, s, post)), `post at ${s}`).toBeGreaterThanOrEqual(low ? 1.65 : inside ? 2.1 : CLEAR);
       // The longest reaches over the yard at South San Francisco.
       expect(post, `arm at ${s}`).toBeLessThan(15);
       if (head === post) continue;

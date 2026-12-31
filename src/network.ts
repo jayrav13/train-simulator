@@ -11,7 +11,7 @@ export interface StationInfo {
   /** Local trains call only at regular stations, and closed ones cannot be chosen */
   service: string;
   /** Signal kept at stop for a while when a trip starts here */
-  holds?: { signal: string; seconds: number };
+  holds?: { signal: string | { north: string; south: string }; seconds: number };
 }
 /** A continuous railway. Neighbouring stops are connected. */
 export interface LineInfo { id: string; name: string; /** Station ids, from south to north */ stops: string[] }

@@ -14,7 +14,7 @@ const HILL = 40;
 
 interface Obstacles { buildings: Solid[]; decks: (Pick<Deck, 'depth' | 'sections'> & { kind?: Deck['kind'] })[]; blocks: Square['blocks']; tunnels?: Tunnel[] }
 
-type Box = { b: Solid; x0: number; x1: number; y0: number; y1: number; bridge: boolean; bore?: Tunnel['sections'][number] };
+type Box = { b: Solid; x0: number; x1: number; y0: number; y1: number; bridge: boolean; bore?: Tunnel['sections'][number]; hall?: boolean };
 
 /** Finds whether buildings or bridges stand between two places. */
 export class Sight {
@@ -44,17 +44,20 @@ export class Sight {
       return { b, x0: Math.min(...x), x1: Math.max(...x), y0: Math.min(...y), y1: Math.max(...y), bridge };
     };
     // The hill over a tunnel and to both sides of it.
-    const hills = tunnels.flatMap(({ sections }) => sections.slice(1).flatMap((b, i): (Solid & { bore?: Tunnel['sections'][number] })[] => {
+    const hills = tunnels.flatMap(({ sections, hall }) => sections.slice(1).flatMap((b, i): (Solid & { bore?: Tunnel['sections'][number]; hall?: boolean })[] => {
       const a = sections[i];
       const out = ([lx, ly, rx, ry]: typeof a, u: number): [number, number] => [lx + (rx - lx) * u, ly + (ry - ly) * u];
       const part = (u: number, v: number, z: number) => ({ p: [out(a, u), out(a, v), out(b, v), out(b, u)], z: a[4] + z, top: a[4] + HILL });
-      return [{ ...part(0, 1, 6.9), bore: a }, part(-1.5, 0, -2), part(1, 2.5, -2)];
+      if (hall) return [{ ...part(0, 1, 6.9), hall: true }];
+      // A second tunnel may lie beside one for a single track.
+      const beside = Math.hypot(a[2] - a[0], a[3] - a[1]) < 6 ? 0.55 : 1.5;
+      return [{ ...part(0, 1, 6.9), bore: a }, part(-beside, 0, -2), part(1, 1 + beside, -2)];
     }));
     // A rail bridge carries the tracks, so the chase camera is never under one.
     this.solids.set(square, [
       ...[...buildings, ...spans(decks.filter((d) => d.kind === 'rail'))].map(box(false)),
       ...[...spans(decks.filter((d) => d.kind !== 'rail')), ...piers].map(box(true)),
-      ...hills.map((h) => ({ ...box(true)(h), bore: h.bore })),
+      ...hills.map((h) => ({ ...box(true)(h), bore: h.bore, hall: h.hall })),
     ]);
   }
 
@@ -85,6 +88,14 @@ export class Sight {
       if (s) return [(s.bore![0] + s.bore![2]) / 2, (s.bore![1] + s.bore![3]) / 2];
     }
     return null;
+  }
+
+  /** Whether a place is below ground, in a tunnel or a hall. */
+  buried([x, y]: Place): boolean {
+    for (const solids of this.solids.values()) {
+      if (solids.some((o) => (o.bore || o.hall) && o.x0 <= x && o.x1 >= x && o.y0 <= y && o.y1 >= y)) return true;
+    }
+    return false;
   }
 
   /** Whether a place is straight above or below part of a bridge. */
@@ -254,7 +265,7 @@ export function trackside(sight: Sight, route: Route, near: number, masts: numbe
   let best: Spot | null = null;
   let free = false;
   const here = route.position(near);
-  if (sight.bore([here.x, here.y, 0])) {
+  if (sight.buried([here.x, here.y, 0])) {
     // In a tunnel there is only room against the wall.
     const on = route.position(near + 5);
     const l = Math.hypot(on.x - here.x, on.y - here.y);

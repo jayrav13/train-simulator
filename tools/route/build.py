@@ -225,7 +225,7 @@ def lowered(limits, a, b, limit):
 def chains(ways, used):
     """Side tracks as lists of nodes. Edges in `used` belong to the main tracks. At every switch
     the two straightest edges carry on as one track, and any other track ends there."""
-    at, joins, bridge = {}, {}, {}
+    at, joins, bridge, below = {}, {}, {}, {}
     for w in ways:
         for n, p in zip(w["nodes"], geometry(w)):
             at[n] = p
@@ -234,6 +234,7 @@ def chains(ways, used):
                 joins.setdefault(a, set()).add(b)
                 joins.setdefault(b, set()).add(a)
                 bridge[frozenset((a, b))] = w["tags"].get("bridge", "no") != "no"
+                below[frozenset((a, b))] = w["tags"].get("tunnel") == "yes"
     main_nodes = {n for e in used for n in e}
     onward = {}
     for n, ends in joins.items():
@@ -257,7 +258,8 @@ def chains(ways, used):
         left.discard(frozenset((a, b)))
         nodes = walk(a, b)
         nodes = walk(nodes[1], nodes[0])[::-1][:-2] + nodes
-        out.append((nodes, np.array([at[n] for n in nodes]), [bridge[frozenset(e)] for e in zip(nodes, nodes[1:])]))
+        both = [(bridge[frozenset(e)], below[frozenset(e)]) for e in zip(nodes, nodes[1:])]
+        out.append((nodes, np.array([at[n] for n in nodes]), both))
     return out
 
 
@@ -277,6 +279,7 @@ def nearest_on(line, p):
 
 def side_tracks(ways, mains, dem, main_z):
     """Side tracks near the main ones. Each end that meets another track lies exactly on it."""
+    main_dark, main_hall = (np.concatenate([t[k] for t in mains]) for k in ("tunnel", "hall"))
     used = {e for t in mains for e in t["edges"]}
     main_nodes = [{n for e in t["edges"] for n in e} for t in mains]
     found = [c for c in chains(ways, used) if chainage(c[1])[-1] > 4]
@@ -323,8 +326,8 @@ def side_tracks(ways, mains, dem, main_z):
         return np.column_stack([np.interp(at, s, pts[:, k]) for k in (0, 1)])
 
     curves = [smooth(pts) for _, pts, _ in found]
-    # Twice, as a track can join one that itself moves to meet a third.
-    for _ in range(2):
+    # Twice, as a track can join one that itself moves to meet a third; more often in a large station.
+    for _ in range(6 if main_hall.any() else 2):
         before = curves
         curves = []
         for k, (nodes, pts, _) in enumerate(found):
@@ -349,7 +352,8 @@ def side_tracks(ways, mains, dem, main_z):
 
     out = []
     tree = cKDTree(np.vstack([t["q"] for t in mains]))
-    for (nodes, pts, bridges), curve in zip(found, curves):
+    for (nodes, pts, both), curve in zip(found, curves):
+        bridges, below = zip(*both)
         s = chainage(curve)
         # Steps of nearly STEP that end exactly at both ends.
         at = np.linspace(0, s[-1], max(int(round(s[-1] / STEP)), 2) + 1)
@@ -360,13 +364,19 @@ def side_tracks(ways, mains, dem, main_z):
         edge = np.array([np.argmin(np.hypot(*(middle - p).T) - np.diff(raw) / 2) for p in q])
         ground = gaussian_filter(dem(*q.T), 8, mode="nearest")
         near = far < SIDE_REACH
+        deep, over = np.array(below)[edge], main_dark[i]
+        if main_hall.any():
+            # Those below ground are only there in the hall of the station, where they are open to see.
+            near &= ~deep | main_hall[i]
         # Where it crosses a main track without being joined to it on the map, it runs above or below it.
         passes = []
         for t, own in zip(mains, main_nodes):
             joined = [p for n, p in zip(nodes, pts) if n in own]
             for p in shapely.get_coordinates(LineString(q).intersection(LineString(t["q"]))):
+                m = int(np.hypot(*(q - p).T).argmin())
+                if over[m]:
+                    continue  # above a tunnel, or in the hall
                 if all(np.hypot(*(p - j)) > 40 for j in [*joined, t["q"][0], t["q"][-1]]):
-                    m = int(np.hypot(*(q - p).T).argmin())
                     passes.append((m, bool(bridges[edge[m]])))
         for a, b in np.flatnonzero(np.diff(np.concatenate([[0], near, [0]]))).reshape(-1, 2):
             if b - a < 3 or far[a:b].max() < 1:
@@ -376,6 +386,8 @@ def side_tracks(ways, mains, dem, main_z):
             # Level with the main tracks beside them, and at ground height further away.
             level = CONF.get("levelTo", 15)
             w = np.clip((far[a:b] - level) / 45, 0, 1)
+            if main_hall.any():
+                w = np.where(deep[a:b], 0, np.where(over[a:b], 1, w))
             z = gaussian_filter(main_z[i[a:b]], 4, mode="nearest") * (1 - w) + ground[a:b] * w
             for m, above in passes:
                 # On its own height where it passes, and back to the usual one over the next 180 m.
@@ -386,7 +398,7 @@ def side_tracks(ways, mains, dem, main_z):
                 u = u * u * (3 - 2 * u)
                 z = z * (1 - u) + gaussian_filter(free, 4, mode="nearest") * u
             # A little lower than the main tracks, so that the two never flicker where they meet.
-            out.append({"q": q[a:b], "z": z - 0.03, "bridge": bridge, "spans": [(float(m * STEP), float((n - 1) * STEP)) for m, n in runs if n - m > 1]})
+            out.append({"q": q[a:b], "z": z - 0.03, "bridge": bridge, "tunnel": deep[a:b] & over[a:b], "spans": [(float(m * STEP), float((n - 1) * STEP)) for m, n in runs if n - m > 1]})
     return out
 
 
@@ -537,7 +549,7 @@ def signals(osm, tagged, north, q, hidden, conf):
         with_way = faces == "forward"
         way_north = way["geometry"][-1][ALONG] > way["geometry"][0][ALONG]
         s, d = nearest_s(q, project([e["lat"]], [e["lon"]]))[0]
-        if (faces == "both" or (with_way == way_north) == north) and d < 5 and 10 < s < len(q) * STEP - 100:
+        if (faces in ("both", None) or (with_way == way_north) == north) and d < 5 and 10 < s < len(q) * STEP - 100:
             here = project([e["lat"]], [e["lon"]])
             name = place_of(e["tags"]) or next((k for k, p in homes.items() if np.hypot(*(p - here[0])) < 15), None)
             found[round(float(s), 1)] = {"name": name or "", "kind": "home" if name else "block", "source": "osm"}
@@ -546,12 +558,15 @@ def signals(osm, tagged, north, q, hidden, conf):
     margin = conf["endSignalMargin"]
     end = (len(q) - 1) * STEP - (margin["north" if north else "south"] if isinstance(margin, dict) else margin)
     real = [0, *sorted(found), end]
+    long = np.zeros(len(hidden), bool)
+    for a, b in np.flatnonzero(np.diff(np.concatenate([[0], hidden, [0]]))).reshape(-1, 2):
+        long[a:b] = (b - a) * STEP > 2 * conf["blockLength"]
     for a, b in zip(real, real[1:]):
         n = max(round((b - a) / conf["blockLength"]), 1)
         for k in range(1, n):
             at = a + (b - a) * k / n
-            # Not in a tunnel, but before it.
-            while hidden[int(at / STEP)]:
+            # Not in a tunnel, but before it, unless it is so long that trains must follow each other in it.
+            while hidden[int(at / STEP)] and not long[int(at / STEP)]:
                 at -= STEP
             found[round(at, 1)] = {"name": "", "kind": "block", "source": "rule"}
     found[end] = {"name": "End of route", "kind": "end", "source": "rule"}
@@ -808,11 +823,16 @@ def main():
     ref = tracks[conf["directions"]["north"]]
     zref, gref, zraw = profile(ref["q"], ref["bridge"] | approaches(ref["q"], ref["tunnel"], dem), dem)
     ref_tree = cKDTree(ref["q"])
+    # From here to the end of the line the tunnel is the wide hall of a station, and from a little further there are other tracks.
+    hall, wide = np.zeros(len(ref["q"]), bool), np.zeros(len(ref["q"]), bool)
+    if "hall" in conf:
+        for mask, s in zip((hall, wide), nearest_s(ref["q"], project(*zip(*conf["hall"])))[:, 0]):
+            mask[int(s / STEP):] = True
     for t in [*tracks.values(), *paths.values()]:
         i = ref_tree.query(t["q"])[1]
         t["z"], t["grade"] = zref[i], gref[i]
         # The map may have one track enter a tunnel before the other. They share one mouth, straight across.
-        t["tunnel"] = ref["tunnel"][i]
+        t["tunnel"], t["hall"] = ref["tunnel"][i], wide[i]
     print(f"max grade {np.abs(gref).max():.2%}, profile vs DEM: median {np.median(np.abs(zref - zraw)):.2f} m, "
           f"max {np.abs(zref - zraw).max():.2f} m, z {zref.min():.1f} to {zref.max():.1f}")
     if np.abs(gref).max() > MAX_GRADE:
@@ -828,10 +848,11 @@ def main():
             alone = np.min([nearest_s(m["q"], t["q"])[:, 1] for m in tracks.values()], axis=0) > 0.05
             for a, b in np.flatnonzero(np.diff(np.concatenate([[0], alone, [0]]))).reshape(-1, 2):
                 a, b = max(a - 3, 0), min(b + 3, len(off))
-                sides.append({"q": t["q"][a:b], "z": t["z"][a:b] - 0.03, "bridge": t["bridge"][a:b], "spans": []})
+                sides.append({"q": t["q"][a:b], "z": t["z"][a:b] - 0.03, "bridge": t["bridge"][a:b], "spans": [], "tunnel": t["tunnel"][a:b]})
         for t in sides:
-            far, i = ref_tree.query(t["q"])
-            t["tunnel"] = ref["tunnel"][i] & (far < 12)
+            if not hall.any():
+                far, i = ref_tree.query(t["q"])
+                t["tunnel"] = ref["tunnel"][i] & (far < 12)
         print(f"{len(sides)} side tracks, {sum(len(t['q']) for t in sides) * STEP / 1000:.1f} km")
     # Everything with rails on it, for whatever must keep clear of trains or carry them.
     laid = {**tracks, **{f"side {i}": t for i, t in enumerate(sides)}}
@@ -840,6 +861,9 @@ def main():
     inside = np.concatenate([t.get("tunnel", np.zeros(len(t["q"]), bool)) for t in laid.values()])
     # What stands on the land only minds the tracks that are not in a tunnel below it.
     open_tree = cKDTree(every[~inside])
+    # Under open tracks, as at the yard before New York Penn, a tunnel is not where the nearest track is.
+    dug = np.flatnonzero(inside) if hall.any() else np.arange(len(every))
+    dug_tree = cKDTree(every[dug])
 
     def in_the_open(t):
         hidden = np.concatenate([[True], t.get("tunnel", np.zeros(len(t["q"]), bool)), [True]]).astype(int)
@@ -920,6 +944,7 @@ def main():
         all_bridge |= beside_bridge & (np.arange(len(every)) >= sum(len(t["q"]) for t in tracks.values()))
 
     dark_ends = np.flatnonzero(np.diff(np.concatenate([[0], ref["tunnel"].astype(int), [0]]))).reshape(-1, 2) - 0.5
+    dark_ends[dark_ends == len(ref["q"]) - 0.5] += 300 / STEP  # a line that ends below ground has no mouth there
     ahead = scenery.unit(np.gradient(ref["q"], axis=0))
 
     def in_tunnel(p):
@@ -940,7 +965,8 @@ def main():
         level = np.where(all_bridge[i], np.minimum(z, level), level)
         z = z * (1 - np.where(hidden, 0, w)) + level * np.where(hidden, 0, w)
         # The land stays above a tunnel, where it is thin near the ends.
-        return np.where(hidden & (d < 9), np.maximum(z, all_z[i] + scenery.CROWN + 0.8), z)
+        d, i = dug_tree.query(p)
+        return np.where(hidden & (d < 9), np.maximum(z, all_z[dug[i]] + scenery.CROWN + 0.8), z)
 
     # Near terrain, in chunks of 500 m.
     around = np.array([[a, b] for a in (-NEAR, 0, NEAR) for b in (-NEAR, 0, NEAR)])
@@ -982,12 +1008,19 @@ def main():
     lines = [line for t in tracks.values() for line in in_the_open(t)]
     clearance = unary_union([line.buffer(2.2) for line in lines])
     main_lines, lines = lines, [line for t in laid.values() for line in in_the_open(t)]
+    # In a hall below ground there are platforms too, which nothing on the land has to mind.
+    halls_of = lambda some: [LineString(t["q"][a:b]) for t in some for inside in [t["tunnel"] & (hall[ref_tree.query(t["q"])[1]])]
+                             for a, b in np.flatnonzero(np.diff(np.concatenate([[0], inside, [0]]))).reshape(-1, 2) if b - a > 1] if hall.any() else []
+    main_deep, deep_lines = halls_of(tracks.values()), halls_of(laid.values())
     # Tracks plus platforms: structures crossing the line are open underneath here.
     corridor = unary_union([line.buffer(11) for line in lines])
     areas = scenery.platform_areas([geometry(e) for e in osm if e["type"] == "way" and e["tags"].get("railway") == "platform"
-                                    and e["id"] not in conf.get("skipPlatforms", [])], main_lines)
+                                    and e["id"] not in conf.get("skipPlatforms", [])], [*main_lines, *main_deep])
     if "platformReach" in conf:
-        areas = scenery.reach_out(areas, main_lines, conf["platformReach"])
+        # Those of a hall below ground are drawn in full on the map.
+        deep = [a for a in areas if any(line.distance(a) < 6 for line in deep_lines)]
+        near = [a for a in areas if a not in deep and min(line.distance(a) for line in main_lines) < 100]
+        areas = [*deep, *scenery.reach_out(near, main_lines, conf["platformReach"])]
     # Those that are not on the map are described by hand, beside a main track and away from the others.
     for w in conf.get("platforms", []):
         along = tracks[w["track"]]["q"]
@@ -1018,6 +1051,11 @@ def main():
         if t.get("building") == "roof" and shape is not None and shape.intersection(standing).area > 0.4 * area:
             continue  # platforms are given canopies by the simulator
         if shape is None or not shape.intersects(clearance):
+            if deep_lines and shape is not None:
+                # Foundations end above the ceiling of a tunnel or hall below them.
+                under_it = shapely.contains_xy(shape.buffer(4), *every[dug].T)
+                if under_it.any():
+                    ground_z = max(ground_z, round(float(all_z[dug][under_it].max()) + scenery.CROWN + 1.5, 1))
             b = {"p": r(g[:-1], 1), "z": ground_z - 1, "top": round(ground_z + height(t, area), 1), "kind": kind}
             if kind == "house" and (ridge := scenery.house_roof(Polygon(g))):
                 b["ridge"] = ridge
@@ -1047,8 +1085,14 @@ def main():
     for g in slabs:
         beside = [t for t in laid.values() if LineString(t["q"]).distance(g) < 6]
         rails, z = cKDTree(np.vstack([t["q"] for t in beside])), np.concatenate([t["z"] for t in beside])
-        shape, more = scenery.platform(g, lines, named, LineString(q), lambda p: z[rails.query(p)[1]])
-        shapes.append(shape)
+        deep = any(line.distance(g) < 6 for line in deep_lines)
+        shape, more = scenery.platform(g, deep_lines if deep else lines, named, LineString(q), lambda p: z[rails.query(p)[1]])
+        if min(line.distance(shape) for line in (deep_lines if deep else lines)) < scenery.PLATFORM_GAP - 0.02:
+            raise SystemExit(f"ROUTE INVALID\na platform blocks the track near {shape.centroid.coords[0]}")
+        if deep:
+            more["hall"] = 1
+        else:
+            shapes.append(shape)
         edge = np.array(shape.segmentize(4).exterior.coords)[:-1]
         # Its walls go down to the ground, but not into a road that the line crosses.
         level = z[rails.query(edge)[1]]
@@ -1063,7 +1107,8 @@ def main():
     decks = [scenery.outline(d) for d in road_decks]
     crossings = scenery.crossings(osm, geometry, main_lines, lines, tree, all_z, ground, ways) if sides else []
     crossed = [scenery.outline(c) for c in crossings]
-    bores, dark = scenery.tunnels(ref, [t for t in tracks.values() if t is not ref], ground, STEP)
+    room = np.vstack([*[np.array(line.coords) for line in deep_lines], *[np.array(p["p"]) for p in platforms if "hall" in p]]) if deep_lines else None
+    bores, dark = scenery.tunnels(ref, [t for t in tracks.values() if t is not ref], ground, STEP, hall, room)
     print(f"tunnels {dark}")
     footprints = [Polygon(b["p"]).buffer(0) for b in buildings]
     wider = corridor.buffer(30)
@@ -1107,9 +1152,6 @@ def main():
         near = tree.query(np.array(shape.intersection(clearance).representative_point().coords[0]))
         if z < all_z[near[1]] + OVERPASS - 0.1:
             raise SystemExit(f"ROUTE INVALID\na {name} blocks the track near {shape.centroid.coords[0]}")
-    for shape in shapes:
-        if min(line.distance(shape) for line in lines) < scenery.PLATFORM_GAP - 0.02:
-            raise SystemExit(f"ROUTE INVALID\na platform blocks the track near {shape.centroid.coords[0]}")
     if len(plants) and open_tree.query(plants[:, :2])[0].min() < scenery.TREE_CLEAR - 0.01:
         raise SystemExit("ROUTE INVALID\na tree stands too close to the track")
 
@@ -1187,6 +1229,7 @@ def main():
     (tmp / "line.json").write_text(json.dumps({
         "sides": [{"x": r(t["q"][:, 0]), "y": r(t["q"][:, 1]), "z": r(t["z"])} for t in sides],
         "supports": masts, "hung": hung, "bare": bare, "under": sorted(scenery.under(ref, structures, STEP) + dark), "tunnels": dark,
+        **({"hall": [round(float(np.flatnonzero(hall)[0] * STEP), 1), round((len(hall) - 1) * STEP, 1)]} if hall.any() else {}),
     }, separators=(",", ":")))
 
     (tmp / "route.json").write_text(json.dumps({

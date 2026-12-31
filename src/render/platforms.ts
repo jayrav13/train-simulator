@@ -4,6 +4,7 @@ import type { RouteFile } from '../route-file';
 import { share } from './free';
 import { Builder, toScene, type Making } from './geometry';
 import { concrete, sign } from './textures';
+import { CROWN } from './tunnels';
 import type { Square } from './world-file';
 
 const CANOPY = 3.7;
@@ -43,6 +44,8 @@ export function platforms(file: RouteFile): (square: Square) => Making {
 
     for (const p of square.platforms) {
       const high = file.look.platformHeight;
+      // In a hall below ground its posts carry the ceiling, from end to end.
+      const [roofed, above] = p.hall ? [false, CROWN - high] : [true, CANOPY];
       for (const piece of p.top) flat(slab, piece, high);
       for (const piece of p.strip) flat(strip, piece, high + 0.012);
       const edge = p.p.map(([x, y], i) => ({ x, y, top: p.wall[i][0] + high, foot: p.wall[i][1] }));
@@ -65,19 +68,19 @@ export function platforms(file: RouteFile): (square: Square) => Making {
         return { x, y, top, width, side, dx, dy, angle: Math.atan2(dy, dx), at: (o: number, h: number) => toScene(x - dy * o, y + dx * o, top + h) };
       };
       yield;
-      const [from, to] = [Math.round(n * 0.25), Math.round(n * 0.75)];
+      const [from, to] = p.hall ? [1, n - 2] : [Math.round(n * 0.25), Math.round(n * 0.75)];
       for (let i = 1; i < n - 1; i++) {
         const s = step(i);
         const { top } = s;
         const covered = i >= from && i <= to;
-        if (covered && i < to) {
+        if (roofed && covered && i < to) {
           // Keep the canopy back from the edge, clear of the trains.
           const e = step(i + 1);
           const [w0, w1] = [s.width, e.width].map((w) => Math.min(w / 2 - 0.6, file.look.canopyWidth / 2));
           const low = [s.at(-w0, CANOPY), e.at(-w1, CANOPY), e.at(w1, CANOPY), s.at(w0, CANOPY)];
           roof.box(low, low.map((q) => q.clone().setY(q.y + 0.28)), 3);
         }
-        if (covered && ((i - from) % 3 === 0 || i === to)) frame.post(s.x, s.y, s.angle, 0.24, 0.24, top, top + CANOPY + 0.02);
+        if (covered && ((i - from) % 3 === 0 || i === to)) frame.post(s.x, s.y, s.angle, 0.24, 0.24, top, top + above + 0.02);
         if (covered && (i - from) % 6 === 3 && s.width > 3) {
           bench.post(s.x, s.y, s.angle, 1.8, 0.5, top + 0.4, top + 0.47);
           bench.post(s.x, s.y, s.angle, 1.7, 0.08, top, top + 0.9);
@@ -94,7 +97,7 @@ export function platforms(file: RouteFile): (square: Square) => Making {
             const [l, r] = [corner(-1.9 * -o, h), corner(1.9 * -o, h)];
             board.quad(l, r, corner(1.9 * -o, h + 0.6), corner(-1.9 * -o, h + 0.6));
           }
-          for (const a of [-1.7, 1.7]) frame.post(s.x + s.dx * a, s.y + s.dy * a, s.angle, 0.07, 0.07, covered ? top + h : top, covered ? top + CANOPY : top + h + 0.6);
+          for (const a of [-1.7, 1.7]) frame.post(s.x + s.dx * a, s.y + s.dy * a, s.angle, 0.07, 0.07, covered ? top + h : top, covered ? top + above : top + h + 0.6);
         }
       }
     }

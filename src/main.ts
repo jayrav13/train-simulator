@@ -11,6 +11,7 @@ import { loadModels, type TrainModels } from './render/models';
 import { Picture } from './render/picture';
 import { toTracks } from './render/signal-place';
 import { SignalsView } from './render/signals-view';
+import { buriedIn } from './render/tunnels';
 import { StopMarker } from './render/stop-marker';
 import { Sky } from './render/sky';
 import { TrainView } from './render/train-view';
@@ -93,7 +94,7 @@ async function main() {
   const careerPage = new CareerPage(career, REGIONS, () => { if (chooser.open) chooser.renew(); });
 
   /** The region in use. */
-  interface Place { region: Region; file: RouteFile; world: World; supports: [number, number][]; covers: { at: [number, number]; half: number }[]; rails: Rails[] }
+  interface Place { region: Region; file: RouteFile; world: World; supports: [number, number][]; covers: { at: [number, number]; half: number }[]; rails: Rails[]; buried: (x: number, y: number) => boolean }
   let place = null as Place | null;
   let models = null as TrainModels | null;
 
@@ -129,7 +130,7 @@ async function main() {
       return { at: [line.x[i], line.y[i]] as [number, number], half: (b - a) / 2 };
     });
     const rails = [...Object.values(file.tracks), ...sides];
-    return place = { region, file, world, supports: supports.map(([, x, y]) => [x, y]), covers, rails };
+    return place = { region, file, world, supports: supports.map(([, x, y]) => [x, y]), covers, rails, buried: buriedIn({ file, line: data.line }) };
   };
 
   /** Everything that belongs to one trip. */
@@ -137,7 +138,7 @@ async function main() {
     // Replaced rather than added, so that Back leaves the simulator as it always has.
     history.replaceState(null, '', writeAddress(choice, auto));
     chooser.driving(choice);
-    const { file, world, supports, covers, rails } = await enter(regionOf(choice.region));
+    const { file, world, supports, covers, rails, buried } = await enter(regionOf(choice.region));
     const { region, route, trip } = prepare(file, choice);
     const sim = new Simulation(route, trip);
     const { x, y, z } = route.position(sim.train.front);
@@ -148,7 +149,7 @@ async function main() {
     }
     const view = new TrainView(sim.train, models!);
     const leader = sim.traffic ? new TrainView(sim.traffic, models!) : null;
-    const signals = new SignalsView(route, rails, sim.signals);
+    const signals = new SignalsView(route, rails, sim.signals, buried);
     const marker = new StopMarker(route);
     const group = new THREE.Group().add(view.group, signals.group);
     if (leader) group.add(leader.group);

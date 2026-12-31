@@ -215,7 +215,7 @@ describe.each(REGIONS)('$name', ({ id }) => {
         }
         // Either joined, or a real end standing clear. Tracks also stop where the modelled line does.
         const edge = Object.values(file.tracks).some((m) => [0, m.x.length - 1].some((k) => Math.hypot(m.x[k] - t.x[end], m.y[k] - t.y[end]) < 150));
-        if (!edge) expect(gap < 0.3 || gap > 2.1, `${gap.toFixed(2)} m at ${t.x[end]}, ${t.y[end]}`).toBe(true);
+        if (!edge) expect(gap < 0.3 || gap > 2.1 || (line.hall !== undefined && buried(t.x[end], t.y[end])), `${gap.toFixed(2)} m at ${t.x[end]}, ${t.y[end]}`).toBe(true);
       }
       for (let i = 2; i <= last; i++) {
         const [a, b] = [Math.atan2(t.y[i - 1] - t.y[i - 2], t.x[i - 1] - t.x[i - 2]), Math.atan2(t.y[i] - t.y[i - 1], t.x[i] - t.x[i - 1])];

@@ -1,13 +1,14 @@
 {
   "id": "newark",
-  "name": "Northeast Corridor: Newark",
+  "name": "Northeast Corridor: Newark to New York",
   "formerly": [],
   "coaches": 7,
   "stations": [
     { "id": "newark-penn", "name": "Newark Penn Station", "at": [40.7347, -74.1641], "service": "regular", "holds": { "signal": "Dock", "seconds": 20 } },
-    { "id": "secaucus", "name": "Secaucus Junction", "at": [40.7611, -74.0763], "service": "regular", "holds": { "signal": "Lack", "seconds": 20 } }
+    { "id": "secaucus", "name": "Secaucus Junction", "at": [40.7611, -74.0763], "service": "regular", "holds": { "signal": { "north": "Erie", "south": "Lack" }, "seconds": 20 } },
+    { "id": "new-york-penn", "name": "New York Penn Station", "at": [40.7509, -73.9946], "service": "regular", "holds": { "signal": "A", "seconds": 20 } }
   ],
   "lines": [
-    { "id": "northeast-corridor", "name": "Northeast Corridor", "stops": ["newark-penn", "secaucus"] }
+    { "id": "northeast-corridor", "name": "Northeast Corridor", "stops": ["newark-penn", "secaucus", "new-york-penn"] }
   ]
 }

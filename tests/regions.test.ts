@@ -22,7 +22,7 @@ it('has sound ids, and lines and signals that exist', () => {
         // Wherever a trip can leave that way, the signal at the end of the platform is held.
         if (!s.holds || at === there.length - 1) continue;
         const first = signals.find((x) => x.s > there[at].mark)!;
-        expect(first.name, `${s.name}, ${way}`).toBe(s.holds.signal);
+        expect(first.name, `${s.name}, ${way}`).toBe(typeof s.holds.signal === 'string' ? s.holds.signal : s.holds.signal[way]);
       }
     }
     for (const j of journeys(region)) expect(prepare(file, j).trip.calls.at(-1)!.station).toBe(j.to);

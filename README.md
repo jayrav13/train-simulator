@@ -3,7 +3,7 @@
 Drive an Amtrak ACS-64 and Amfleet coaches on real track, in the browser. There are four regions:
 
 - **Northeast Corridor: New Jersey:** Trenton, Hamilton and Princeton Junction
-- **Northeast Corridor: Newark:** Newark Penn Station and Secaucus Junction, over the new Portal North Bridge
+- **Northeast Corridor: Newark to New York:** Newark Penn Station, Secaucus Junction and New York Penn Station, over the new Portal North Bridge and through the tunnels under the Hudson
 - **Northeast Corridor: Maryland:** New Carrollton, Seabrook, Bowie State and Odenton, at up to 125 mph
 - **Caltrain:** 24 stations in the Bay Area, from Tamien in San Jose to San Francisco, with its four tunnels
 

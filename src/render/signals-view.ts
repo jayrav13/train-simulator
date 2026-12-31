@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Lamp, Signals } from '../sim/signals';
 import type { Route } from '../sim/route';
 import type { Rails } from '../route-file';
-import { placeSignal } from './signal-place';
+import { placeSignal, type SignalPlace } from './signal-place';
 import { at } from './train-view';
 
 const COLORS = { red: 0xff2a1a, yellow: 0xffb400, green: 0x19e06a };
@@ -22,6 +22,7 @@ const post = new THREE.BoxGeometry(0.16, 5.2, 0.16).translate(0, 1.9, 0);
 /** Where the post stands beyond another track: taller, with an arm 1 m long that is stretched to fit. */
 const ARM = 7.3;
 const tall = new THREE.BoxGeometry(0.26, ARM + 1.7, 0.26).translate(0, (ARM - 1.5) / 2, 0);
+const short = new THREE.BoxGeometry(0.16, 3.4, 0.16).translate(0, 1, 0);
 const arm = new THREE.BoxGeometry(1, 0.2, 0.2).translate(0.5, ARM, 0);
 const head = new THREE.BoxGeometry(0.6, 1.7, 0.2);
 const lens = new THREE.CircleGeometry(0.15, 20);
@@ -31,11 +32,13 @@ export class SignalsView {
   readonly group = new THREE.Group();
   private readonly lamps: Record<string, THREE.Mesh>[] = [];
 
-  constructor(route: Route, rails: Rails[], private readonly signals: Signals) {
+  constructor(route: Route, rails: Rails[], private readonly signals: Signals, buried: (x: number, y: number) => boolean) {
     for (const site of signals.sites) {
       const g = new THREE.Group();
       const behind = site.s > route.length;
-      const place = behind ? { post: 0, head: 0 } : placeSignal(route, rails, site.s);
+      const spot = route.position(site.s);
+      const inside = buried(spot.x, spot.y);
+      const place: SignalPlace = behind ? { post: 0, head: 0 } : placeSignal(route, rails, site.s, inside);
       const hanging = place.post !== place.head;
       const p = at(route, site.s);
       const d = at(route, site.s + 5).sub(p).setY(0).normalize();
@@ -45,7 +48,7 @@ export class SignalsView {
       // Face back down the line, towards the approaching train.
       g.lookAt(g.position.clone().sub(d));
       const h = new THREE.Mesh(head, steel);
-      const y = hanging ? 6.2 : 4.6;
+      const y = hanging ? 6.2 : place.low ? 0.55 : inside ? 2.9 : 4.6;
       h.position.y = y;
       const set: Record<string, THREE.Mesh> = {};
       ORDER.forEach((k, i) => {
@@ -54,9 +57,10 @@ export class SignalsView {
         set[k] = m;
         g.add(m);
       });
-      const stand = new THREE.Mesh(hanging ? tall : post, steel);
+      const stand = new THREE.Mesh(hanging ? tall : inside ? short : post, steel);
       stand.position.x = place.post - place.head;
-      g.add(stand, h);
+      g.add(h);
+      if (!place.low) g.add(stand);
       if (hanging) {
         const reach = new THREE.Mesh(arm, steel);
         reach.scale.x = stand.position.x;

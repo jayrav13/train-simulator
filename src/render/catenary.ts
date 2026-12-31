@@ -131,7 +131,7 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>): { st
         poles.push(new THREE.Matrix4().compose(a.at(o, 0), a.turn, one));
         if (!modern) for (const h of ARMS) for (const e of [-1.45, 1.45]) hang(a.at(o + e, h + 0.4));
       }
-      if (modern) arms(w, a);
+      if (modern || a.inside) arms(w, a);
       else crossWires(w, a);
       if (i === sites.length - 1) break;
       const b = sites[i + 1];

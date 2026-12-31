@@ -124,3 +124,13 @@ it('never takes in a run in open mode, even from a file', () => {
   expect(career.import(JSON.stringify({ version: 2, runs: [free] }))).toEqual({ added: 0, known: 0, unreadable: 1 });
   expect(career.runs).toEqual([]);
 });
+
+it('keeps the trips of a region that became part of another', () => {
+  const store = memory();
+  const before = { ...REGIONS[0], id: 'old-place', formerly: [] };
+  new Career([before], () => store).add({ ...run(north, 88), region: before.id });
+  expect(open(store).runs).toEqual([]);
+  const joined = new Career([{ ...REGIONS[0], formerly: [before.id] }], () => store);
+  expect(joined.on(north).map((r) => r.result.total)).toEqual([88]);
+  expect(joined.best(north)).toBe(88);
+});

@@ -6,7 +6,7 @@ from collections import Counter
 import numpy as np
 import shapely
 from PIL import Image
-from scipy.ndimage import distance_transform_edt, gaussian_filter
+from scipy.ndimage import distance_transform_edt, gaussian_filter, maximum_filter, minimum_filter
 from scipy.spatial import cKDTree
 from shapely import LineString, Point, Polygon, STRtree, box, points, unary_union
 from shapely.affinity import rotate, translate
@@ -26,6 +26,8 @@ FOOT = {"footway", "path", "cycleway", "steps", "pedestrian"}
 LANE = 3.5
 CROWN = 7.2  # top of a tunnel above the rails
 WALL = 2.7  # from the middle of a track to the wall of a tunnel
+BEYOND = 110  # how far the hall of a station goes on past the end of the line
+APART = 9  # tracks further apart than this have a tunnel each
 SUPPORT = 80.0  # overhead line support spacing
 TRUSS = 9.0  # room above the rails inside a lift span, as in src/render/steel.ts
 TREE_REACH = 350.0
@@ -613,34 +615,62 @@ def crossings(osm, geometry, mains, lines, tree, rail_z, ground, ways):
     return out
 
 
-def tunnels(ref, others, ground, step, piece=20):
-    """Tunnels around all main tracks: cross-sections every step as left x, y, right x, y at the walls and rail height.
-    They come in short pieces. `mouths` has the height of the wall around the opening at each end, or 0 for no opening."""
+def tunnels(ref, others, ground, step, hall, room, piece=20):
+    """Tunnels around the main tracks: cross-sections every step as left x, y, right x, y at the walls and rail height.
+    They come in short pieces. `mouths` has the height of the wall around the opening at each end, or 0 for no opening.
+    Tracks far apart have a tunnel each. A hall is one wide room around all of `room`, the tracks and platforms in it:
+    its first piece has the middles of the tunnels that open into it, and its last piece a wall at the end."""
     found, spans = [], []
+    line = np.arange(len(ref["q"]))
     inside = np.concatenate([[False], ref["tunnel"], [False]]).astype(int)
     for a, b in zip(np.flatnonzero(np.diff(inside) == 1), np.flatnonzero(np.diff(inside) == -1)):
         # The ground changes from the bed of the track to the hill halfway between two points of the track.
-        at = np.concatenate([[a - 0.5], np.arange(a, b), [b - 0.5]])
-        q = np.column_stack([np.interp(at, np.arange(len(ref["q"])), ref["q"][:, k]) for k in (0, 1)])
-        z = np.interp(at, np.arange(len(ref["q"])), ref["z"])
+        end = b == len(line)  # the line ends in it
+        at = np.concatenate([[a - 0.5], np.arange(a, b), [] if end else [b - 0.5]])
+        q = np.column_stack([np.interp(at, line, ref["q"][:, k]) for k in (0, 1)])
+        z = np.interp(at, line, ref["z"])
+        if end:
+            # The room goes on for a little, as do the tracks.
+            on = np.arange(1, BEYOND / step + 1)
+            at, z = np.append(at, at[-1] + on), np.append(z, np.full(len(on), z[-1]))
+            q = np.vstack([q, q[-1] + (q[-1] - q[-2]) * on[:, None]])
         n = left(unit(np.gradient(q, axis=0)))
         side = [np.zeros(len(q))]
         for t in others:
             near = t["q"][cKDTree(t["q"]).query(q)[1]]
             side.append(((near - q) * n).sum(1))
-        lo, hi = np.min(side, 0) - WALL, np.max(side, 0) + WALL
-        sections = np.column_stack([q + n * hi[:, None], q + n * lo[:, None], z])
+        if end:
+            side = [np.where(np.arange(len(q)) < len(q) - len(on), v, v[-len(on) - 1]) for v in side]
+        first = len(at) - 1 if not hall[a:b].any() else int(np.flatnonzero(hall[a:b])[0]) + 1
+        apart = np.ptp([v[first // 2] for v in side]) > APART
+        for tube in ([v] for v in side) if apart else [side]:
+            lo, hi = np.min(tube, 0) - WALL, np.max(tube, 0) + WALL
+            sections = np.column_stack([q + n * hi[:, None], q + n * lo[:, None], z])
 
-        def mouth(k, inward):
-            into = unit(q[k + inward] - q[k])
-            some = [q[k] + into * d + n[k] * o for d in (1, 3, 5) for o in np.linspace(lo[k] - 2, hi[k] + 2, 7)]
-            return round(float(np.clip(ground(*np.array(some).T).max() + 0.8 - z[k], CROWN + 1.5, 16)), 2)
-        ends = mouth(0, 1), mouth(-1, -1)
-        for i in range(0, len(at) - 1, piece):
-            j = min(i + piece, len(at) - 1)
-            found.append({"sections": sections[i:j + 1].round(2).tolist(), "at": round(float(at[i] * step), 1),
-                          "mouths": [ends[0] if i == 0 else 0, ends[1] if j == len(at) - 1 else 0]})
-        spans.append([round(float(at[0] * step), 1), round(float(at[-1] * step), 1)])
+            def mouth(k, inward):
+                into = unit(q[k + inward] - q[k])
+                some = [q[k] + into * d + n[k] * o for d in (1, 3, 5) for o in np.linspace(lo[k] - 2, hi[k] + 2, 7)]
+                return round(float(np.clip(ground(*np.array(some).T).max() + 0.8 - z[k], CROWN + 1.5, 16)), 2)
+            ends = mouth(0, 1), 0 if end else mouth(-1, -1)
+            for i in range(0, first, piece):
+                j = min(i + piece, first)
+                found.append({"sections": sections[i:j + 1].round(2).tolist(), "at": round(float(at[i] * step), 1),
+                              "mouths": [ends[0] if i == 0 else 0, ends[1] if j == len(at) - 1 else 0]})
+        if first < len(at) - 1:
+            # As wide as what stands in it, and never narrower again at once.
+            k = cKDTree(q).query(room)[1]
+            off = ((room - q[k]) * n[k]).sum(1)
+            lo, hi = np.min(side, 0), np.max(side, 0)
+            np.minimum.at(lo, k, off)
+            np.maximum.at(hi, k, off)
+            lo = gaussian_filter(minimum_filter(lo, 9), 2, mode="nearest") - WALL - 0.5
+            hi = gaussian_filter(maximum_filter(hi, 9), 2, mode="nearest") + WALL + 0.5
+            sections = np.column_stack([q + n * hi[:, None], q + n * lo[:, None], z])
+            for i in range(first, len(at) - 1, piece):
+                j = min(i + piece, len(at) - 1)
+                found.append({"sections": sections[i:j + 1].round(2).tolist(), "at": round(float(at[i] * step), 1), "mouths": [0, 0],
+                              "hall": [r(q[i] + n[i] * v[i]) for v in side] if i == first else [], "shut": int(j == len(at) - 1)})
+        spans.append([round(float(at[0] * step), 1), round(float(min(at[-1], len(line) - 1) * step), 1)])
     return found, spans
 
 
@@ -721,7 +751,7 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
             if ref["tunnel"][i]:
                 # The arms are fixed to the walls.
                 best = [i * step, *q[i], *d[i], z[i], min(offsets) - WALL, max(offsets) + WALL, *offsets]
-                hung.append([round(i * step, 1), 0])
+                hung.append([round(i * step, 1), CROWN - 0.2 if ref["hall"][i] else 0])
                 break
             poles = []
             for side, edge in ((-1, min(offsets)), (1, max(offsets))):

@@ -69,6 +69,6 @@ describe.each(REGIONS)('chase camera at the bridges of $name', ({ id }) => {
         }
       }
     }
-    expect(faults).toEqual([]);
+    expect(faults.slice(0, 20)).toEqual([]);
   }, 30_000);
 });

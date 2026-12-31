@@ -49,18 +49,41 @@ function middle({ file }: World, s: number) {
 }
 
 /** Where tunnels begin and end. */
-export const mouthsOf = (world: World) => world.line.tunnels.flat().map((s) => middle(world, s));
+export const mouthsOf = (world: World) => world.line.tunnels.flat().filter((s) => s < lengthOf(world) - 10).map((s) => middle(world, s));
+const lengthOf = ({ file }: World) => (file.tracks[file.main].x.length - 1) * file.step;
 
-/** How deep in a tunnel a place is: 0 outside, 1 from some 25 m in. */
+/** Tells whether a place on a track is in a tunnel. */
+export function buriedIn({ file, line }: World): (x: number, y: number) => boolean {
+  const main = file.tracks[file.main];
+  return (x, y) => {
+    let [best, at] = [Infinity, 0];
+    main.x.forEach((v, i) => {
+      const d = Math.hypot(v - x, main.y[i] - y);
+      if (d < best) [best, at] = [d, i * file.step];
+    });
+    return best < 40 && line.tunnels.some(([a, b]) => at > a && at < b);
+  };
+}
+
+/** Half the width of the hall of a station, at most, and how much darker than outside it is, from 0 to 1 */
+const [ROOM, DIM] = [75, 0.45];
+
+/** How dark a tunnel is at a place: 0 outside, 1 from some 25 m in, and less in the hall of a station. */
 export function depth(world: World): (eye: THREE.Vector3) => number {
   const inside = world.line.tunnels.map(([a, b]) => Array.from({ length: Math.ceil((b - a) / 5) + 1 }, (_, i) => {
     const s = Math.min(a + i * 5, b);
-    return { ...middle(world, s), deep: Math.min(s - a, b - s) };
+    const [from, to] = world.line.hall ?? [Infinity, Infinity];
+    const inHall = s >= from && s <= to;
+    const lit = 1 - (1 - DIM) * Math.min(Math.max((s - from + 40) / 40, 0), 1);
+    // The line ends in a hall, not at a mouth.
+    const far = to >= b - 1 ? Infinity : b - s;
+    return { ...middle(world, s), deep: Math.min(s - a, far), lit, reach: inHall ? ROOM : 8, wide: inHall };
   }));
   return ({ x, y, z }) => {
     for (const t of inside) {
       for (const p of t) {
-        if (Math.abs(p.x - x) < 8 && Math.abs(p.y + z) < 8 && y > p.z - 1 && y < p.z + CROWN && Math.hypot(p.x - x, p.y + z) < p.half + 1) return Math.min(p.deep / 25, 1);
+        if (Math.abs(p.x - x) >= p.reach || Math.abs(p.y + z) >= p.reach || y < p.z - 1 || y > p.z + CROWN) continue;
+        if (Math.hypot(p.x - x, p.y + z) < (p.wide ? ROOM : p.half + 1)) return Math.min(p.deep / 25, 1) * p.lit;
       }
     }
     return 0;
@@ -76,9 +99,85 @@ export function tunnels(spans: LineFile['tunnels']): (square: Square) => Making 
   const stone = new THREE.MeshStandardMaterial({ map, color: 0xb9b2a4, roughness: 0.95, side: THREE.DoubleSide });
   return function* (square) {
     for (const t of square.tunnels) {
-      yield* one(t, spans.find(([a, b]) => t.at > a - 1 && t.at < b)!, { lining, lamps, stone });
+      if (t.hall) yield* room(t, { lining, lamps });
+      else yield* one(t, spans.find(([a, b]) => t.at > a - 1 && t.at < b)!, { lining, lamps, stone });
     }
   };
+}
+
+/** The floor, walls and ceiling of a hall, lit by rows of lamps along the ceiling. */
+function* room({ sections, at, hall, shut }: Tunnel, m: Record<'lining' | 'lamps', THREE.Material>): Making {
+  const [ACROSS, HIGH, ROWS] = [12, 4, 5];
+  // Around the section from the right: floor, left wall, ceiling, right wall
+  const around: [number, number][] = [];
+  for (let i = 0; i <= ACROSS; i++) around.push([-1 + (2 * i) / ACROSS, -FLOOR]);
+  for (let i = 0; i <= HIGH; i++) around.push([1, -FLOOR + ((CROWN + FLOOR) * i) / HIGH]);
+  for (let i = 0; i <= ACROSS; i++) around.push([1 - (2 * i) / ACROSS, CROWN]);
+  for (let i = 0; i <= HIGH; i++) around.push([-1, CROWN - ((CROWN + FLOOR) * i) / HIGH]);
+  let s = at;
+  const rings = sections.map(([lx, ly, rx, ry, z], i) => {
+    if (i) s += Math.hypot(lx + rx - sections[i - 1][0] - sections[i - 1][2], ly + ry - sections[i - 1][1] - sections[i - 1][3]) / 2;
+    return { x: (lx + rx) / 2, y: (ly + ry) / 2, z, ax: (lx - rx) / 2, ay: (ly - ry) / 2, s };
+  });
+  const point = (r: (typeof rings)[number], v: number, h: number) => toScene(r.x + r.ax * v, r.y + r.ay * v, r.z + h);
+  const origin = point(rings[0], 0, 0).round();
+  const [positions, colors, uv, index]: number[][] = [[], [], [], []];
+  const add = (p: THREE.Vector3, light: number, u: number, v: number) => {
+    positions.push(p.x - origin.x, p.y - origin.y, p.z - origin.z);
+    colors.push(light, light * 0.95, light * 0.84);
+    uv.push(u / 5, v / 5);
+  };
+  let round = 0;
+  around.forEach(([v, h], j) => {
+    const half = Math.hypot(rings[0].ax, rings[0].ay);
+    if (j) round += Math.hypot((v - around[j - 1][0]) * half, h - around[j - 1][1]);
+    rings.forEach((r, i) => {
+      // The ceiling gets only what comes back from below.
+      const pool = 0.5 + 0.5 * Math.cos((r.s / 10) * 2 * Math.PI);
+      add(point(r, v, h), h <= -FLOOR ? 0.13 : h >= CROWN ? 0.1 + 0.05 * pool : 0.2 + 0.06 * pool, r.s, round);
+      if (!i || !j) return;
+      const k = j * rings.length + i;
+      index.push(k, k - 1, k - rings.length, k - 1, k - rings.length - 1, k - rings.length);
+    });
+  });
+  /** A wall across, with an opening for each tunnel. Its light and texture as for the others */
+  const wall = (r: (typeof rings)[number], open: [number, number][]) => {
+    const half = Math.hypot(r.ax, r.ay);
+    const shape = new THREE.Shape([[-half, -FLOOR], [half, -FLOOR], [half, CROWN], [-half, CROWN]].map(([a, b]) => new THREE.Vector2(a, b)));
+    for (const [x, y] of open) {
+      const o = ((x - r.x) * r.ax + (y - r.y) * r.ay) / half;
+      shape.holes.push(new THREE.Path(ARCH.map(([v, h]) => new THREE.Vector2(o + v * WALL, Math.min(Math.max(h, -FLOOR + 0.02), CROWN - 0.05)))));
+    }
+    const g = new THREE.ShapeGeometry(shape);
+    const [first, p] = [positions.length / 3, g.getAttribute('position')];
+    for (let i = 0; i < p.count; i++) add(point(r, p.getX(i) / half, p.getY(i)), 0.2, p.getX(i), p.getY(i));
+    index.push(...Array.from(g.getIndex()!.array, (i) => first + i));
+    g.dispose();
+  };
+  if (hall?.length) wall(rings[0], hall);
+  if (shut) wall(rings.at(-1)!, []);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  const shell = new THREE.Mesh(g, m.lining);
+  shell.position.copy(origin);
+  shell.castShadow = true;
+  yield shell;
+  const bulbs = new Builder();
+  for (let i = 1; i < rings.length; i++) {
+    const [a, b] = [rings[i - 1], rings[i]];
+    if (Math.floor(a.s / 10) === Math.floor(b.s / 10)) continue;
+    const half = Math.hypot(b.ax, b.ay);
+    const rows = Math.max(Math.min(Math.round(half / 7), ROWS * 2), 2);
+    for (let k = 0; k < rows; k++) {
+      const v = -1 + (2 * k + 1) / rows;
+      bulbs.post(b.x + b.ax * v, b.y + b.ay * v, Math.atan2(b.y - a.y, b.x - a.x), 2.4, 0.16, b.z + CROWN - 0.14, b.z + CROWN - 0.04);
+    }
+  }
+  if (!bulbs.empty) yield bulbs.mesh(m.lamps, false);
 }
 
 function* one({ sections, at, mouths }: Tunnel, [from, to]: [number, number], m: Record<'lining' | 'lamps' | 'stone', THREE.Material>): Making {

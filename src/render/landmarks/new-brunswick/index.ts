@@ -1,0 +1,65 @@
+import type { Landmark } from '..';
+import { stepwise, type Making } from '../../geometry';
+import type { WorldData } from '../../load';
+import { house, SOLID } from './house';
+import { lookOf, type Look } from './look';
+import { CHURCH, OFFICE, PARK, PARK_TOP, REPLACED, skew, TOWN } from './plan';
+import { furniture, platforms, roofs } from './platforms';
+import { Site, type Flat } from './site';
+import { stone, ways } from './stone';
+import { church, office, step, town, truck } from './town';
+
+/** What the station is made of, and from how far each part is there, m */
+export const PARTS: { reach: number; at: Flat; makers: ((site: Site, look: Look) => Making)[] }[] = [
+  { reach: 3500, at: [-87, 0], makers: [town, office, church] },
+  { reach: 2500, at: [-60, 0], makers: [house, stone, platforms, roofs] },
+  { reach: 1200, at: [-10, 0], makers: [ways, furniture, truck] },
+];
+
+/** Whether a place on the map lies within an outline */
+function inside(p: [number, number][], x: number, y: number) {
+  let odd = false;
+  p.forEach(([x0, y0], i) => {
+    const [x1, y1] = p[(i + 1) % p.length];
+    if (y0 > y !== y1 > y && x < x0 + ((y - y0) * (x1 - x0)) / (y1 - y0)) odd = !odd;
+  });
+  return odd;
+}
+
+/** New Brunswick (#150): the brick house of 1903 on its bank of brown stone, the two long platforms, and the town close around them. */
+export function make({ file }: WorldData): Landmark {
+  const site = new Site(file);
+  const look = stepwise(lookOf);
+  const flat = (p: Flat[]) => p.map(([u, o]) => site.route(u, o, 0).slice(0, 2) as [number, number]);
+  const rail = (u: number) => site.route(u, 0, 0)[2];
+  const taken = flat(REPLACED);
+  const nave = skew(CHURCH);
+  const solid = (p: Flat[], u: number, [low, high]: Flat) => ({ p: flat(p), z: rail(u) + low, top: rail(u) + high });
+
+  return {
+    replaces: {
+      platform: (p) => p.name === 'New Brunswick',
+      building: (b) => taken.some(([x, y]) => inside(b.p, x, y)),
+    },
+    parts: PARTS.map(({ reach, at, makers }) => ({
+      centre: site.at(at[0], at[1], 0), reach,
+      *make(): Making {
+        const materials = yield* look();
+        for (const m of makers) yield* m(site, materials);
+      },
+    })),
+    sight: {
+      buildings: [
+        ...SOLID.map(({ u, o, h }) => solid([[u[0], o[0]], [u[1], o[0]], [u[1], o[1]], [u[0], o[1]]], (u[0] + u[1]) / 2, h)),
+        // Nor is one taken from among the cars on the upper deck of the car park.
+        solid(PARK, 0, [-10, PARK_TOP + 2]),
+        ...TOWN.map(({ p, h }) => solid(p, p[0][0], h)),
+        solid(step(23, 18).map(([x, y]) => skew(OFFICE)(x, y)), OFFICE.u, [0, 40]),
+        solid([nave(-1.5, -4), nave(6, -4), nave(6, 4), nave(-1.5, 4)], 0, [CHURCH.foot, CHURCH.tower]),
+        solid([nave(0, -9), nave(CHURCH.long + 5, -9), nave(CHURCH.long + 5, 9), nave(0, 9)], 0, [CHURCH.foot, CHURCH.ridge - 3]),
+      ],
+      decks: [],
+      blocks: [],
+    },
+  };
+}

@@ -30,7 +30,7 @@ export interface Landmark {
 
 /** By region, and fetched only with it. */
 const LANDMARKS: Record<string, (() => Promise<{ make: (data: WorldData) => Landmark }>)[] | undefined> = {
-  'new-jersey': [() => import('./secaucus'), () => import('./newark-penn'), () => import('./new-york-penn')],
+  'new-jersey': [() => import('./new-brunswick'), () => import('./secaucus'), () => import('./newark-penn'), () => import('./new-york-penn')],
 };
 
 export const landmarks = async (data: WorldData): Promise<Landmark[]> =>

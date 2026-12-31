@@ -10,7 +10,7 @@ const SANS = 'Helvetica, Arial, sans-serif';
 
 /** Where each is drawn, in pixels from the top left */
 export const SHEET = {
-  /** The name, with where the trains of that platform go */
+  /** The name, with where the trains of that platform go. Without an arrow, as both faces of a board show it */
   one: [0, 0, 512, 100], two: [512, 0, 512, 100],
   /** Over the door to the street */
   door: [0, 100, 512, 64],
@@ -34,8 +34,8 @@ export function uv(piece: Piece, { part = 0, of = 1, flip = false } = {}): [numb
 }
 
 const DRAW: Record<Piece, (c: C, w: number, h: number) => void> = {
-  one: (c, w, h) => name(c, w, h, '\u2190 Trains to Newark \u00b7 New York'),
-  two: (c, w, h) => name(c, w, h, 'Trains to Princeton \u00b7 Trenton \u2192'),
+  one: (c, w, h) => name(c, w, h, 'Trains to Newark \u00b7 New York'),
+  two: (c, w, h) => name(c, w, h, 'Trains to Princeton \u00b7 Trenton'),
   door(c, w, h) {
     c.fillStyle = '#17181a'; c.fillRect(0, 0, w, h * 0.68);
     c.fillStyle = '#7d2f2f'; c.fillRect(0, h * 0.68, w, h * 0.32);

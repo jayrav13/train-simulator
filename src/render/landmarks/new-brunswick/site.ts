@@ -79,6 +79,24 @@ type Span = [number, number];
 type Uv = [number, number, number, number];
 export type Flat = [number, number];
 
+/** A triangle in pieces that are at most so long along the track, each without dents */
+function strips(t: Flat[], every: number): Flat[][] {
+  if (every === Infinity) return [t];
+  const cut = (p: Flat[], u: number, side: 1 | -1) => p.flatMap((a, i): Flat[] => {
+    const b = p[(i + 1) % p.length];
+    const [da, db] = [(a[0] - u) * side, (b[0] - u) * side];
+    const between: Flat[] = da * db < 0 ? [[u, a[1] + ((b[1] - a[1]) * da) / (da - db)]] : [];
+    return da >= 0 ? [a, ...between] : between;
+  });
+  const us = t.map(([u]) => u);
+  const pieces: Flat[][] = [];
+  for (let k = Math.floor(Math.min(...us) / every); k * every < Math.max(...us); k++) {
+    const piece = cut(cut(t, k * every, 1), (k + 1) * every, -1);
+    if (piece.length > 2) pieces.push(piece);
+  }
+  return pieces;
+}
+
 /** Collects the faces of many things by what they are made of, so that each material is drawn in one go. */
 export class Kit {
   private readonly builders = new Map<THREE.Material, Builder>();
@@ -140,14 +158,19 @@ export class Kit {
     else this.quad(m, b, a, d, c, tint, uv, tile);
   }
 
-  /** A level face with any outline, seen from above. */
-  flat(m: THREE.Material, p: Flat[], h: number, tint?: THREE.ColorRepresentation, tile = 3) {
+  /** A level face with any outline, seen from above. Cut every `every` metres along the track, it follows the rise of the line. */
+  flat(m: THREE.Material, p: Flat[], h: number, tint?: THREE.ColorRepresentation, tile = 3, every = Infinity) {
     const pts = p.map(([u, o]) => new THREE.Vector2(u, o));
     const on = this.on(m, tint);
     for (const f of THREE.ShapeUtils.triangulateShape(pts, [])) {
       if (THREE.ShapeUtils.isClockWise(f.map((i) => pts[i]))) f.reverse();
-      const [a, b, c] = f.map((i) => this.space(pts[i].x, pts[i].y, h));
-      on.tri(a, b, c, f.flatMap((i) => [pts[i].x / tile, pts[i].y / tile]));
+      for (const piece of strips(f.map((i) => [pts[i].x, pts[i].y]), every)) {
+        for (let k = 2; k < piece.length; k++) {
+          const three = [piece[0], piece[k - 1], piece[k]];
+          const [a, b, c] = three.map(([u, o]) => this.space(u, o, h));
+          on.tri(a, b, c, three.flatMap(([u, o]) => [u / tile, o / tile]));
+        }
+      }
     }
   }
 

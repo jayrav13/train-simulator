@@ -99,7 +99,8 @@ export function* office(site: Site, look: Look): Making {
   const kit = new Kit(site.at);
   const top = PARK_TOP;
   kit.ring(look.brick, PARK, [-10, top], 0xb98a78, { tile: 2.4 });
-  kit.flat(look.paving, PARK, top, 0xa8a69f, 9.8);
+  // In short pieces, as it rises and falls with the line like all that stands and is painted on it.
+  kit.flat(look.paving, PARK, top, 0xa8a69f, 9.8, 6);
   // A white wall around the deck, seen from both sides.
   kit.ring(look.plain, PARK, [top - 0.35, top + 1], 0xd8d5cc);
   const outline = THREE.ShapeUtils.isClockWise(PARK.map(([u, o]) => new THREE.Vector2(u, o))) ? PARK.toReversed() : PARK;

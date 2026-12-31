@@ -65,7 +65,11 @@ export function* stone(site: Site, look: Look): Making {
     kit.quad(look.plain, [b[0], b[1] + 0.12, -0.25], [a[0], a[1] + 0.12, -0.25], [a[0], a[1] + 0.12, 0.12], [b[0], b[1] + 0.12, 0.12], HUE.cap);
     kit.quad(look.plain, [a[0], a[1] - 0.6, 0.12], [b[0], b[1] - 0.6, 0.12], [b[0], b[1] + 0.12, 0.12], [a[0], a[1] + 0.12, 0.12], HUE.cap);
   }
-  fence(kit, look, WALL.map(([u, o]) => [u, o - 0.25]), 0.12);
+  // It leaves the foot bridge free, which crosses the wall here.
+  const top = WALL.map(([u, o]): Flat => [u, o - 0.25]);
+  const [before, after] = [-80.8, -75.8].map((u): Flat => [u, top[1][1]]);
+  fence(kit, look, [top[0], top[1], before], 0.12);
+  fence(kit, look, [after, ...top.slice(2)], 0.12);
   yield;
 
   // Easton Avenue. The land of the simulator is closed here, so the way through is a picture a little way in.
@@ -77,7 +81,8 @@ export function* stone(site: Site, look: Look): Making {
     kit.floor(look.plain, [from, to], way > 0 ? [land, o + 0.12] : [o - 0.12, land], 0.12, 1, 0x8a8478);
     kit.wall(look.plain, [from, to], o + way * 0.12, [-0.3, 0.12], way, HUE.cap);
     for (const [u, face] of [[from, -1], [to, 1]] as const) kit.cross(look.stone, u, way > 0 ? [land, o] : [o, land], [foot, 0.1], face, 0xffffff, undefined, 4);
-    fence(kit, look, [[from, o - way * 0.2], [to, o - way * 0.2]], 0.12);
+    // On the south side only as far as the platform, which goes on above it.
+    fence(kit, look, [[from, o - way * 0.2], [way > 0 ? to : ONE.from, o - way * 0.2]], 0.12);
   }
   // The small house of stone beside it, with an arched door to the stair and to the way below the tracks.
   kit.box(look.stone, [-108.2, -97.6], [17, 22.3], [-7, -0.1], 0xf2ece6, 4);

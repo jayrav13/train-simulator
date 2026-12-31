@@ -111,3 +111,42 @@ it('takes the coarse land away in the very step in which a chunk is in the scene
   whole();
   expect(coarse()).toBe(stopgap.length);
 });
+
+it('has the pictures of streets on the graphics card before they can be seen, and only those near', () => {
+  const { file, line, squares } = readRegion('new-jersey');
+  const { nx, ny } = file.terrain.far;
+  const data = { region: 'new-jersey', file, line, far: new Float32Array(nx * ny) };
+  const sent = new Set<THREE.Texture>();
+  const Made = Ground as unknown as new (d: typeof data, coarse: THREE.Texture, anisotropy: number, send: (t: THREE.Texture) => void) => Ground;
+  const ground = new Made(data, new THREE.Texture(), 1, (t) => { sent.add(t); });
+  type Chunk = { key: string; centre: THREE.Vector3; painted: THREE.Texture | null; streets: { value: THREE.Texture } };
+  const inner = ground as unknown as { chunks: Chunk[]; none: THREE.Texture; busy: number };
+  inner.busy = 99; // no photos here
+  // As if every chunk had streets, all along the line
+  for (const c of inner.chunks) c.painted = new THREE.Texture();
+  const half = file.terrain.chunk / 2;
+  const away = (c: Chunk, eye: THREE.Vector3) => Math.hypot(...[c.centre.x - eye.x, c.centre.z - eye.z].map((d) => Math.max(Math.abs(d) - half, 0)));
+  const { x, y } = Object.values(file.tracks)[0];
+  const [a, b] = [0, Math.floor(x.length / 4)].map((i) => new THREE.Vector3(x[i], 0, -y[i]));
+  const eye = a.clone();
+  // The loading page waits until all of them are there.
+  let frames = 0;
+  do ground.update(eye); while (++frames < 100 && inner.chunks.some((c) => c.painted && away(c, eye) < 800));
+  expect(frames).toBeLessThan(40);
+  const step = b.clone().sub(a).setLength(125 * 0.44704 * 2 / 60);
+  for (let n = Math.floor(a.distanceTo(b) / step.length()); n > 0; n--) {
+    eye.add(step);
+    ground.update(eye);
+    for (const c of inner.chunks) if (away(c, eye) < 600 && c.painted) throw new Error(`${c.key} would pop in`);
+  }
+  const there = inner.chunks.filter((c) => c.streets.value !== inner.none);
+  expect(there.length).toBeGreaterThan(10);
+  expect(there.length).toBe(sent.size);
+  expect(there.every((c) => sent.has(c.streets.value) && !c.painted)).toBe(true);
+  expect(inner.chunks.filter((c) => c.painted).length).toBeGreaterThan(there.length);
+
+  // What goes before the camera was near leaves nothing behind.
+  const square = squares.find((s) => s.ground.some(({ key }) => inner.chunks.find((c) => c.key === key)?.painted))!;
+  ground.leave(square);
+  for (const { key } of square.ground) expect(inner.chunks.find((c) => c.key === key)).toMatchObject({ painted: null, streets: { value: inner.none } });
+});

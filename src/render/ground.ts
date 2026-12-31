@@ -15,6 +15,8 @@ const AT_ONCE = 4;
 const SMALL = [4200, 4800];
 /** Drawn streets give way to those in the photo between these distances, as cars and shadows matter less there, m */
 const STREETS = [260, 600];
+/** Their pictures go to the graphics card when the edge of their chunk is this near, m: about 2 s before the first can be seen, at 125 mph and 2x */
+const PAVE = 800;
 
 interface Chunk {
   key: string;
@@ -26,8 +28,10 @@ interface Chunk {
   base: THREE.Texture;
   photo: THREE.Texture | null;
   small: THREE.Texture | null;
-  /** Where the streets are, while the square it belongs to is loaded */
+  /** Where the streets are, once the camera is near and while the square it belongs to is loaded */
   streets: { value: THREE.Texture };
+  /** The picture for that, until the camera is near */
+  painted: THREE.Texture | null;
   loading: boolean;
   /** The small one is on its way, or missing */
   fetching?: boolean;
@@ -309,14 +313,14 @@ export class Ground {
   private readonly mouths: ReturnType<typeof mouthsOf>;
   private busy = 0;
   private closed = false;
-  /** Whether every chunk near the camera has its sharp photo */
+  /** Whether every chunk near the camera has its sharp photo and its streets */
   sharp = false;
   private readonly size: number;
   private readonly byKey = new Map<string, Chunk>();
   private readonly layouts: Layouts = new Map();
   /** For each chunk, the triangles of the coarse land that it replaces, and where they are in the index of `gaps` */
   private readonly stopgaps = new Map<string, { at: number; index: number[] }>();
-  /** The part of the coarse land where chunks come and go. It is apart from the rest, as each change sends its whole list of triangles to the graphics card again. */
+  /** The part of the coarse land where chunks come and go. It is apart from the rest because changing a short list was measured to hold up a frame less than changing the same few triangles in one of 52 MB. Why is not known for sure, as only what changed is sent either way. */
   private readonly gaps: THREE.Mesh;
 
   static async create(data: WorldData, renderer: THREE.WebGLRenderer) {
@@ -345,7 +349,7 @@ export class Ground {
       const centre = toScene((kx + 0.5) * chunk, (ky + 0.5) * chunk, 0);
       const streets = { value: this.none as THREE.Texture };
       const entry: Chunk = {
-        key: `${kx}_${ky}`, centre, material: material(base, this.detail, streets, chunk), cell: cells[i], base, streets, photo: null, small: null, loading: false,
+        key: `${kx}_${ky}`, centre, material: material(base, this.detail, streets, chunk), cell: cells[i], base, streets, painted: null, photo: null, small: null, loading: false,
       };
       this.chunks.push(entry);
       this.byKey.set(entry.key, entry);
@@ -434,10 +438,7 @@ export class Ground {
       yield mesh;
     }
     for (const done of paint(square, at, this.file)) {
-      if (done) {
-        this.byKey.get(done.key)!.streets.value = done.texture;
-        this.send(done.texture);
-      }
+      if (done) this.byKey.get(done.key)!.painted = done.texture;
       yield;
     }
   }
@@ -453,6 +454,7 @@ export class Ground {
   private unpave(c: Chunk) {
     if (c.streets.value !== this.none) c.streets.value.dispose();
     c.streets.value = this.none;
+    c.painted = null; // the graphics card never had it
   }
 
   dispose() {
@@ -515,11 +517,28 @@ export class Ground {
     }
   }
 
+  /** Send the picture of the streets of the nearest chunk that comes close, one in each frame. Tells whether one was left to send. */
+  private pave(eye: THREE.Vector3) {
+    let next: Chunk | null = null;
+    let best = PAVE;
+    for (const c of this.chunks) {
+      if (!c.painted) continue;
+      const [dx, dz] = [c.centre.x - eye.x, c.centre.z - eye.z].map((d) => Math.max(Math.abs(d) - this.size / 2, 0));
+      const d = Math.hypot(dx, dz);
+      if (d < best) { best = d; next = c; }
+    }
+    if (!next?.painted) return false;
+    this.send(next.painted);
+    next.streets.value = next.painted;
+    next.painted = null;
+    return true;
+  }
+
   /** Load sharp photos around the camera, nearest first, and drop those left behind. */
   update(eye: THREE.Vector3) {
     let next: Chunk | null = null;
     let best = LOAD;
-    let waiting = false;
+    let waiting = this.pave(eye);
     let blurred: Chunk | null = null;
     let rough = SMALL[0];
     for (const c of this.chunks) {

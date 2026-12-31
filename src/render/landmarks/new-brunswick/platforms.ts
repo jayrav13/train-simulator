@@ -142,11 +142,12 @@ export class Clock {
     }
   }
 
-  update(eye: THREE.Vector3, centre: THREE.Vector3) {
-    if (!this.hands.length || Math.abs(eye.x - centre.x) > 400 || Math.abs(eye.z - centre.z) > 400) return;
+  /** Says whether the hands moved. */
+  update(eye: THREE.Vector3, centre: THREE.Vector3): boolean {
+    if (!this.hands.length || Math.abs(eye.x - centre.x) > 400 || Math.abs(eye.z - centre.z) > 400) return false;
     const now = new Date();
     const minute = now.getMinutes();
-    if (minute === this.shown) return;
+    if (minute === this.shown) return false;
     this.shown = minute;
     for (const { hour, minute: long } of this.hands) {
       long.rotation.z = (-minute / 30) * Math.PI;
@@ -154,6 +155,7 @@ export class Clock {
       // Things in the world keep their place unless told.
       for (const h of [long, hour]) { h.updateMatrix(); h.matrixWorldNeedsUpdate = true; }
     }
+    return true;
   }
 }
 

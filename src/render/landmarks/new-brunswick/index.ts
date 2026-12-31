@@ -44,7 +44,8 @@ export function make({ file }: WorldData): Landmark {
   return {
     replaces: {
       platform: (p) => p.name === 'New Brunswick',
-      building: (b) => taken.some(([x, y]) => inside(b.p, x, y)),
+      // Asked for every building of the region: the distance first, as outlines take long.
+      building: (b) => Math.hypot(b.p[0][0] - middle.x, b.p[0][1] + middle.z) < 500 && taken.some(([x, y]) => inside(b.p, x, y)),
     },
     parts: PARTS.map(({ reach, at, makers }) => ({
       centre: site.at(at[0], at[1], 0), reach,

@@ -149,14 +149,6 @@ export const strip = () => canvas(128, 96, (c) => {
   c.fillRect(0, 0, 1, 96);
 });
 
-/** Upright bars between two rails, 1.2 m by 1.1 m, open between them. */
-export const bars = () => canvas(128, 128, (c) => {
-  c.fillStyle = '#fff';
-  c.fillRect(0, 0, 128, 8);
-  c.fillRect(0, 112, 128, 7);
-  for (let x = 4; x < 128; x += 16) c.fillRect(x, 0, 4, 128);
-});
-
 /** One storey of the white office block, two bays wide: a dark band of glass between white panels, with a small grey square at each pier. */
 export const office = () => canvas(256, 128, (c) => {
   c.fillStyle = '#e4e4e1';

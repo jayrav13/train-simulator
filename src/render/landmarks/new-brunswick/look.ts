@@ -10,7 +10,7 @@ export const HUE = {
 };
 
 const PICTURES = {
-  brick: paint.brick, stone: paint.stone, slate: paint.slate, ribs: paint.ribs, paving: paint.paving, strip: paint.strip, bars: paint.bars,
+  brick: paint.brick, stone: paint.stone, slate: paint.slate, ribs: paint.ribs, paving: paint.paving, strip: paint.strip,
   office: paint.office, flats: paint.flats, works: paint.works, glazing: paint.glazing, decks: paint.decks, mesh: chainLink, sheet,
 };
 
@@ -43,7 +43,6 @@ export function* lookOf() {
     car: matt({ roughness: 0.35, metalness: 0.15 }),
     white: new THREE.MeshStandardMaterial({ color: HUE.white, roughness: 0.6 }),
     lamp: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.8, 1.5) }),
-    bars: matt({ map: map.bars, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.6 }),
     mesh: matt({ map: map.mesh, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.7 }),
   };
 }

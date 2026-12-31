@@ -189,8 +189,8 @@ export class Cameras {
     const [mine, others] = [cost(own), cost(-own)];
     // A new trip, or the player went round to the other side
     if (anew || own !== this.own) this.way = mine <= others + (anew ? 0 : CHANGE) ? own : -own;
-    // Near the end of the line it stays, as there is nothing further on to judge by.
-    else if (this.way === own ? mine > others + CHANGE : others > mine + CHANGE || (mine < FREE && this.vista.rooms.length === VISTA / BEND)) this.way = -this.way;
+    // Near the end of the line it stays, as there is little further on to judge by: where it is tight it comes in over the track.
+    else if (this.vista.rooms.length === VISTA / BEND && (this.way === own ? mine > others + CHANGE : mine < FREE || others > mine + CHANGE)) this.way = -this.way;
     this.own = own;
     return this.way * Math.max(reach(this.way) - lack(now, this.way), 0);
   }

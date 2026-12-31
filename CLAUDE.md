@@ -37,7 +37,7 @@
   3. `npm run pictures -- <number> <files>` puts them on `main` in `assets/screenshots/github-issues/<number>/` and prints the Markdown to paste. An issue or pull request needs to exist first, for its number: create it, then add the pictures with `gh issue edit` or a comment
 
   Up to about 15 that each prove something. This does not publish the site, so there is no run to wait for. When briefing a subagent that will file or comment, tell it whether pictures are wanted.
-- `history` holds a person's own Claude Code conversations, if they chose that (`npm run history:on`, which uses `.githooks/post-commit`). It is private and git-ignored: never commit it, quote it in issues, or switch it on for someone who did not ask.
+- `history` holds a person's own Claude Code conversations, if they chose that (`npm run history:on`, which uses `.githooks/post-commit`). It is private and git-ignored: never commit it, quote it in issues, or switch it on for someone who did not ask. `tools/history/save.py` must never delete or shorten a copy in `history/raw`; try changes to it only on made-up data in a temporary repo, as `tests/history.test.ts` does.
 
 ## Info and Help must stay current
 

@@ -8,8 +8,12 @@ import type { Square } from './world-file';
 
 /** Cars are drawn this close to the camera, as far as the car parks they stand in, m */
 const SEEN = 350;
-/** The fullest and the emptiest rows, as a share of their bays */
-const FULL = [0.9, 0.35];
+/** The fullest and the emptiest car parks, as a share of their bays */
+const FULL = [0.5, 0.2];
+/** Bays this close are in one car park, m: across a driving lane they are 11.5 m apart */
+export const NEAR = 14;
+/** Drawn once as the page loads, so that no two visits find the same cars */
+const LOAD = Math.floor(Math.random() * 2 ** 31);
 /** The same along a street, and the room each car has there, m */
 const ALONG = [0.5, 0.2];
 const ROOM = 6.8;
@@ -23,10 +27,13 @@ type Point = [number, number];
 /** A car seen from its side, x forward from its middle and up from the ground, m */
 interface Shape { share: number; width: number; body: Point[]; glass: [Point, Point, Point, Point]; wheels: Point; tyre: number }
 
-/** Outlines of no make in particular. Sports utilities and pickups are 42% and 20% of cars there. Source: Experian, 2025. */
+/**
+ * Outlines of no make in particular: saloon, sports utility, pickup and van. Sports utilities and pickups are 42% and 20%
+ * of cars there. Source: Experian, 2025. The van's part of the rest is a guess.
+ */
 const SHAPES: Shape[] = [
   {
-    share: 0.38, width: 1.84, tyre: 0.33, wheels: [1.42, -1.38],
+    share: 0.32, width: 1.84, tyre: 0.33, wheels: [1.42, -1.38],
     body: [[-2.38, 0.35], [-2.42, 0.75], [-2.3, 0.98], [-1.75, 1.0], [0.95, 0.94], [2.15, 0.78], [2.4, 0.58], [2.4, 0.28]],
     glass: [[-1.95, 0.98], [1.0, 0.93], [0.15, 1.42], [-1.15, 1.44]],
   },
@@ -39,6 +46,11 @@ const SHAPES: Shape[] = [
     share: 0.2, width: 2.0, tyre: 0.4, wheels: [1.85, -1.75],
     body: [[-2.85, 0.5], [-2.88, 1.2], [1.3, 1.2], [2.65, 1.12], [2.88, 0.9], [2.88, 0.42]],
     glass: [[-0.95, 1.19], [1.35, 1.19], [0.65, 1.85], [-0.75, 1.87]],
+  },
+  {
+    share: 0.06, width: 1.98, tyre: 0.35, wheels: [1.6, -1.55],
+    body: [[-2.55, 0.4], [-2.6, 0.8], [-2.56, 1.12], [1.45, 1.08], [2.35, 0.9], [2.58, 0.66], [2.58, 0.32]],
+    glass: [[-2.55, 1.11], [1.55, 1.07], [0.6, 1.76], [-2.42, 1.8]],
   },
 ];
 
@@ -91,8 +103,89 @@ function shape({ width, body, glass, wheels, tyre }: Shape): THREE.BufferGeometr
   return m.geometry.translate(m.position.x, m.position.y, m.position.z);
 }
 
-/** Parked cars. How many, which and how they stand is made up, the same each time. */
-export function cars(file: RouteFile): (square: Square, at: [number, number]) => Making {
+/** A seed for `random` from whole numbers, which may be negative */
+function seed(...parts: number[]) {
+  let h = 0;
+  for (const p of parts) {
+    h = Math.imul(h ^ p, 0x9e3779b1);
+    h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+    h ^= h >>> 13;
+  }
+  return ((h >>> 0) % 2147483646) + 1;
+}
+
+export interface CarPark {
+  /** Its rows of bays, by their place in the square's list */
+  rows: number[];
+  /** The part of its bays that is taken */
+  share: number;
+  bays: number;
+  /** Each car: its row, its bay in the row, and numbers from 0 to 1 for how it looks and stands */
+  cars: { row: number; bay: number; draws: number[] }[];
+}
+
+/**
+ * The car parks of a square and the cars in them. Rows of bays that are near each other are one car park. One that may
+ * reach over an edge of the square takes its share from the edge, so that the squares on both sides agree on it.
+ */
+export function* carParks(rows: Square['rows'], [kx, ky]: [number, number], size: number, load: number): Generator<undefined, CarPark[]> {
+  const up = rows.map((_, i) => i);
+  const find = (i: number) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  const cells = new Map<string, [x: number, y: number, row: number][]>();
+  // The edges that each row is near, named alike from both sides
+  const edges: string[][] = [];
+  for (const [i, row] of rows.entries()) {
+    if (i % 8 === 7) yield;
+    const [x0, y0, dx, dy, n] = bayRow(row);
+    edges.push([]);
+    for (let k = 0; k < n; k++) {
+      const [x, y] = [x0 + dx * (k + 0.5) * BAY, y0 + dy * (k + 0.5) * BAY];
+      if (x < NEAR) edges[i].push(`1,${kx},${ky}`);
+      if (x > size - NEAR) edges[i].push(`1,${kx + 1},${ky}`);
+      if (y < NEAR) edges[i].push(`2,${kx},${ky}`);
+      if (y > size - NEAR) edges[i].push(`2,${kx},${ky + 1}`);
+      const [cx, cy] = [Math.floor(x / NEAR), Math.floor(y / NEAR)];
+      for (let a = cx - 1; a <= cx + 1; a++) for (let b = cy - 1; b <= cy + 1; b++) {
+        for (const [u, v, j] of cells.get(`${a},${b}`) ?? []) if (Math.hypot(u - x, v - y) < NEAR) up[find(i)] = find(j);
+      }
+      if (!cells.has(`${cx},${cy}`)) cells.set(`${cx},${cy}`, []);
+      cells.get(`${cx},${cy}`)!.push([x, y, i]);
+    }
+  }
+  const parks = new Map<number, number[]>();
+  rows.forEach((_, i) => {
+    if (!parks.has(find(i))) parks.set(find(i), []);
+    parks.get(find(i))!.push(i);
+  });
+  const out: CarPark[] = [];
+  for (const list of parks.values()) {
+    yield;
+    const [x, y] = rows[list[0]];
+    const r = random(seed(0, kx * size * 10 + x, ky * size * 10 + y, load));
+    // The edge with most of its bays beside it
+    const beside = new Map<string, number>();
+    for (const e of list.flatMap((i) => edges[i])) beside.set(e, (beside.get(e) ?? 0) + 1);
+    const edge = [...beside].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0];
+    const at = edge ? random(seed(...edge.split(',').map(Number), load))() : r();
+    const share = FULL[1] + (FULL[0] - FULL[1]) * at;
+    const bays = list.reduce((n, i) => n + bayRow(rows[i])[4], 0);
+    const park: CarPark = { rows: list, share, bays, cars: [] };
+    // Exactly the share of them, picked at random
+    let [left, wanted] = [bays, Math.round(share * bays)];
+    for (const row of list) {
+      for (let bay = 0; bay < bayRow(rows[row])[4]; bay++) {
+        if (r() * left-- >= wanted) continue;
+        wanted--;
+        park.cars.push({ row, bay, draws: [r(), r(), r(), r(), r(), r()] });
+      }
+    }
+    out.push(park);
+  }
+  return out;
+}
+
+/** Parked cars. How many, which and how they stand is made up anew for each `load`, and the same whenever a square is built again. */
+export function cars(file: RouteFile, load = LOAD): (square: Square, at: [number, number]) => Making {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.15 });
   const shapes = SHAPES.map((s) => share(shape(s)));
   const { square: size } = file.world;
@@ -102,8 +195,7 @@ export function cars(file: RouteFile): (square: Square, at: [number, number]) =>
   };
   return function* (square, at) {
     const height = surface(square, at, file);
-    // Squares count from the origin of the region, so either can be negative, but the seed must not be.
-    const r = random(THREE.MathUtils.euclideanModulo(at[0] * 7919 + at[1] * 104729, 1000003) + 1);
+    const r = random(seed(3, at[0], at[1], load));
     const [half, up] = [size / 2, new THREE.Vector3(0, 1, 0)];
     // In four parts, so that those far away can be hidden.
     const parts = new Map<string, { at: THREE.Matrix4; color: THREE.Color }[]>();
@@ -120,14 +212,11 @@ export function cars(file: RouteFile): (square: Square, at: [number, number]) =>
       if (!parts.has(key)) parts.set(key, []);
       parts.get(key)!.push({ at: m, color: new THREE.Color(PAINT[pick(paint, PAINT.map((q) => q[0]))][1]) });
     };
-    for (const row of square.rows) {
-      if (++count % 40 === 0) yield;
-      const [x0, y0, dx, dy, n] = bayRow(row);
-      const share = FULL[1] + (FULL[0] - FULL[1]) * r();
-      for (let k = 0; k < n; k++) {
-        const [here, which, paint, turn, along, across, way] = [r(), r(), r(), r(), r(), r(), r()];
-        if (here > share) continue;
-        const [a, o] = [(k + 0.5) * BAY + (across - 0.5) * 0.3, (along - 0.5) * 0.5];
+    for (const { cars: taken } of yield* carParks(square.rows, at, size, load)) {
+      for (const { row, bay, draws: [which, paint, turn, along, across, way] } of taken) {
+        if (++count % 300 === 0) yield;
+        const [x0, y0, dx, dy] = bayRow(square.rows[row]);
+        const [a, o] = [(bay + 0.5) * BAY + (across - 0.5) * 0.3, (along - 0.5) * 0.5];
         const [x, y] = [x0 + dx * a + dy * o, y0 + dy * a - dx * o];
         // Most drive in forwards: the nose points away from the lane, to the right of the row.
         const s = way < 0.8 ? 1 : -1;
@@ -137,13 +226,13 @@ export function cars(file: RouteFile): (square: Square, at: [number, number]) =>
     for (const line of square.kerbs) {
       if (++count % 40 === 0) yield;
       const points = line.flatMap((v, i): Point[] => (i % 2 ? [] : [[v / 10, line[i + 1] / 10]]));
-      const share = ALONG[1] + (ALONG[0] - ALONG[1]) * r();
+      const full = ALONG[1] + (ALONG[0] - ALONG[1]) * r();
       // Every other point is the middle of a place.
       const places = walk(points, ROOM / 2);
       if (places[places.length - 1].s < ROOM - 1) continue;
       for (let k = 1; k < places.length - 1; k += 2) {
         const [here, which, paint, turn, across] = [r(), r(), r(), r(), r()];
-        if (here > share) continue;
+        if (here > full) continue;
         const { x, y, dx, dy } = places[k];
         park(x + dy * (across - 0.5) * 0.3, y - dx * (across - 0.5) * 0.3, dx, dy, which, paint, turn / 2 + 0.25);
       }

@@ -23,7 +23,7 @@ from pyproj import Transformer
 from scipy.interpolate import CubicSpline, make_smoothing_spline, splev, splprep
 from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates
 from scipy.spatial import cKDTree
-from shapely import LineString, Point, Polygon, make_valid, unary_union
+from shapely import LineString, Point, Polygon, make_valid, prepare, unary_union
 
 import fetch
 import land
@@ -54,6 +54,7 @@ LARGE = 2500  # footprint of a building taken for a warehouse if nothing says ot
 TALL = 4 * STOREY + 1  # no building this high has the walls of one, m
 LIVED_IN = {"house", "residential", "detached", "semidetached_house", "terrace", "static_caravan"}
 NO_WAREHOUSE = {*LIVED_IN, "apartments", "dormitory", "hotel", "office"}  # however large
+STRUCTURES = " More buildings, changed by us: USA Structures, Oak Ridge National Laboratory (ORNL); Federal Emergency Management Agency (FEMA) Geospatial Response Office (CC BY 4.0)."
 NEAR = 400.0  # near terrain extends this far from the track
 # Levels of the aerial photos (red, green, blue) that become black and white
 HAZE, BRIGHT = CONF["levels"]
@@ -786,6 +787,49 @@ def height(tags, area):
     return 9.0 if area > 2000 else 7.0 if area > 60 else 3.5
 
 
+def unmapped(found, mapped, keep, ways, dem, skip):
+    """Buildings of USA Structures where the map has none. The map always wins, and so do tracks, platforms and streets, as nothing
+    says which outline is an overpass."""
+    roads = [LineString(geometry(w)).buffer(s[1] / 2 - 0.5) for w in ways
+             if w["type"] == "way" and len(w["geometry"]) > 1 and (s := streets.shape(w["tags"])) and s[0] == streets.ROAD]
+    shapes, about = [], []
+    for f in found:
+        g = np.array(max(f["geometry"]["rings"], key=len))
+        p = make_valid(Polygon(project(g[:, 1], g[:, 0]))).simplify(0.4)
+        if p.geom_type == "Polygon" and p.area > 30:
+            shapes.append(p)
+            about.append(f["attributes"])
+    good = ~skip(np.array([p.centroid.coords[0] for p in shapes]))
+    prepare(keep)
+    good &= ~shapely.intersects(keep, shapes)
+    size = shapely.area(shapes)
+    for others in (mapped, roads):
+        i, j = shapely.STRtree(others).query(shapes, predicate="intersects")
+        both = shapely.area(shapely.intersection(np.array(shapes)[i], np.array(others)[j]))
+        good[i[both > 0.1 * np.minimum(size[i], shapely.area(np.array(others)[j]))]] = False
+    i, j = shapely.STRtree(shapes).query(shapes, predicate="intersects")
+    both = shapely.area(shapely.intersection(np.array(shapes)[i], np.array(shapes)[j]))
+    for a, b in sorted(zip(*(k[(i > j) & (both > 0.1 * np.minimum(size[i], size[j]))].tolist() for k in (i, j)))):
+        good[a] &= not good[b]
+    out = []
+    for k in np.flatnonzero(good):
+        p, t, area = shapes[k], about[k], float(size[k])
+        lived = t["OCC_CLS"] == "Residential"
+        tags = {"building": ("house" if area < 260 else "apartments") if lived else {"Industrial": "industrial", "Unclassified": "yes"}.get(t["OCC_CLS"], "commercial")}
+        if t["HEIGHT"]:
+            tags["height"] = str(t["HEIGHT"])
+        g = np.array(p.exterior.coords)
+        kind, high = use(tags, area), height(tags, area)
+        ridge = scenery.house_roof(p) if kind == "house" else None
+        if ridge and t["HEIGHT"]:
+            high -= min(ridge[5] * 0.36, 4) / 2  # measured somewhere between the eaves and the ridge
+        ground_z = round(float(np.nanmin(dem(*g.T))), 1)
+        b = {"p": r(g[:-1], 1), "z": ground_z - 1, "top": round(ground_z + max(high, 3), 1), "kind": kind}
+        out.append({**b, "ridge": ridge} if ridge else b)
+    print(f"{len(out)} buildings that the map does not have, of {len(found)}")
+    return out
+
+
 def polygons(shape):
     """Simple outlines of a shape's polygon parts, ignoring slivers."""
     parts = getattr(shape, "geoms", [shape])
@@ -1188,6 +1232,7 @@ def main():
         if d.min() > 1000 or len(g) < 4:
             continue
         area = abs(np.dot(g[:-1, 0], g[1:, 1]) - np.dot(g[1:, 0], g[:-1, 1])) / 2
+        mapped.append(make_valid(Polygon(g)))
         ground_z = round(float(np.nanmin(dem(g[:, 0], g[:, 1]))), 1)
         shape = make_valid(Polygon(g)) if d.min() < 100 else None
         kind = use(t, area)
@@ -1223,11 +1268,18 @@ def main():
             buildings.append({"p": r(p[:-1], 1), "z": ground_z - 1, "top": top, "kind": "commercial"})
         print(f"overpass: {t.get('name', e['id'])}")
 
+    ways = json.loads((CACHE / "streets.json").read_text())["elements"]
+    if "structures" in conf:
+        lat, lon = to_utm.transform(*(q + [OX, OY]).T, direction="INVERSE")
+        first, last = np.reshape(conf["structures"], (2, 2))
+        there = np.flatnonzero((lat > first[0]) & (lon > first[1]) & (lat < last[0]) & (lon < last[1]))[::20]
+        fetch.fetch_structures(np.column_stack([lat, lon])[there].round(6).tolist())
+        buildings += unmapped(json.loads((CACHE / "structures.json").read_text()), mapped, unary_union([*(line.buffer(6) for line in lines), *areas]), ways, dem, lambda p: by_hand(q, ref_tree.query(p)[1] * STEP))
+
     scenery.doors(buildings, [t for t in sides if not t["tunnel"].any()])
     # The land depends on the platforms and streets, so it is only laid out here.
     in_open = [g for g in slabs if not any(line.distance(g) < 6 for line in deep_lines)]
     yard = land.yard(in_open, lines)
-    ways = json.loads((CACHE / "streets.json").read_text())["elements"]
     carried = [LineString(t["q"][max(int(a / STEP), 0):int(np.ceil(b / STEP)) + 1]) for t in laid.values() for a, b in t["spans"] if b - a > STEP and a < (len(t["q"]) - 2) * STEP]
 
     def nearest_open(p):
@@ -1403,7 +1455,7 @@ def main():
 
     (tmp / "route.json").write_text(json.dumps({
         "name": conf["name"],
-        "attribution": "Track, stations and buildings © OpenStreetMap contributors (ODbL). Elevation: USGS 3DEP. Aerial photos: USDA NAIP.",
+        "attribution": "Track, stations and buildings © OpenStreetMap contributors (ODbL)." + (STRUCTURES if "structures" in conf else "") + " Elevation: USGS 3DEP. Aerial photos: USDA NAIP.",
         "step": STEP,
         "look": conf["look"],
         "files": {n: (tmp / n).stat().st_size for n in ("line.json", "far.bin", "photo/far.webp")},

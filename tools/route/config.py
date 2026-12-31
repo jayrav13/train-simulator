@@ -20,6 +20,7 @@ OUT = ROOT / "public" / "route" / REGION
 
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 DEM_URL = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"
+STRUCTURES_URL = "https://services2.arcgis.com/FiaPA4ga0iQKduv3/ArcGIS/rest/services/USA_Structures_View/FeatureServer/0/query"
 PHOTO_URL = "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage"
 
 BBOX_LL = CONF["bbox"]  # south, west, north, east

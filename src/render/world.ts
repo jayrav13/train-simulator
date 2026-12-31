@@ -6,13 +6,14 @@ import { cars } from './cars';
 import { Card } from './card';
 import { catenary } from './catenary';
 import { free, freeMaterial, freeShapes, isShared, keepOnCard } from './free';
+import type { RouteFile } from '../route-file';
 import type { Simulation } from '../sim/simulation';
 import type { Making } from './geometry';
-import { Ground } from './ground';
+import { AT_ONCE as PHOTOS_AT_ONCE, Ground, photosNear } from './ground';
 import { landmarks, type Landmark } from './landmarks';
-import { loadSquare, type WorldData } from './load';
+import { loadSquare, photoAt, squareAt, type WorldData } from './load';
 import { platforms } from './platforms';
-import { Sections, WAIT, type Part } from './sections';
+import { AT_ONCE, Sections, WAIT, type Part } from './sections';
 import { Sight } from './sight';
 import { depth, tunnels } from './tunnels';
 import { markings } from './streets';
@@ -34,6 +35,20 @@ const PER_FRAME = 2;
 /** Something new waits this long for its programs at most, frames */
 const PATIENCE = 30;
 
+const toSquare = (size: number, [kx, ky]: number[], x: number, z: number) => {
+  const away = (v: number, k: number) => Math.max(k * size - v, v - (k + 1) * size, 0);
+  return Math.hypot(away(x, kx), away(-z, ky));
+};
+
+/** What a trip that begins at a place waits for beside what the region always needs: nearest first, and the land before its photos */
+export function firstFiles(region: string, file: RouteFile, { x, z }: THREE.Vector3) {
+  const squares = file.world.squares.map((q) => ({ q, d: toSquare(file.world.square, q, x, z) })).filter(({ d }) => d < SQUARE_REACH).sort((a, b) => a.d - b.d);
+  return [
+    { paths: squares.map(({ q: [kx, ky] }) => squareAt(region, kx, ky)), atOnce: AT_ONCE },
+    { paths: photosNear(file, x, z).map((key) => photoAt(region, key)), atOnce: PHOTOS_AT_ONCE },
+  ];
+}
+
 /** Makes what draws a thing, and tells when that is ready. */
 export type Compile = (o: THREE.Object3D) => Promise<unknown>;
 /** Does something the rest of the frame can go on without, and tells of an error instead of passing it on. */
@@ -54,6 +69,7 @@ export class World {
   private readonly shapes = new Set<THREE.BufferGeometry>();
   private readonly sections: Sections;
   private settling = false;
+  private readonly early: WorldData['early'];
   /** Whether anything came, went or looks different since the last frame */
   private changed = true;
   private readonly card = new Card();
@@ -74,7 +90,11 @@ export class World {
   /** How deep in a tunnel a place is, from 0 to 1 */
   readonly depth: (eye: THREE.Vector3) => number;
 
-  private constructor({ region, file, line }: WorldData, private readonly ground: Ground, private readonly trees: Trees, private readonly special: Landmark[], private readonly compile: Compile) {
+  private constructor(data: WorldData, private readonly ground: Ground, private readonly trees: Trees, private readonly special: Landmark[], private readonly compile: Compile) {
+    const { region, file, line, early } = data;
+    this.early = early;
+    // From here on everything is asked for by what needs it.
+    early?.stop();
     this.group.add(ground.far, trees.group);
     this.prepare(this.group);
     for (const m of [...ground.materials, ...trees.materials]) this.materials.add(m);
@@ -105,9 +125,8 @@ export class World {
       ...squares.map((entry): Part => {
         const [kx, ky] = entry;
         let square: Square | null = null;
-        const away = (v: number, k: number) => Math.max(k * size - v, v - (k + 1) * size, 0);
         const { ground: land, trees: woods, sight, bells } = { ground, trees, sight: this.sight, bells: this.bells };
-        const part = this.part(SQUARE_REACH, (x, z) => Math.hypot(away(x, kx), away(-z, ky)), function* () {
+        const part = this.part(SQUARE_REACH, (x, z) => toSquare(size, entry, x, z), function* () {
           sight.add(square!, ceiling);
           for (const c of square!.crossings) {
             const [lx, ly, rx, ry] = c.sections[c.sections.length >> 1];
@@ -117,7 +136,7 @@ export class World {
         });
         return {
           ...part,
-          load: async () => { square = await loadSquare(region, file, entry); },
+          load: async () => { square = await loadSquare({ region, file, early }, entry); },
           leave: () => {
             part.leave();
             if (!square) return;
@@ -203,13 +222,17 @@ export class World {
   /** Whether everything is there that a train passing here needs. */
   ready({ x, z }: THREE.Vector3) { return this.sections.share(x, z, NEEDED) === 1; }
 
+  /** Whether something that a train passing here needs cannot come any more, as the site was updated since this page opened */
+  outdated({ x, z }: THREE.Vector3) { return this.sections.outdated(x, z, NEEDED); }
+
   /** Load everything around a place, where the camera is about to be. */
   async settle({ x, z }: THREE.Vector3, progress: (share: number) => Promise<void>) {
     this.settling = true;
     for (;;) {
       this.sections.plan(x, z);
+      this.ground.update(new THREE.Vector3(x, 0, z), true);
       this.sections.work(25);
-      if (this.sections.failures > 10) throw this.sections.error;
+      if (this.sections.failures > 10 || this.sections.outdated(x, z)) throw this.sections.error;
       const share = this.sections.share(x, z);
       await progress(share);
       if (share === 1) break;
@@ -240,7 +263,10 @@ export class World {
     if (this.card.next(hidden)) this.changed = true;
     // Hide fine detail that is too far away to see.
     for (const o of this.detail) o.visible = (o.userData.centre as THREE.Vector3).distanceTo(eye) < o.userData.reach + 250;
-    attempt('ground', () => this.ground.update(eye));
+    // The first picture is there: what came early for it and nobody took goes.
+    if (!hidden) this.early?.clear();
+    // While a place is loaded, photos are fetched for that, not for where the camera still is.
+    if (!this.settling) attempt('ground', () => this.ground.update(eye));
     attempt('trees', () => this.trees.update(eye, subject));
     this.special.forEach((l, i) => { if (l.update) attempt(`landmark ${i + 1}`, () => { if (l.update!(eye, sim)) this.changed = true; }); });
     const changed = this.changed || this.ground.changed;

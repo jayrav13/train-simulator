@@ -17,7 +17,7 @@ import { Sky } from './render/sky';
 import { Still } from './render/still';
 import { TrainView } from './render/train-view';
 import { soak } from './render/wet';
-import { World, type Attempt } from './render/world';
+import { firstFiles, World, type Attempt } from './render/world';
 import { readAddress, writeAddress } from './address';
 import { stationOf, type Journey } from './network';
 import { prepare, regionOf, REGIONS, type Region } from './regions';
@@ -118,7 +118,7 @@ async function main() {
     loading.show(region.name);
     document.body.classList.add('waiting');
   };
-  const enter = async (region: Region): Promise<Place> => {
+  const enter = async (region: Region, choice: Journey): Promise<Place> => {
     if (place?.region === region) return place;
     wait(region);
     if (run) {
@@ -132,7 +132,7 @@ async function main() {
     lineMap.leave();
     const file = await fetchRoute(region.id);
     const [data, trains] = await Promise.all([
-      loadWorld(region.id, file, (share) => void loading.step('Downloading', share * 0.5)),
+      loadWorld(region.id, file, (share) => void loading.step('Downloading', share * 0.5), () => firstFiles(region.id, file, startOf(file, choice).from)),
       models ?? loadModels(),
     ]);
     models = trains;
@@ -149,16 +149,21 @@ async function main() {
     return place = { region, file, world, supports: supports.map(([, x, y]) => [x, y]), covers, tracks, buried: buriedIn({ file, line: data.line }) };
   };
 
+  /** A trip before it begins, and where its train stands, in the scene */
+  const startOf = (file: RouteFile, choice: Journey) => {
+    const { region, route, trip } = prepare(file, choice);
+    const sim = new Simulation(route, trip);
+    const { x, y, z } = route.position(sim.train.front);
+    return { region, route, sim, from: toScene(x, y, z) };
+  };
+
   /** Everything that belongs to one trip. */
   const start = async (choice: Journey) => {
     // Replaced rather than added, so that Back leaves the simulator as it always has.
     history.replaceState(null, '', writeAddress(choice, auto));
     chooser.driving(choice);
-    const { file, world, supports, covers, tracks, buried } = await enter(regionOf(choice.region));
-    const { region, route, trip } = prepare(file, choice);
-    const sim = new Simulation(route, trip);
-    const { x, y, z } = route.position(sim.train.front);
-    const from = toScene(x, y, z);
+    const { file, world, supports, covers, tracks, buried } = await enter(regionOf(choice.region), choice);
+    const { region, route, sim, from } = startOf(file, choice);
     if (loading.open || !world.ready(from)) {
       if (!loading.open) wait(region);
       await world.settle(from, (share) => loading.step('Building the world', 0.5 + share * 0.4));
@@ -466,7 +471,7 @@ async function main() {
     const { train } = sim;
     // On a slow connection, wait rather than run into a world that is not there yet.
     const held = !loading.open && !place.world.ready(camera.position);
-    const note = paused ? 'Paused' : held ? 'Loading the line ahead' : '';
+    const note = paused ? 'Paused' : held ? (place.world.outdated(camera.position) ? 'The simulator was updated. Reload the page to go on' : 'Loading the line ahead') : '';
     if (status.textContent !== note) {
       status.textContent = note;
       if (note) log.note(note);

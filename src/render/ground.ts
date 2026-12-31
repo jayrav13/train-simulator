@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { RouteFile } from '../route-file';
-import { addressOf, type WorldData } from './load';
+import { bytesOf } from '../files';
+import { photoAt, type WorldData } from './load';
 import { keepOnCard, share } from './free';
 import { toScene, type Making } from './geometry';
 import { corners, EDGE, paint, PLACE, split } from './streets';
@@ -10,7 +11,7 @@ import type { Square } from './world-file';
 /** Sharp photos load within this distance of the camera, and unload beyond the second, m. */
 const LOAD = 1300;
 const UNLOAD = 1700;
-const AT_ONCE = 4;
+export const AT_ONCE = 4;
 /** Beyond that a small photo stands in for the sharp one, out to here, m. */
 const SMALL = [4200, 4800];
 /** A photo that did not arrive is asked for again after so many seconds, each time later, and then no more until the camera comes back here or the browser is online again. */
@@ -293,11 +294,18 @@ function material(map: THREE.Texture, detail: THREE.Texture, streets: { value: T
   return m;
 }
 
-const loader = new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY' });
+/** The chunks whose sharp photos belong around a place, nearest first */
+export function photosNear({ terrain: { keys, chunk } }: RouteFile, x: number, z: number) {
+  const all = keys.map(([kx, ky]) => {
+    const c = toScene((kx + 0.5) * chunk, (ky + 0.5) * chunk, 0);
+    return { key: `${kx}_${ky}`, d: Math.hypot(c.x - x, c.z - z) };
+  });
+  return all.filter(({ d }) => d < LOAD).sort((a, b) => a.d - b.d).map(({ key }) => key);
+}
 
-async function load(url: string, anisotropy: number) {
-  const t = new THREE.Texture(await loader.loadAsync(url));
-  t.flipY = false; // the loader has already flipped it
+async function decode(bytes: Uint8Array<ArrayBuffer>, anisotropy: number) {
+  const t = new THREE.Texture(await createImageBitmap(new Blob([bytes], { type: 'image/webp' }), { imageOrientation: 'flipY', colorSpaceConversion: 'none' }));
+  t.flipY = false; // it is flipped already
   // Not marked as sRGB: copying one of these to the graphics card in that format takes about
   // 29 ms, against 3 ms like this. The shader converts the colours instead.
   t.anisotropy = anisotropy;
@@ -310,6 +318,7 @@ export class Ground {
   readonly far: THREE.Mesh;
   private readonly chunks: Chunk[] = [];
   private readonly region: string;
+  private readonly early: WorldData['early'];
   private readonly detail = grain();
   private readonly none = nothing();
   private readonly file: RouteFile;
@@ -330,17 +339,17 @@ export class Ground {
 
   static async create(data: WorldData, renderer: THREE.WebGLRenderer) {
     const anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
-    const url = URL.createObjectURL(data.photo);
-    const coarse = await load(url, anisotropy);
-    URL.revokeObjectURL(url);
+    const coarse = await decode(data.photo!, anisotropy);
+    delete data.photo; // the page needs it no more
     const ground = new Ground(data, coarse, anisotropy, (t) => renderer.initTexture(t));
     // Not before: each copy of it that is made asks for the picture to be sent once more.
     ground.give(coarse);
     return ground;
   }
 
-  private constructor({ region, file, line, far }: WorldData, private readonly coarse: THREE.Texture, private readonly anisotropy: number, private readonly send: (t: THREE.Texture) => void = () => {}) {
+  private constructor({ region, file, line, far, early }: WorldData, private readonly coarse: THREE.Texture, private readonly anisotropy: number, private readonly send: (t: THREE.Texture) => void = () => {}) {
     this.region = region;
+    this.early = early;
     this.file = file;
     this.mouths = mouthsOf({ file, line });
     const { chunk, keys, cells, photo, far: f } = file.terrain;
@@ -561,8 +570,13 @@ export class Ground {
     this.changed = true;
   }
 
-  /** Load sharp photos around the camera, nearest first, and drop those left behind. */
-  update(eye: THREE.Vector3) {
+  private async photo(key: string) {
+    const path = photoAt(this.region, key);
+    return decode(await (this.early?.take(path) ?? bytesOf(path)), this.anisotropy);
+  }
+
+  /** Load sharp photos around the camera, nearest first, and drop those left behind. `first` leaves out the small ones further away, which nothing waits for. */
+  update(eye: THREE.Vector3, first = false) {
     let next: Chunk | null = null;
     let best = LOAD;
     let waiting = this.pave(eye);
@@ -593,7 +607,7 @@ export class Ground {
     // One start per frame keeps uploads from bunching together.
     if (this.busy >= AT_ONCE) return;
     if (next) void this.sharpen(next);
-    else if (blurred) void this.fetchSmall(blurred);
+    else if (blurred && !first) void this.fetchSmall(blurred);
   }
 
   /** A photo did not arrive. A file that is not there at all looks the same, so the tries come to an end. */
@@ -609,7 +623,7 @@ export class Ground {
     c.fetching = true;
     this.busy++;
     try {
-      const small = await load(addressOf(this.region, `photo/${c.key}.small.webp`), this.anisotropy);
+      const small = await this.photo(`${c.key}.small`);
       if (this.closed) { this.unload(small); return; }
       this.give(small);
       c.small = small;
@@ -627,7 +641,7 @@ export class Ground {
     c.loading = true;
     this.busy++;
     try {
-      const photo = await load(addressOf(this.region, `photo/${c.key}.webp`), this.anisotropy);
+      const photo = await this.photo(c.key);
       if (this.closed) { this.unload(photo); return; }
       this.give(photo);
       c.photo = photo;

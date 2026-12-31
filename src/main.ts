@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Cues } from './audio/cues';
 import { Listener } from './audio/mix';
-import { GROUPS, Sounds } from './audio/sounds';
+import { GROUPS, Sounds, type Group } from './audio/sounds';
 import { Keyboard } from './input/keyboard';
 import { Cameras, type CameraMode } from './render/cameras';
 import { toScene } from './render/geometry';
@@ -247,15 +247,25 @@ async function main() {
   const look = (m: CameraMode) => () => { cameras.mode = m; };
   const RAILS = ['dry', 'wet', 'leaves'] as const;
   const weather = [...document.querySelectorAll<HTMLInputElement>('#menu [name=rail]')];
-  const showRail = () => { for (const input of weather) input.checked = input.value === run!.sim.train.rail; };
-  for (const [i, input] of weather.entries()) input.addEventListener('change', () => { run!.sim.train.rail = RAILS[i]; });
+  /** The settings on their page of the menu, and in short on its first page */
+  const showSettings = () => {
+    const now = run?.sim.train.rail ?? rail;
+    for (const input of weather) input.checked = input.value === now;
+    const heard = (group: Group) => `${group} ${sounds.muted(group) ? 'off' : 'on'}`;
+    const text = `${GROUPS.map(heard).join(', ')}, ${now}`;
+    document.querySelector('#settings-note')!.textContent = text[0].toUpperCase() + text.slice(1);
+  };
+  for (const [i, input] of weather.entries()) input.addEventListener('change', () => {
+    run!.sim.train.rail = RAILS[i];
+    showSettings();
+  });
   const changeRail = () => {
     const { train } = run!.sim;
     train.rail = RAILS[(RAILS.indexOf(train.rail) + 1) % RAILS.length];
-    showRail();
+    showSettings();
     hud.say({ dry: 'Dry rail', wet: 'Wet rail: less grip', leaves: 'Leaves on the rail: very little grip' }[train.rail]);
   };
-  const showMenu = () => { showRail(); showLog(); menus.openMenu(); };
+  const showMenu = () => { showSettings(); showLog(); menus.openMenu(); };
   /** For what the menu leads to: it makes way. */
   const leave = (action: () => void) => () => { menus.closeMenu(); action(); };
   const setAuto = (on: boolean) => {
@@ -294,10 +304,13 @@ async function main() {
     if (lock) hud.say(lock);
     else train.controls.reverser = train.controls.reverser === 1 ? -1 : 1;
   };
-  /** Give focus back to the page after a click, so Space brakes instead of pressing the button again. */
+  /** Give focus back to the page after a click, so Space brakes instead of pressing the button again. In the menu it stays. */
   const button = (selector: string, action: () => void) => {
     const b = document.querySelector<HTMLButtonElement>(selector)!;
-    b.addEventListener('click', () => { b.blur(); action(); });
+    b.addEventListener('click', () => {
+      if (!b.closest('dialog')) b.blur();
+      action();
+    });
   };
   const [muteSystem, muteTrain] = GROUPS.map((group) => {
     const b = document.querySelector<HTMLButtonElement>(`#${group}-sounds`)!;
@@ -308,6 +321,7 @@ async function main() {
     const toggle = () => {
       sounds.toggle(group);
       show();
+      showSettings();
       hud.say(`${group === 'system' ? 'System' : 'Train'} sounds ${sounds.muted(group) ? 'off' : 'on'}`);
     };
     show();
@@ -315,7 +329,7 @@ async function main() {
     return toggle;
   });
   const showLog = () => {
-    document.querySelector('#log-button')!.setAttribute('aria-pressed', String(log.on));
+    document.querySelector('#log-button')!.setAttribute('aria-checked', String(log.on));
     document.querySelector('#log-note')!.textContent = log.on ? 'Writing down what the screen says' : 'Off. Notes what the screen says, to share';
     document.querySelector<HTMLElement>('#log-share')!.hidden = !log.size;
   };

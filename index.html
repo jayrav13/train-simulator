@@ -88,30 +88,39 @@
     </section>
   </div>
   <dialog id="menu" aria-labelledby="menu-title">
-    <header><h1 id="menu-title">Paused</h1><button class="main" id="menu-close" type="button" autofocus>Back to the train</button></header>
-    <h2>Trip</h2>
-    <p data-hud="trip"></p>
-    <p data-hud="scoreParts"></p>
-    <button id="auto-button" type="button" data-hud="auto"><span>Autopilot<small data-hud="autoNote"></small></span> <kbd>L</kbd></button>
-    <button id="trips-button" type="button">Main menu <kbd>N</kbd></button>
-    <button id="career-button" type="button">Career <kbd>C</kbd></button>
-    <fieldset><legend>Weather <kbd>O</kbd></legend>
-      <label><input type="radio" name="rail" value="dry">Dry</label>
-      <label><input type="radio" name="rail" value="wet">Wet</label>
-      <label><input type="radio" name="rail" value="leaves">Leaves</label>
-    </fieldset>
-    <h2>Sounds</h2>
-    <div class="pair">
-    <button id="system-sounds" class="sounds" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="horn" d="M3 7.5h3L10 4v12l-4-3.5H3Z"/><path class="on" d="M12.8 7.3a4 4 0 0 1 0 5.4M15.2 5a7.2 7.2 0 0 1 0 10"/><path class="off" d="M13 7.8l4.4 4.4M17.4 7.8L13 12.2"/></svg>System <kbd>M</kbd></button>
-    <button id="train-sounds" class="sounds" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="horn" d="M3 7.5h3L10 4v12l-4-3.5H3Z"/><path class="on" d="M12.8 7.3a4 4 0 0 1 0 5.4M15.2 5a7.2 7.2 0 0 1 0 10"/><path class="off" d="M13 7.8l4.4 4.4M17.4 7.8L13 12.2"/></svg>Train <kbd>K</kbd></button>
-    </div>
-    <h2>Learn</h2>
-    <button id="info-button" type="button">How everything works <kbd>I</kbd></button>
-    <button id="help-button" type="button">Keys <kbd>H</kbd></button>
-    <h2>Asking for help</h2>
-    <button id="log-button" type="button" aria-pressed="false" data-hud="log"><span>Debug log<small id="log-note"></small></span></button>
-    <div class="pair" id="log-share" hidden><button id="log-copy" type="button">Copy log</button><button id="log-save" type="button">Save log</button></div>
-    <p class="version" data-version></p>
+    <section data-page="top">
+      <header><h1 id="menu-title">Paused</h1><button class="main" id="menu-close" type="button" data-menu="close" autofocus>Back to the train</button></header>
+      <div class="about"><p data-hud="trip"></p><p data-hud="scoreParts"></p></div>
+      <button id="auto-button" class="switch" type="button" data-hud="auto"><span>Autopilot<small data-hud="autoNote"></small></span><i></i> <kbd>L</kbd></button>
+      <button class="door" type="button" data-menu="settings"><span>Settings<small id="settings-note"></small></span></button>
+      <button class="door" type="button" data-menu="help"><span>Help<small>How it works, keys, debug log</small></span></button>
+      <button id="career-button" class="low" type="button">Career <kbd>C</kbd></button>
+      <button id="trips-button" type="button">Main menu <kbd>N</kbd></button>
+    </section>
+    <section data-page="settings" aria-label="Settings" hidden>
+      <button class="back" type="button" data-menu="top" aria-label="Settings, back to the menu">Settings</button>
+      <h2>Sounds</h2>
+      <div class="pair">
+        <button id="system-sounds" class="sounds" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="horn" d="M3 7.5h3L10 4v12l-4-3.5H3Z"/><path class="on" d="M12.8 7.3a4 4 0 0 1 0 5.4M15.2 5a7.2 7.2 0 0 1 0 10"/><path class="off" d="M13 7.8l4.4 4.4M17.4 7.8L13 12.2"/></svg>System <kbd>M</kbd></button>
+        <button id="train-sounds" class="sounds" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="horn" d="M3 7.5h3L10 4v12l-4-3.5H3Z"/><path class="on" d="M12.8 7.3a4 4 0 0 1 0 5.4M15.2 5a7.2 7.2 0 0 1 0 10"/><path class="off" d="M13 7.8l4.4 4.4M17.4 7.8L13 12.2"/></svg>Train <kbd>K</kbd></button>
+      </div>
+      <fieldset><legend>Weather <kbd>O</kbd></legend>
+        <label><input type="radio" name="rail" value="dry">Dry</label>
+        <label><input type="radio" name="rail" value="wet">Wet</label>
+        <label><input type="radio" name="rail" value="leaves">Leaves</label>
+      </fieldset>
+      <button class="main low" type="button" data-menu="close">Back to the train</button>
+    </section>
+    <section data-page="help" aria-label="Help" hidden>
+      <button class="back" type="button" data-menu="top" aria-label="Help, back to the menu">Help</button>
+      <button id="info-button" type="button">How everything works <kbd>I</kbd></button>
+      <button id="help-button" type="button">Keys <kbd>H</kbd></button>
+      <h2>Asking for help</h2>
+      <button id="log-button" class="switch" type="button" role="switch" aria-checked="false"><span>Debug log<small id="log-note"></small></span><i></i></button>
+      <div class="pair" id="log-share" hidden><button id="log-copy" type="button">Copy log</button><button id="log-save" type="button">Save log</button></div>
+      <p class="version low" data-version></p>
+      <button class="main" type="button" data-menu="close">Back to the train</button>
+    </section>
   </dialog>
   <dialog id="trips" aria-labelledby="trips-title">
     <form>
@@ -201,7 +210,7 @@
     </div>
     <div>
     <h2>View</h2>
-    <p><span><kbd>Esc</kbd></span> Menu: trip, autopilot, sounds</p>
+    <p><span><kbd>Esc</kbd></span> Menu: autopilot, settings, help</p>
     <p><span><kbd>N</kbd></span> Main menu: choose a trip</p>
     <p><span><kbd>G</kbd></span> Details: air, motors, rail</p>
     <p><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span> Cameras</p>

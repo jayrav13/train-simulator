@@ -3,7 +3,7 @@ import type { RouteFile } from '../route-file';
 import { addressOf, type WorldData } from './load';
 import { share } from './free';
 import { toScene, type Making } from './geometry';
-import { EDGE, paint } from './streets';
+import { corners, EDGE, paint, split } from './streets';
 import { HOLE, mouthsOf } from './tunnels';
 import type { Square } from './world-file';
 
@@ -49,15 +49,20 @@ function triangles(nx: number, ny: number) {
   return index;
 }
 
+/** Texture coordinates that run from 0 to 1 over the grid */
+function spread(nx: number, ny: number) {
+  const uv = new Float32Array(nx * ny * 2);
+  for (let j = 0, i = 0; j < ny; j++) {
+    for (let k = 0; k < nx; k++, i += 2) { uv[i] = k / (nx - 1); uv[i + 1] = j / (ny - 1); }
+  }
+  return uv;
+}
+
 function layout(shared: Layouts, nx: number, ny: number) {
   const key = `${nx},${ny}`;
   let l = shared.get(key);
   if (!l) {
-    const uv = new Float32Array(nx * ny * 2);
-    for (let j = 0, i = 0; j < ny; j++) {
-      for (let k = 0; k < nx; k++, i++) uv.set([k / (nx - 1), j / (ny - 1)], i * 2);
-    }
-    l = { index: share(new THREE.BufferAttribute(triangles(nx, ny), 1)), uv: share(new THREE.BufferAttribute(uv, 2)) };
+    l = { index: share(new THREE.BufferAttribute(triangles(nx, ny), 1)), uv: share(new THREE.BufferAttribute(spread(nx, ny), 2)) };
     shared.set(key, l);
   }
   return l;
@@ -85,6 +90,68 @@ function grid(shared: Layouts, nx: number, ny: number, cell: number, heights: Fl
   g.setAttribute('uv', uv);
   g.setIndex(index);
   return g;
+}
+
+/** The ground with some of its squares replaced by pieces, which are low on one side of a wall and high on the other */
+function walled(g: THREE.BufferGeometry, n: number, cell: number, pieces: number[][]) {
+  const whole = (a: string) => g.getAttribute(a).array as Float32Array;
+  const heights = whole('position');
+  // Triangles and texture coordinates are made anew, as those that chunks share are forgotten once the graphics card has them.
+  const gone = new Set(pieces.map(([i, j]) => j * n + i));
+  const all = triangles(n, n);
+  // Slopes beside a wall are measured on its own side only.
+  const beside = new Set<number>();
+  for (const i of gone) for (const k of [i, i + 1, i + n, i + n + 1]) beside.add(k);
+  const index: number[] = [];
+  const near: number[] = [];
+  let kept = 0;
+  for (let i = 0; i < all.length; i += 6) {
+    if (gone.has(all[i])) continue;
+    all.copyWithin(kept, i, i + 6);
+    kept += 6;
+    const at = all[kept - 6];
+    if (beside.has(at) || beside.has(at + 1) || beside.has(at + n) || beside.has(at + n + 1)) for (let k = kept - 6; k < kept; k++) near.push(all[k]);
+  }
+  const [pos, uv]: number[][] = [[], []];
+  for (const piece of pieces) {
+    const [i, j] = piece;
+    const own = new Map<string, number>();
+    const at = ([x, y, z]: [number, number, number]) => {
+      // Its corners are those of the squares around it, so that light runs on without a seam.
+      const [u, v] = [x / cell, y / cell];
+      const corner = (j + v) * n + i + u;
+      // A wall can end so close to one that they are the same to the centimetre.
+      if (u % 1 === 0 && v % 1 === 0 && Math.abs(heights[corner * 3 + 1] - z) < 0.02) return corner;
+      const key = `${x},${y}`;
+      if (!own.has(key)) {
+        own.set(key, n * n + pos.length / 3);
+        pos.push(i * cell + x, z, -(j * cell + y));
+        uv.push((i + u) / (n - 1), (j + v) / (n - 1));
+      }
+      return own.get(key)!;
+    };
+    for (const t of split(corners(piece))) index.push(...t.map(at));
+  }
+  const joined = (a: Float32Array, more: ArrayLike<number>) => { const out = new Float32Array(a.length + more.length); out.set(a); out.set(more, a.length); return out; };
+  const position = joined(heights, pos);
+  const normal = joined(whole('normal'), new Float32Array(pos.length));
+  for (const k of beside) normal.fill(0, k * 3, k * 3 + 3);
+  const [a, b, c] = Array.from({ length: 3 }, () => new THREE.Vector3());
+  for (const list of [near, index]) {
+    for (let i = 0; i < list.length; i += 3) {
+      [a, b, c].forEach((v, k) => v.fromArray(position, list[i + k] * 3));
+      b.sub(a).cross(c.sub(a));
+      for (let k = i; k < i + 3; k++) if (list[k] >= n * n || beside.has(list[k])) [b.x, b.y, b.z].forEach((v, o) => { normal[list[k] * 3 + o] += v; });
+    }
+  }
+  const full = new Uint32Array(kept + index.length);
+  full.set(all.subarray(0, kept));
+  full.set(index, kept);
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  out.setAttribute('uv', new THREE.BufferAttribute(joined(spread(n, n), uv), 2));
+  return out.setIndex(new THREE.BufferAttribute(full, 1));
 }
 
 /** Part of a polygon where `inside` is not negative. */
@@ -329,7 +396,7 @@ export class Ground {
     const near = this.mouths.filter(({ x, y }) => x > x0 - 20 && x < x0 + this.size + 20 && y > y0 - 20 && y < y0 + this.size + 20);
     if (!near.length) return g;
     // Not from the shape: it shares its triangles, and those are forgotten once the graphics card has them.
-    const [index, pos] = [triangles(n, n), g.getAttribute('position')];
+    const [index, pos] = [g.getIndex() === this.layouts.get(`${n},${n}`)?.index ? triangles(n, n) : g.getIndex()!.array, g.getAttribute('position')];
     const kept: number[] = [];
     for (let i = 0; i < index.length; i += 3) {
       const three = [index[i], index[i + 1], index[i + 2]];
@@ -349,7 +416,9 @@ export class Ground {
       const c = this.byKey.get(key)!;
       const n = this.size / c.cell + 1;
       const [x0, y0] = [c.centre.x - this.size / 2, -c.centre.z - this.size / 2];
-      const mesh = new THREE.Mesh(this.opened(grid(this.layouts, n, n, c.cell, heights), n, x0, y0), c.material);
+      const cut = square.cuts?.find(([x, y]) => `${x}_${y}` === key);
+      const whole = grid(this.layouts, n, n, c.cell, heights);
+      const mesh = new THREE.Mesh(this.opened(cut ? walled(whole, n, c.cell, cut[2]) : whole, n, x0, y0), c.material);
       mesh.position.set(c.centre.x - this.size / 2, 0, c.centre.z + this.size / 2);
       mesh.receiveShadow = true;
       this.fill(key, false);

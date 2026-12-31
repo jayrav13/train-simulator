@@ -18,6 +18,7 @@ import { track } from './track';
 import { Trees } from './trees';
 import { steel } from './steel';
 import { soak } from './wet';
+import { walls } from './walls';
 import type { Square } from './world-file';
 
 /** Track and wires are there within this distance of the camera, m. */
@@ -75,7 +76,7 @@ export class World {
     });
     const [stops, houses] = [platforms(file), buildings(ground)];
     const makers = [
-      (s: Square, at: [number, number]) => ground.make(s, at), markings(file), cars(file), bridges(), steel(), tunnels(line.tunnels), (s: Square) => stops(plain(s)), fences, (s: Square) => houses(plain(s)), (s: Square) => trees.make(s),
+      (s: Square, at: [number, number]) => ground.make(s, at), markings(file), cars(file), bridges(), walls(file), steel(), tunnels(line.tunnels), (s: Square) => stops(plain(s)), fences, (s: Square) => houses(plain(s)), (s: Square) => trees.make(s),
     ];
     this.sections = new Sections([
       ...[...track({ file, line }), ...wires.stretches, ...buffers({ file, line })].map(({ centre, make }) => this.part(

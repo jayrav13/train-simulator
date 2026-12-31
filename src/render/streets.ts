@@ -37,14 +37,16 @@ export function* paint(square: Square, [kx, ky]: [number, number], file: RouteFi
     const [x0, y0] = [cx * chunk - kx * size, cy * chunk - ky * size];
     // All ways of one kind and width are drawn together.
     const same = new Map<string, Path2D>();
+    const bare = new Map<number, Path2D>();
     for (const way of square.streets) {
       const points = [...pairs(way, 2)].map(([x, y]) => [(x - x0) * scale, (y - y0) * scale]);
       const margin = way[1] / 10 + REACH * 2;
       const beyond = (k: 0 | 1) => points.every((p) => p[k] < -margin) || points.every((p) => p[k] > SIZE + margin);
       if (beyond(0) || beyond(1)) continue;
       const id = `${way[0]},${way[1]}`;
-      if (!same.has(id)) same.set(id, new Path2D());
-      points.forEach(([x, y], i) => { if (i) same.get(id)!.lineTo(x, y); else same.get(id)!.moveTo(x, y); });
+      const path = (way[0] === 3 ? bare.get(way[1]) : same.get(id)) ?? new Path2D();
+      if (way[0] === 3) bare.set(way[1], path); else same.set(id, path);
+      points.forEach(([x, y], i) => { if (i) path.lineTo(x, y); else path.moveTo(x, y); });
     }
     if (!same.size) continue;
     c.globalCompositeOperation = 'source-over';
@@ -69,6 +71,11 @@ export function* paint(square: Square, [kx, ky]: [number, number], file: RouteFi
         if (++strokes % 2 === 0) { c.getImageData(0, 0, 1, 1); yield; }
       }
     }
+    // On top of a wall beside the line the street ends.
+    c.globalCompositeOperation = 'source-over';
+    c.strokeStyle = '#000';
+    c.lineCap = 'butt';
+    for (const [width, path] of bare) { c.lineWidth = (width / 10) * scale; c.stroke(path); }
     const data = new Uint8Array(SIZE * SIZE * 4);
     for (let y = 0; y < SIZE; y += SIZE / 4) {
       data.set(c.getImageData(0, y, SIZE, SIZE / 4).data, y * SIZE * 4);
@@ -86,11 +93,30 @@ export function* paint(square: Square, [kx, ky]: [number, number], file: RouteFi
 /** Red for streets with kerbs, green for paths, blue for driveways and car parks */
 const shade = (kind: number, v: number) => `rgb(${kind === 0 ? v : 0},${kind === 2 ? v : 0},${kind === 1 ? v : 0})`;
 
+/** The corners of a piece of a cut square of the ground, x and y from the corner of the square, m */
+export const corners = (piece: number[]) => Array.from({ length: (piece.length - 2) / 3 }, (_, i) =>
+  piece.slice(2 + i * 3, 5 + i * 3).map((v) => v / 100) as [number, number, number]);
+
+/** A piece in triangles, anticlockwise from above */
+export function split(p: [number, number, number][]) {
+  const flat = p.map(([x, y]) => new THREE.Vector2(x, y));
+  return THREE.ShapeUtils.triangulateShape(flat, []).flatMap((f) => {
+    const area = THREE.ShapeUtils.area(f.map((i) => flat[i]));
+    if (Math.abs(area) < 1e-6) return [];
+    return [(area < 0 ? f.toReversed() : f).map((i) => p[i])];
+  });
+}
+
 /** Height of the drawn ground, exactly as its triangles lie. */
 export function surface(square: Square, [kx, ky]: [number, number], file: RouteFile) {
   const { chunk } = file.terrain;
   const size = file.world.square;
   const chunks = new Map(square.ground.map((g) => [g.key, g.heights]));
+  const cut = new Map<string, [number, number, number][][]>();
+  for (const [cx, cy, pieces] of square.cuts ?? []) for (const p of pieces) {
+    const key = `${cx}_${cy}_${p[0]}_${p[1]}`;
+    cut.set(key, [...cut.get(key) ?? [], ...split(corners(p))]);
+  }
   return (x: number, y: number): number | null => {
     const [ax, ay] = [kx * size + x, ky * size + y];
     const [cx, cy] = [Math.floor(ax / chunk), Math.floor(ay / chunk)];
@@ -101,6 +127,13 @@ export function surface(square: Square, [kx, ky]: [number, number], file: RouteF
     const [u, v] = [(ax - cx * chunk) / cell, (ay - cy * chunk) / cell];
     const [i, j] = [Math.min(Math.floor(u), n - 2), Math.min(Math.floor(v), n - 2)];
     const [p, q] = [u - i, v - j];
+    for (const t of cut.get(`${cx}_${cy}_${i}_${j}`) ?? []) {
+      const [a, b, c] = t;
+      const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+      const side = (s: typeof a, e: typeof a) => ((e[0] - s[0]) * (q * cell - s[1]) - (e[1] - s[1]) * (p * cell - s[0])) / area;
+      const [ka, kb, kc] = [side(b, c), side(c, a), side(a, b)];
+      if (Math.min(ka, kb, kc) >= -1e-3) return a[2] * ka + b[2] * kb + c[2] * kc;
+    }
     const at = j * n + i;
     return p + q <= 1
       ? h[at] + (h[at + 1] - h[at]) * p + (h[at + n] - h[at]) * q

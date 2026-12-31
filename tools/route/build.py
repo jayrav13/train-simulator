@@ -26,6 +26,7 @@ from scipy.spatial import cKDTree
 from shapely import LineString, Point, Polygon, make_valid, unary_union
 
 import fetch
+import land
 import pack
 import scenery
 import streets
@@ -960,7 +961,7 @@ def main():
 
     mains_tree, mains_z = cKDTree(np.vstack([t["q"] for t in tracks.values()])), np.concatenate([t["z"] for t in tracks.values()])
 
-    def ground(x, y):
+    def bank(x, y):
         """DEM, levelled to just under the rails beside the track. At bridges it is only
         lowered, so roads and rivers keep their depth but abutments never cover the rails."""
         z = dem(x, y)
@@ -968,15 +969,21 @@ def main():
         d, i = tree.query(p)
         hidden = in_tunnel(p)
         w = np.clip((14 - d) / 8, 0, 1)
-        level = all_z[i] - 0.75
+        level = all_z[i] - land.BELOW
         level = np.where(all_bridge[i], np.minimum(z, level), level)
         z = z * (1 - np.where(hidden, 0, w)) + level * np.where(hidden, 0, w)
+        # The survey has what is left of a station, up to its roof, between the tracks.
+        z = np.where(hidden, z, np.minimum(z, all_z[i] - land.BELOW + yard(p)))
         # The bank of a track that passes over the main ones never spills on to them.
         d, i = mains_tree.query(p)
         z = np.where(hidden | (d > 8), z, np.minimum(z, mains_z[i] - 0.75 + 2 * np.maximum(d - 5, 0)))
         # The land stays above a tunnel, where it is thin near the ends.
         d, i = dug_tree.query(p)
         return np.where(hidden & (d < 9), np.maximum(z, all_z[dug[i]] + scenery.CROWN + 0.8), z)
+
+    def ground(x, y):
+        """The bank, except where a street beside or below the line keeps its own height."""
+        return low_streets(np.column_stack([x, y]), bank(x, y))
 
     # Near terrain, in chunks of 500 m.
     around = np.array([[a, b] for a in (-NEAR, 0, NEAR) for b in (-NEAR, 0, NEAR)])
@@ -998,9 +1005,6 @@ def main():
                 if (k[0] + dx, k[1] + dy) not in fine:
                     edge[1::2] = (edge[:-1:2] + edge[2::2]) / 2
         return z
-
-    with ThreadPoolExecutor() as ex:
-        heights = dict(zip(keys, ex.map(chunk, keys)))
 
     dense = np.vstack([
         np.column_stack([np.interp(np.arange(0, len(t["q"]) - 1, 0.04), np.arange(len(t["q"])), t["q"][:, i]) for i in (0, 1)])
@@ -1090,6 +1094,21 @@ def main():
             buildings.append({"p": r(p[:-1], 1), "z": ground_z - 1, "top": top, "kind": "commercial"})
         print(f"overpass: {t.get('name', e['id'])}")
 
+    # The land depends on the platforms and streets, so it is only laid out here.
+    in_open = [g for g in slabs if not any(line.distance(g) < 6 for line in deep_lines)]
+    yard = land.yard(in_open, lines)
+    ways = json.loads((CACHE / "streets.json").read_text())["elements"]
+    carried = [LineString(t["q"][max(int(a / STEP), 0):int(np.ceil(b / STEP)) + 1]) for t in laid.values() for a, b in t["spans"] if b - a > STEP and a < (len(t["q"]) - 2) * STEP]
+
+    def nearest_open(p):
+        d, i = open_tree.query(p)
+        return np.where(in_tunnel(p), np.inf, d), all_z[~inside][i]
+    low_streets = land.Streets(ways, geometry, lines, carried, dem, nearest_open)
+    with ThreadPoolExecutor() as ex:
+        heights = dict(zip(keys, ex.map(chunk, keys)))
+        parted = dict(zip(keys, ex.map(lambda k: low_streets.cuts(k, CHUNK, FINE_CELL, bank) if k in fine else ([], []), keys)))
+    print(f"{sum(len(w) for _, w in parted.values())} pieces of wall between streets and the line")
+
     platforms, shapes = [], []
     named = stations + [{"name": n, "s": round(float(nearest_s(q, project([a], [b]))[0, 0]), 1)} for n, (a, b) in conf["passing"].items()]
     for g in slabs:
@@ -1118,7 +1137,6 @@ def main():
     over = unary_union(overpasses)
     steel = scenery.steelwork(conf.get("steel", []), project, ref)
     rail_decks, rail_blocks = scenery.rail_bridges(laid, dem, STEP, conf["directions"], steel)
-    ways = json.loads((CACHE / "streets.json").read_text())["elements"]
     road_decks, road_blocks = scenery.road_bridges(osm, geometry, lines, tree, all_z, dem, OVERPASS, over, ways, np.column_stack([every, all_z])[inside])
     decks = [scenery.outline(d) for d in road_decks]
     crossings = scenery.crossings(osm, geometry, main_lines, lines, tree, all_z, ground, ways) if sides else []
@@ -1148,10 +1166,14 @@ def main():
     solid += [*decks, *shapes, *crossed, *piers, *[LineString([p[:2] for p in f]) for f in fences], *[line.buffer(6) for line in lines]]
     near = unary_union([line.buffer(PARKED).simplify(5) for line in main_lines])
     rows = streets.bays(ways, geometry, near, solid, plants[:, :2])
+    # Nor are there bays on the bank of the line.
+    slope = lambda p: np.abs(np.diff(ground(*shapely.get_coordinates(shapely.line_interpolate_point(p, np.arange(0, p.length, streets.BAY))).T))).max()
+    rows = [p for p in rows if slope(p) < 0.75]
     kerbs = streets.kerbs(ways, geometry, near, solid, walks)
     print(f"{sum(p.length for p in kerbs) / 1000:.0f} km of kerbs to park at")
     print(f"{sum(p.length for p in rows) / streets.BAY:.0f} parking bays")
     painted += [(streets.SERVICE, streets.DEEP, p) for p in rows]
+    painted += low_streets.bare(lines)
     paved = streets.by_square(painted, marks, walks, rows, kerbs, SQUARE, {(a // 2, b // 2) for a, b in keys})
 
     # Nothing may stand on or hang into the space the trains need.
@@ -1223,6 +1245,7 @@ def main():
             **({"steel": squares[k]["steel"]} if "steel" in squares.get(k, {}) else {}),
             **paved.get(k, {"streets": [], "marks": [], "walks": [], "rows": [], "kerbs": []}),
             "ground": [[*c, first] for c, (first, _) in zip(own, stored)],
+            **({"cuts": some} if (some := [[*c, *parted[c]] for c in own if parted[c][0]]) else {}),
             "trees": {"low": low, "chunks": [[*c, n] for c, n in zip(spots.tolist(), counts.tolist())]},
         }, [*[d for _, d in stored], data])
         (tmp / "world" / f"{k[0]}_{k[1]}.bin").write_bytes(body)

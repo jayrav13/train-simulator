@@ -19,8 +19,13 @@ it.each(REGIONS)('$name: draws every square of land, also once the graphics card
       if (!(mesh instanceof THREE.Mesh)) continue;
       const { key, heights } = square.ground[i++];
       const n = Math.sqrt(heights.length);
-      // Only the step at the mouth of a tunnel may be missing.
-      if (mesh.geometry.getIndex()!.count < 0.98 * (n - 1) ** 2 * 6) bare.push(key);
+      // Only the step at the mouth of a tunnel may be missing. Cut squares have pieces instead.
+      if (mesh.geometry.getIndex()!.count < 0.95 * (n - 1) ** 2 * 6) bare.push(key);
+      // A cut chunk shares nothing with the others, so all of it must be there.
+      if (square.cuts?.some(([x, y]) => `${x}_${y}` === key)) {
+        const { position, normal, uv } = mesh.geometry.attributes;
+        expect([normal.array.length, uv.array.length]).toEqual([position.count * 3, position.count * 2]);
+      }
       keepOnCard(mesh);
       for (const a of [...Object.values(mesh.geometry.attributes), mesh.geometry.getIndex()!]) (a as THREE.BufferAttribute).onUploadCallback();
     }

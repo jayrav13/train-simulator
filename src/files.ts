@@ -126,8 +126,11 @@ export class Early {
         for (let path = left.shift(); path !== undefined && !this.stopped; path = left.shift()) {
           const file = bytesOf(path);
           this.coming.set(path, file);
-          // Whoever takes it hears of the error.
-          await file.catch(() => {});
+          // Whoever has taken it hears of the error. To others it is as if it had not been tried, and nothing more is begun on a bad connection.
+          await file.catch(() => {
+            this.coming.delete(path!);
+            this.stop();
+          });
         }
       }));
     }

@@ -144,10 +144,35 @@ it('tells when a square near the train cannot come any more, and does not keep a
   const { Sections: Fresh } = await import('../src/render/sections');
   const sections: Sections = new Fresh([part], () => clock);
   const pass = async (ms: number) => { clock += ms; sections.plan(0, 0); await new Promise((r) => { setTimeout(r); }); };
+  // The first times it may only be a publish that is not there everywhere yet.
   await pass(0);
+  expect(sections.outdated(0, 0)).toBe(false);
+  await pass(3000);
+  await pass(3000);
+  expect(tries).toBe(3);
   expect([sections.outdated(0, 0), sections.outdated(5000, 0)]).toEqual([true, false]);
   await pass(30_000);
-  expect(tries).toBe(1);
+  expect(tries).toBe(3);
   await pass(40_000);
-  expect(tries).toBe(2);
+  expect(tries).toBe(4);
+  // The next trip near it asks again.
+  sections.renew();
+  expect(sections.outdated(0, 0)).toBe(false);
+  await pass(0);
+  expect(tries).toBe(5);
+});
+
+it('stops early downloads when the connection is lost, and asks again for what failed', async () => {
+  site = Object.fromEntries(['a', 'b', 'c'].map((k) => [k, k]));
+  await open(now());
+  const working = globalThis.fetch;
+  let failed = 0;
+  vi.stubGlobal('fetch', () => { failed++; return Promise.reject(new TypeError('Failed to fetch')); });
+  const early = new files.Early([{ paths: ['a', 'b', 'c'], atOnce: 1 }]);
+  await new Promise((r) => { setTimeout(r, 1200); });
+  // One file, tried twice, and nothing after that.
+  expect(failed).toBe(2);
+  vi.stubGlobal('fetch', working);
+  expect(await early.take('a')).toEqual(text('a'));
+  expect(await early.take('b')).toEqual(text('b'));
 });

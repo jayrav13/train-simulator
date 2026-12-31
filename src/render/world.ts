@@ -231,6 +231,7 @@ export class World {
   /** Load everything around a place, where the camera is about to be. */
   async settle({ x, z }: THREE.Vector3, progress: (share: number) => Promise<void>) {
     this.settling = true;
+    this.sections.renew();
     for (;;) {
       this.sections.plan(x, z);
       this.ground.update(new THREE.Vector3(x, 0, z), true);

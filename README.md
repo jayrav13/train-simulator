@@ -27,7 +27,7 @@ npm run route   # downloads and builds every region; several minutes and about 3
 - `/` is the simulator. Choose a region, where to start and where to go. The address then names the trip, such as `/?region=new-jersey&from=hamilton&to=trenton&pattern=express`, and opening it skips the choice; adding `&auto` starts it with the autopilot (`L`) driving. Older addresses with station names still work.
 - `/profile.html` shows the route map, grade, curvature and speed limits. Add `?region=bay-area` for Caltrain or `?region=maryland`.
 
-A region's world loads around the train as it runs: about 4 km each way, in squares of 1 km, with sharp aerial photos close by. Only one region is in memory at a time. `src/regions.ts` lists the regions; each has a folder under `data` and `public/route`. In `data`, `network.json` lists the stations and lines, `about.json` holds what the Info page says about the region ([its fields](data/README.md)), and `region.json` tells the route build which track to follow. To build one region, name it: `npm run route -- bay-area`.
+A region's world loads around the train as it runs: about 4 km each way, in squares of 1 km, with sharp aerial photos close by. Only one region is in memory at a time. `src/regions.ts` lists the regions; each has a folder under `data` and `public/route`. In `data`, `network.json` lists the stations and lines, `about.json` holds what the Info page says about the region ([its fields](data/README.md)), `map.json` is the small map (made, not edited), and `region.json` tells the route build which track to follow. To build one region, name it: `npm run route -- bay-area`.
 
 ## Controls
 
@@ -49,6 +49,9 @@ A region's world loads around the train as it runs: about 4 km each way, in squa
 | L | Autopilot on / off, also from the menu. Any driving key takes over. Career trips it drives are not saved |
 | Esc | Menu (pauses the run): autopilot, speed of the trip (1x, 1.5x or 2x), Career, other trips, Settings with volumes and weather, and Help with the debug log. Inside Settings or Help it goes back a page |
 | G | Details: motors, air pressures, rail and direction |
+| V | Show or hide the map of the line |
+| + / - | Zoom the map, as the wheel over it does |
+| 0 | Let the map zoom by itself again, to keep the next stop in sight |
 | N | Main menu: start another trip |
 | C | Career: every finished trip and the top score on each line, with export and import |
 | P | Pause |
@@ -58,7 +61,11 @@ A region's world loads around the train as it runs: about 4 km each way, in squa
 
 ## Signals
 
-The desk along the bottom shows power and brakes, speed and limits, and the next signal, with why it shows what it does, the train ahead and the grade. A floating arrow marks where to stop, with light along the track for how far off still counts: 50 m in Career, 10 m in open mode. The next stop is at the top left, the score and the menu at the top right, and alarms in between. Windows of 900 × 600 or larger work; phones do not yet. You have two limits, Signal and Track; the lower one applies and is shown larger. Acknowledge every drop with Z within 8 seconds (a countdown shows the time left) and brake below the new speed, or the train stops itself. It also enforces speed limits ahead and signals at stop; a panel at the top says how much to brake, to what speed, and how long is left (`src/sim/advice.ts`). Trips from Trenton and San Jose Diridon start with the signal at stop for 20 seconds.
+The desk along the bottom shows power and brakes, speed and limits, and the next signal, with why it shows what it does, the train ahead and the grade. A floating arrow marks where to stop, with light along the track for how far off still counts: 50 m in Career, 10 m in open mode. The next stop is at the top left with the map of the line below it, the score and the menu at the top right, and alarms in between. Windows of 900 × 600 or larger work; phones do not yet. You have two limits, Signal and Track; the lower one applies and is shown larger. Acknowledge every drop with Z within 8 seconds (a countdown shows the time left) and brake below the new speed, or the train stops itself. It also enforces speed limits ahead and signals at stop; a panel at the top says how much to brake, to what speed, and how long is left (`src/sim/advice.ts`). Trips from Trenton and San Jose Diridon start with the signal at stop for 20 seconds.
+
+## Map
+
+The map at the left (`src/ui/map`) is drawn on a canvas, only when something on it moved by half a pixel. Its line is the track being driven; streets, side tracks and water come from one small file per region, `data/<region>/map.json`, fetched when a trip there starts. The route build writes it, and so does `npm run route:map` alone, from the map data in the cache and the finished region in `public/route`. Whether it is shown is saved in local storage under `train-simulator.map.v1`.
 
 ## Sound
 

@@ -33,6 +33,7 @@ import { misfits } from './ui/fit';
 import { Hud } from './ui/hud';
 import { Loading } from './ui/loading';
 import { Log } from './ui/log';
+import { LineMap } from './ui/map/line-map';
 import { Menus } from './ui/menus';
 import { reverserLock } from './ui/navigation';
 import { SignalPanel } from './ui/signal-panel';
@@ -89,6 +90,7 @@ async function main() {
   const hud = new Hud(document.body);
   const signalPanel = new SignalPanel();
   const menus = new Menus();
+  const lineMap = new LineMap();
   const career = new Career(REGIONS);
   const sounds = new Sounds();
   for (const event of ['keydown', 'click']) addEventListener(event, () => void sounds.wake(), true);
@@ -117,6 +119,7 @@ async function main() {
     }
     place?.world.dispose();
     place = null;
+    lineMap.leave();
     const file = await fetchRoute(region.id);
     const [data, trains] = await Promise.all([
       loadWorld(region.id, file, (share) => void loading.step('Downloading', share * 0.5)),
@@ -170,6 +173,7 @@ async function main() {
     keyboard.train = sim.train;
     menus.describe(sim, region);
     hud.begin();
+    lineMap.begin(sim, region.id);
     log.begin(sim);
     picture.begin();
     if (auto) sim.autopilot = new Driver(sim.train, sim.next);
@@ -364,6 +368,19 @@ async function main() {
     Object.assign(document.createElement('a'), { href: url, download: `train-simulator-log-${new Date().toISOString().slice(0, 16).replace(':', '')}.txt` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   });
+  /** Where it makes way for Help, asking for the map closes Help. */
+  const toggleMap = () => {
+    if (!lineMap.aside) lineMap.toggle();
+    if (lineMap.aside) showHelp();
+  };
+  const zoomIn = () => lineMap.zoomIn();
+  const zoomOut = () => lineMap.zoomOut();
+  const followStop = () => lineMap.followStop();
+  button('#map-hide', toggleMap);
+  button('#map-button', toggleMap);
+  button('#map-in', zoomIn);
+  button('#map-out', zoomOut);
+  button('#map-auto', () => lineMap.toggleAuto());
   button('#direction-button', changeDirection);
   button('#menu-button', showMenu);
   const actions: Record<string, () => void> = {
@@ -374,6 +391,10 @@ async function main() {
     KeyZ: () => run!.sim.safety.acknowledge(),
     KeyT: () => signalPanel.toggleStrip(),
     KeyG: () => { menus.toggleDetails(); helpGone(); },
+    KeyV: toggleMap,
+    // Without Shift, + is = on many keyboards.
+    '+': zoomIn, '=': zoomIn, '-': zoomOut,
+    Digit0: followStop, Numpad0: followStop, 0: followStop,
     KeyH: showHelp,
     KeyI: leave(() => menus.toggleInfo()),
     KeyC: leave(() => { if (careerPage.open) careerPage.close(); else openCareer(); }),
@@ -434,7 +455,8 @@ async function main() {
       status.textContent = note;
       if (note) log.note(note);
     }
-    const running = !paused && !held && !loading.open && !menus.reading && !chooser.open && !done.open && !turn.open && !careerPage.open;
+    const covered = loading.open || menus.reading || chooser.open || done.open || turn.open || careerPage.open;
+    const running = !paused && !held && !covered;
     if (running) {
       // Levers move under a held key as fast as ever.
       if (!sim.autopilot) keyboard.update(Math.min(real, STALL));
@@ -471,6 +493,7 @@ async function main() {
     hud.update(sim, fps, { horn, bell: run.listener.bell, rate: clock.rate });
     if (running) log.watch(hud.shown, real);
     signalPanel.update(sim);
+    lineMap.update(real, covered);
     for (const cue of run.cues.next(clock.rate)) sounds.play(cue);
     sounds.run(running ? run.listener.next(ear(), horn, place.world.bells.values(), clock.rate) : null);
     picture.render(scene, camera);
@@ -488,7 +511,7 @@ async function main() {
         get world() { return run!.sim; },
         get train() { return run!.sim.train; },
         fit: misfits,
-        cameras, sounds, renderer, camera, scene, picture, sky,
+        cameras, sounds, lineMap, renderer, camera, scene, picture, sky,
         /**
          * Let the scripted driver finish the trip while timing every frame, including the graphics
          * card's work, which the browser's own frame rate hides. Runs `rate` times faster than life,

@@ -39,6 +39,12 @@
     <button id="menu-button" type="button" aria-haspopup="dialog">Menu <kbd>Esc</kbd></button>
   </div>
   <div id="bottom">
+    <section class="panel" id="line-map" aria-label="Map of the line" hidden>
+      <header><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 13V1.5M2 6.5l5-5 5 5"/></svg><span data-map="to"></span><button id="map-hide" type="button" aria-label="Hide the map"><kbd>V</kbd></button></header>
+      <div class="chart"><canvas role="img"></canvas></div>
+      <div class="zoom"><button id="map-out" class="sign" type="button" aria-label="Zoom out">−</button><button id="map-in" class="sign" type="button" aria-label="Zoom in">+</button><button id="map-auto" type="button" aria-pressed="true" title="Zoom by itself, to keep the next stop in sight">Next stop</button></div>
+    </section>
+    <button id="map-button" type="button" title="Show the map of the line" hidden>Map <kbd>V</kbd></button>
     <div class="row">
       <button id="details-button" type="button" aria-expanded="false" aria-controls="details">Details <kbd>G</kbd></button>
       <button id="direction-button" type="button" data-hud="directionButton" hidden>
@@ -222,6 +228,8 @@
     <p><span><kbd>Esc</kbd></span> Menu: trip speed, autopilot, settings</p>
     <p><span><kbd>N</kbd></span> Main menu: choose a trip</p>
     <p><span><kbd>G</kbd></span> Details: air, motors, rail</p>
+    <p><span><kbd>V</kbd></span> Show or hide the map</p>
+    <p><span><kbd>+</kbd><kbd>-</kbd><kbd>0</kbd></span> Zoom the map, follow stop</p>
     <p><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span> Cameras</p>
     <p><span><kbd>T</kbd></span> Track strip and train ahead</p>
     <p><span><kbd>O</kbd></span> Rail and weather</p>

@@ -440,7 +440,7 @@ async function main() {
     cameras.update(train, view, owed);
     run.marker.update(sim, camera.position);
     sky.update(train.rail, camera.position, train.time, place.world.depth(camera.position));
-    place.world.update(camera.position, cameras.subject);
+    place.world.update(camera.position, cameras.subject, sim);
     const horn = running && keyboard.holding('KeyF');
     hud.update(sim, fps, { horn, bell: run.listener.bell });
     if (running) log.watch(hud.shown, real);

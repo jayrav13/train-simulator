@@ -10,6 +10,8 @@ export interface Finish {
   open?: number | ((p: THREE.Vector3) => number);
   /** How much it mirrors, 0 to 1 */
   gloss?: number;
+  /** Whether it is bare or anodised metal, 0 to 1 */
+  metal?: number;
 }
 
 /** Collects painted shapes into one, with what the light of the cab needs to know at each corner. */
@@ -21,12 +23,12 @@ export class Shape {
   private readonly index: number[] = [];
   private readonly ink = new THREE.Color();
 
-  private corner(p: THREE.Vector3, n: THREE.Vector3, { hue, open = 1, gloss = 0.1 }: Finish) {
+  private corner(p: THREE.Vector3, n: THREE.Vector3, { hue, open = 1, gloss = 0.1, metal = 0 }: Finish) {
     this.ink.setHex(hue);
     this.pos.push(p.x, p.y, p.z);
     this.normal.push(n.x, n.y, n.z);
     this.color.push(this.ink.r, this.ink.g, this.ink.b);
-    this.light.push(typeof open === 'number' ? open : open(p), gloss);
+    this.light.push(typeof open === 'number' ? open : open(p), gloss, metal);
   }
 
   /** A surface through rows of points, smooth in both directions. Its front does not matter: both sides are drawn. */
@@ -66,7 +68,7 @@ export class Shape {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.normal, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.color, 3));
-    g.setAttribute('light', new THREE.Float32BufferAttribute(this.light, 2));
+    g.setAttribute('light', new THREE.Float32BufferAttribute(this.light, 3));
     g.setIndex(this.index);
     return g;
   }

@@ -35,15 +35,35 @@ export const PANELS = {
   data: { u: 0.245, width: 0.165, height: 0.175, top: 0.012 },
   main: { u: 0.6, width: 0.27, height: 0.19, top: 0.012 },
   signal: { u: 0.815, width: 0.105, height: 0.19, top: 0.012 },
-  rear: { u: 1.085, width: 0.2, height: 0.15, top: 0.016 },
+  rear: { u: 1.155, width: 0.2, height: 0.15, top: 0.016 },
 } satisfies Record<string, Panel>;
 
-/** The levers: where each turns, how long it is, and how far it leans back at nothing and forward at full, radians */
-export const LEVERS = {
-  throttle: { at: [0.425, 2.535, 8.545], long: 0.165, from: -0.3, to: 0.45 },
-  brake: { at: [0.945, 2.57, 8.57], long: 0.2, from: -0.3, to: 0.42 },
-  independent: { at: [1.045, 2.57, 8.56], long: 0.185, from: -0.25, to: 0.4 },
-} as const satisfies Record<string, { at: P; long: number; from: number; to: number }>;
+/** The two blocks that the levers come out of, set into the desk: the middle of the upper side, and their size, m */
+export const TILT = 0.24;
+export const BLOCKS = {
+  power: { at: [0.413, 2.677, 8.612], width: 0.082, length: 0.128 },
+  brakes: { at: [0.972, 2.677, 8.592], width: 0.158, length: 0.128 },
+} as const satisfies Record<string, { at: P; width: number; length: number }>;
+
+/** A slotted plate on a block for each lever: which block, how far right of its middle, and its width */
+export const PLATES = {
+  throttle: { on: 'power', off: 0, width: 0.062 },
+  brake: { on: 'brakes', off: -0.037, width: 0.062 },
+  independent: { on: 'brakes', off: 0.037, width: 0.062 },
+} as const;
+/** The drum that closes the slot, and turns with the lever: its radius, and how far its middle is below the plate */
+export const DRUM = { radius: 0.05, below: 0.0415 };
+
+/** How far a lever turns to either side of straight out of its plate, radians, and how far its grip is from where it turns, m */
+const THROW = 0.5;
+const lever = (name: keyof typeof PLATES, long: number) => {
+  const { on, off } = PLATES[name];
+  const [u, v, w] = BLOCKS[on].at;
+  const at: P = [u + off, v - DRUM.below * Math.cos(TILT), w + DRUM.below * Math.sin(TILT)];
+  return { at, long, from: -TILT - THROW, to: -TILT + THROW };
+};
+/** The levers: where each turns, how long it is, and how far it leans back at nothing and forward at full */
+export const LEVERS = { throttle: lever('throttle', 0.112), brake: lever('brake', 0.112), independent: lever('independent', 0.1) };
 
 /** The lowest part of the face that the panel of the game leaves in sight: this far below the edge of the desk */
 const SEEN = 0.128;

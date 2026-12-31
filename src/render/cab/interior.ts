@@ -3,7 +3,7 @@ import type { Simulation } from '../../sim/simulation';
 import { shapes } from './build';
 import { faces } from './faces';
 import { paint, print } from './light';
-import { LEVERS, PANELS } from './plan';
+import { LEVERS, PANELS, PLATES } from './plan';
 import { readings } from './readings';
 import { place } from './shape';
 import { show, Slate } from './slate';
@@ -39,8 +39,9 @@ export class Interior {
     this.group.matrixAutoUpdate = this.group.visible = false;
     add('cab shell', still, paint());
     for (const name of Object.keys(LEVERS) as (keyof typeof LEVERS)[]) this.levers.push({ mesh: add(`cab ${name}`, levers[name], paint()), name, at: 0 });
-    const fixed = new Slate(Object.keys(PANELS).length);
+    const fixed = new Slate(Object.keys(PANELS).length + Object.keys(PLATES).length);
     for (const name of Object.keys(PANELS) as (keyof typeof PANELS)[]) fixed.face(name, name === 'signal' ? 0.6 : 0.85);
+    for (const name of Object.keys(PLATES) as (keyof typeof PLATES)[]) fixed.face(name, 0);
     fixed.done();
     add('cab screens', fixed.geometry, print(map, false));
     add('cab readings', this.slate.geometry, print(map, true));
@@ -59,7 +60,7 @@ export class Interior {
     for (const l of this.levers) {
       const { at, from, to } = LEVERS[l.name];
       l.at += THREE.MathUtils.clamp(set[l.name] - l.at, -SWIFT * dt, SWIFT * dt);
-      (l.mesh.material.uniforms.lever.value as THREE.Matrix4).makeRotationX(from + (to - from) * l.at).setPosition(place(at as unknown as [number, number, number]));
+      (l.mesh.material.uniforms.lever.value as THREE.Matrix4).makeRotationX(from + (to - from) * l.at).setPosition(place(at));
     }
   }
 }

@@ -68,12 +68,37 @@ const label = (c: Pen, text: string, x: number, y: number, size: number, color =
   c.fillText(text, x, y);
 };
 
+/** The plate that a lever comes out of: a slot with marks beside it, screwed down at its corners. */
+function slot(c: Pen, [x, y, w, h]: Box, name: string) {
+  c.fillStyle = '#2b2c2e';
+  c.fillRect(x, y, w, h);
+  c.strokeStyle = '#47494c';
+  c.lineWidth = 3;
+  c.strokeRect(x + 3, y + 3, w - 6, h - 6);
+  c.fillStyle = '#050506';
+  c.fillRect(x + w / 2 - 17, y + 50, 34, 100);
+  c.strokeStyle = '#5a5c5f';
+  c.lineWidth = 2;
+  c.strokeRect(x + w / 2 - 18, y + 49, 36, 102);
+  c.fillStyle = '#c4c6c2';
+  for (let i = 0; i <= 10; i++) c.fillRect(x + w / 2 + 23, y + 53 + i * 9.4, i % 5 ? 7 : 12, 2);
+  label(c, name, x + w / 2, y + 22, 13, '#c4c6c2', 'center');
+  for (const [sx, sy] of [[11, 12], [w - 11, 12], [11, h - 12], [w - 11, h - 12]]) {
+    c.fillStyle = '#0c0c0d';
+    c.beginPath(); c.arc(x + sx, y + sy, 6, 0, 7); c.fill();
+    c.fillStyle = '#85878a';
+    c.beginPath(); c.arc(x + sx, y + sy, 4.6, 0, 7); c.fill();
+    c.fillStyle = '#2c2d2f';
+    c.fillRect(x + sx - 3.6, y + sy - 0.8, 7.2, 1.6);
+  }
+}
+
 /** One drawing for each step, as each takes a moment. */
 export function* faces(): Generator<undefined, THREE.CanvasTexture> {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = SHEET.size;
   const c = canvas.getContext('2d')!;
-  const { main, data, signal, rear, radio, plain, letters } = SPOTS;
+  const { main, data, signal, rear, radio, plain, letters, throttle, brake, independent, soft, dot } = SPOTS;
   c.fillStyle = '#fff';
   c.fillRect(...plain);
 
@@ -83,7 +108,7 @@ export function* faces(): Generator<undefined, THREE.CanvasTexture> {
   for (const d of Object.values(DIALS.all)) { scale(c, main, d); yield; }
 
   frame(c, data, [22, 32, 32, 32]);
-  c.fillStyle = '#123a68';
+  c.fillStyle = '#17304c';
   c.fillRect(data[0] + 22, data[1] + 32, data[2] - 54, 27);
   label(c, 'LOCOMOTIVE', data[0] + 32, data[1] + 53, 20, '#e6f0f8');
   ['MOTORS', 'MAIN RES', 'LAST CAR', 'HEAT'].forEach((t, i) => {
@@ -119,6 +144,26 @@ export function* faces(): Generator<undefined, THREE.CanvasTexture> {
   }
   c.fillStyle = '#081016';
   c.fillRect(radio[0] + 170, radio[1] + 34, 130, 62);
+  yield;
+
+  slot(c, throttle, 'POWER');
+  slot(c, brake, 'BRAKE');
+  slot(c, independent, 'LOCO');
+  c.clearRect(...dot);
+  c.fillStyle = '#fff';
+  c.beginPath();
+  c.arc(dot[0] + 12, dot[1] + 12, 9, 0, 7);
+  c.fill();
+  // A soft dark patch, for the shade around what stands on the desk. Its hard-edged original is drawn outside the picture.
+  c.clearRect(soft[0] - 4, soft[1] - 4, soft[2] + 8, soft[3] + 8);
+  c.save();
+  c.beginPath();
+  c.rect(...soft);
+  c.clip();
+  [c.shadowColor, c.shadowBlur, c.shadowOffsetX] = ['#000', 34, 2000];
+  c.fillStyle = '#000';
+  c.fillRect(soft[0] + 30 - 2000, soft[1] + 30, soft[2] - 60, soft[3] - 60);
+  c.restore();
   yield;
 
   // Letters and figures in white, to be laid on the screens in any colour.

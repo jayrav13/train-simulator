@@ -63,6 +63,7 @@ export class Cab {
     light.sunlight.value.copy(sun).multiplyScalar(Math.max(1 - 2.5 * deep, 0));
     light.sky.value.copy(sky);
     light.screens.value = 1 - 0.55 * deep;
+    light.lamp.value = 0.24 * deep;
     this.interior.update(sim, dt);
   }
 }

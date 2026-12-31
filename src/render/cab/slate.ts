@@ -1,16 +1,18 @@
 import * as THREE from 'three';
 import { AIR, TRACTION } from '../../sim/config';
-import { edge, FACE, PANELS, type P } from './plan';
+import { BLOCKS, edge, FACE, PANELS, PLATES, TILT, type P } from './plan';
 import type { Readings } from './readings';
 import { place } from './shape';
 import { DIALS, SHEET, SPOTS, type Box, type Dial } from './sheet';
 
-type Name = keyof typeof PANELS;
+type Panel = keyof typeof PANELS;
+type Plate = keyof typeof PLATES;
+type Name = Panel | Plate;
 /** The upper left corner of a panel, and one pixel to the right, down, and towards the driver */
 interface Frame { at: THREE.Vector3; x: THREE.Vector3; y: THREE.Vector3; out: THREE.Vector3 }
 
 /** Where a panel lies: flat against the desk, which bends behind it. */
-export function frameOf(name: Name): Frame {
+export function frameOf(name: Panel): Frame {
   const { u, width, top } = PANELS[name];
   const [a, b] = [place(edge(u - width / 2)), place(edge(u + width / 2))];
   const x = b.clone().sub(a).normalize();
@@ -23,6 +25,17 @@ export function frameOf(name: Name): Frame {
   return { at: middle.addScaledVector(x, -width / 2), x: x.multiplyScalar(pixel), y: y.multiplyScalar(pixel), out };
 }
 
+/** The same for the plate that a lever comes out of, whose upper end is the one ahead. */
+function plateOf(name: Plate): Frame {
+  const { on, off, width } = PLATES[name];
+  const [u, v, w] = BLOCKS[on].at;
+  const [, , across, along] = SPOTS[name];
+  const pixel = width / across;
+  const [x, y, out] = [place([1, 0, 0]), place([0, -Math.sin(TILT), -Math.cos(TILT)]), place([0, Math.cos(TILT), -Math.sin(TILT)])];
+  const at = place([u + off, v, w]).addScaledVector(out, 0.0012).addScaledVector(x, -width / 2).addScaledVector(y, (-along * pixel) / 2);
+  return { at, x: x.multiplyScalar(pixel), y: y.multiplyScalar(pixel), out };
+}
+
 const WHITE = 0xf4f8fa;
 const COLOR = { clear: 0x3fe08a, caution: 0xffb52e, stop: 0xff4a3d } as const;
 const ORDER = [[0, 0], [1, 0], [1, 1], [0, 1]];
@@ -32,7 +45,9 @@ export class Slate {
   readonly geometry = new THREE.BufferGeometry();
   private readonly parts: Record<'position' | 'normal' | 'color' | 'uv' | 'glow', THREE.BufferAttribute>;
   private count = 0;
-  private readonly frames = Object.fromEntries((Object.keys(PANELS) as Name[]).map((n) => [n, frameOf(n)])) as Record<Name, Frame>;
+  private readonly frames = Object.fromEntries([
+    ...(Object.keys(PANELS) as Panel[]).map((n) => [n, frameOf(n)]), ...(Object.keys(PLATES) as Plate[]).map((n) => [n, plateOf(n)]),
+  ]) as Record<Name, Frame>;
   private readonly ink = new THREE.Color();
 
   constructor(private readonly most: number) {
@@ -103,9 +118,24 @@ export class Slate {
   }
 }
 
+/** Soft shade on the desk around what stands on it. It never changes, but is see-through like the readings and so drawn with them. */
+function shade(slate: Slate) {
+  for (const name of Object.keys(PANELS) as Panel[]) {
+    const [, , w, h] = SPOTS[name];
+    slate.piece(name, w / 2, h / 2 + 8, (w + 24) * 1.6, (h + 24) * 1.6, SPOTS.soft, 0, 0, 0, 0, -0.0105);
+  }
+  for (const { at: [u], width } of Object.values(BLOCKS)) {
+    // Behind each block, in the pixels of the main screen, which lies nearly in the same plane
+    const { main } = PANELS;
+    if (u < main.u) slate.piece('main', (u - main.u + main.width / 2) * 2000, 60, width * 2000 * 2.2, 330, SPOTS.soft, 0, 0, 0, 0, -0.0095);
+  }
+  slate.piece('rear', (BLOCKS.brakes.at[0] - PANELS.rear.u + PANELS.rear.width / 2) * 2000, 60, BLOCKS.brakes.width * 2000 * 1.8, 330, SPOTS.soft, 0, 0, 0, 0, -0.0095);
+}
+
 /** Everything on the screens that changes. */
 export function show(slate: Slate, r: Readings) {
   slate.clear();
+  shade(slate);
   const { speed, pipe, cylinder } = DIALS.all;
   slate.needle(pipe, r.equalizing, 0xe04a3a, 0.62, 5);
   slate.needle(pipe, r.pipe, WHITE, 0.8, 4);
@@ -124,11 +154,12 @@ export function show(slate: Slate, r: Readings) {
   const words = r.aspect.split(' ');
   // Two words are written one below the other.
   const [first, second] = [words.slice(0, -1).join(' ') || words[0], words.length > 1 ? words[words.length - 1] : ''];
-  slate.box('signal', 12, 12, 186, 66, color);
+  // Lit words on black with a lamp beside them, as on the real one
+  slate.piece('signal', 27, 28, 26, 26, SPOTS.dot, color);
   if (second) {
-    slate.text('signal', first, 105, 30, Math.min(33, 280 / first.length), 0x0a0d0c, 0);
-    slate.text('signal', second, 105, 61, Math.min(33, 280 / second.length), 0x0a0d0c, 0);
-  } else slate.text('signal', first, 105, 46, Math.min(44, 270 / first.length), 0x0a0d0c, 0);
+    slate.text('signal', first, 44, 28, Math.min(34, 228 / first.length), color);
+    slate.text('signal', second, 44, 58, Math.min(34, 228 / second.length), color);
+  } else slate.text('signal', first, 44, 28, Math.min(38, 228 / first.length), color);
   slate.text('signal', String(r.signal), 196, 114, 48, r.by === 'signal' ? color : 0x7f8a92, 1);
   slate.text('signal', String(r.track), 196, 176, 48, r.by === 'track' ? WHITE : 0x7f8a92, 1);
   slate.text('signal', r.mph.toFixed(0), 196, 238, 48, r.mph > Math.min(r.signal, r.track) + 1 ? COLOR.stop : WHITE, 1);

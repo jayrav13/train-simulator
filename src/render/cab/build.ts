@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { BLIND, edge, FACE, glass, LEVERS, PANE, PANELS, SIDE, type P } from './plan';
+import { BLIND, BLOCKS, DRUM, edge, FACE, glass, LEVERS, PANE, PANELS, SIDE, TILT, type P } from './plan';
 import { place, Shape, type Finish } from './shape';
 import { frameOf } from './slate';
 
 /** Colours as seen in photographs of the real cab: a grey-green desk, warm grey walls, dark plates and frames */
-const HUE = { desk: 0xb4c4bc, lip: 0xb9b6a8, wall: 0xb3aea4, roof: 0xc9c5bb, rubber: 0x17181a, plate: 0x23252e, frame: 0x55575a, black: 0x1b1b1d, blind: 0xbfb8a4, gold: 0xb79a4e, red: 0xb3202c, steel: 0x9aa0a3 };
+const HUE = { desk: 0xb4c4bc, lip: 0xb9b6a8, wall: 0xb3aea4, roof: 0xc9c5bb, rubber: 0x17181a, plate: 0x23252e, frame: 0x55575a, black: 0x1b1b1d, blind: 0xbfb8a4, brass: 0x8e8460, red: 0x64161d, steel: 0x8f9497, cast: 0x36383b, plastic: 0x202123 };
 
 const STEPS = 40;
 const [LEFT, RIGHT] = [-1.36, 1.36];
@@ -116,39 +116,65 @@ function* desk(s: Shape) {
     box(s, [width + 0.01, height + 0.01, 0.024], m, { hue: name === 'signal' ? HUE.black : HUE.frame, open: 0.7, gloss: 0.2 }, 0.005);
     yield;
   }
-  // The strip of lamps and buttons between the two screens on the left
-  const lamp = (u: number, down: number, hue: number, r = 0.0105) => {
+  // A few push buttons between the screens on the left, each in a metal ring
+  const button = (u: number, down: number, hue: number) => {
     const p = face(u, down);
-    const turn = Math.atan2(FACE.down, FACE.near);
-    s.add(new THREE.CylinderGeometry(r * 1.25, r * 1.35, 0.008, 20), moved(p, -turn), { hue: HUE.steel, open: 0.8, gloss: 0.4 });
-    s.add(new THREE.SphereGeometry(r, 18, 8, 0, 2 * Math.PI, 0, Math.PI / 2), moved([p[0], p[1] + 0.002, p[2] - 0.003], -turn), { hue, open: 1, gloss: 0.5 });
+    const turn = -Math.atan2(FACE.down, FACE.near);
+    s.add(new THREE.TorusGeometry(0.0082, 0.0017, 8, 24).rotateX(Math.PI / 2), moved([p[0], p[1] + 0.001, p[2] - 0.002], turn), { hue: HUE.steel, open: 0.8, gloss: 0.5, metal: 0.9 });
+    s.add(new THREE.CylinderGeometry(0.0066, 0.0072, 0.006, 24), moved([p[0], p[1] + 0.001, p[2] - 0.0015], turn), { hue, open: 0.75, gloss: 0.35 });
   };
-  lamp(0.36, 0.03, 0xe8b21c); lamp(0.4, 0.03, 0xc3202a); lamp(0.38, 0.075, 0xe9e7df); lamp(0.38, 0.115, 0xe9e7df);
-  // The red button that answers the alerter
-  const [u, v, w] = [0.3, 2.505, 8.42];
-  s.add(new THREE.CylinderGeometry(0.02, 0.024, 0.012, 24), moved([u, v, w]), { hue: HUE.steel, gloss: 0.4 });
-  s.add(new THREE.SphereGeometry(0.03, 24, 10, 0, 2 * Math.PI, 0, Math.PI / 2), new THREE.Matrix4().makeScale(1, 0.5, 1).setPosition(place([u, v + 0.012, w])), { hue: HUE.red, gloss: 0.35 });
-  for (const { at } of Object.values(LEVERS)) box(s, [0.06, 0.03, 0.13], moved([at[0], at[1] + 0.005, at[2]]), { hue: HUE.black, open: 0.5, gloss: 0.2 }, 0.012);
-  // The brakes have a block of their own, higher than the table.
-  const { brake, independent } = LEVERS;
-  box(s, [0.2, 0.08, 0.16], moved([(brake.at[0] + independent.at[0]) / 2, brake.at[1] - 0.04, brake.at[2]]), { hue: HUE.plate, open: 0.5, gloss: 0.2 }, 0.01);
+  button(0.126, 0.03, 0x8c6a22); button(0.126, 0.062, 0x7b2329); button(0.126, 0.094, 0xa9a79d); button(0.126, 0.126, 0xa9a79d);
+  // The button that answers the alerter
+  const [u, v, w] = [0.29, 2.505, 8.42];
+  s.add(new THREE.CylinderGeometry(0.014, 0.017, 0.012, 24), moved([u, v, w]), { hue: HUE.steel, gloss: 0.4, metal: 0.9 });
+  s.add(new THREE.SphereGeometry(0.019, 24, 10, 0, 2 * Math.PI, 0, Math.PI / 2), new THREE.Matrix4().makeScale(1, 0.4, 1).setPosition(place([u, v + 0.01, w])), { hue: HUE.red, open: 0.6, gloss: 0.3 });
+  yield;
+  // The blocks that the levers come out of, of dark cast metal, reaching down to the table and back into the desk
+  for (const { at, width, length } of Object.values(BLOCKS)) {
+    const turn = new THREE.Matrix4().makeRotationX(-TILT);
+    const on = (right: number, up: number, ahead: number) => turn.clone().setPosition(place(at).add(new THREE.Vector3(-right, up, ahead).applyMatrix4(turn)));
+    const cast = { hue: HUE.cast, open: 0.75, gloss: 0.3 };
+    s.add(new RoundedBoxGeometry(width, 0.2, length, 4, 0.009), on(0, -0.1, 0), { ...cast, open: (p) => 0.75 * THREE.MathUtils.clamp((p.y - 2.5) / 0.16, 0.25, 1) });
+  }
   yield;
 }
 
-/** A lever stands on its pivot, upright, and is turned by the shader's matrix. */
+/** Less light gets down to where a lever comes out of its slot. */
+const reached = (p: THREE.Vector3) => THREE.MathUtils.clamp(0.3 + (p.y - DRUM.radius) * 16, 0.25, 1);
+const turned = (s: Shape, profile: [radius: number, along: number][], at: THREE.Matrix4, finish: Finish, sides = 28) =>
+  s.add(new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), sides), at, finish);
+/** The drum that turns in the slot, with a rib along its middle */
+function drum(s: Shape, width: number, finish: Finish) {
+  s.add(new THREE.CylinderGeometry(DRUM.radius, DRUM.radius, width, 64).rotateZ(Math.PI / 2), new THREE.Matrix4(), finish);
+  s.add(new THREE.CylinderGeometry(DRUM.radius + 0.0014, DRUM.radius + 0.0014, width * 0.3, 64).rotateZ(Math.PI / 2), new THREE.Matrix4(), finish);
+}
+/** A grip across the end of a lever: thickest in the middle, with a rounded edge at both ends */
+const crosswise = (s: Shape, half: number, thick: number, at: number, finish: Finish) => turned(s, [
+  [0, -half], [thick * 0.62, -half], [thick * 0.72, -half + 0.0012], [thick * 0.76, -half + 0.003], [thick * 0.9, -half * 0.5], [thick, -half * 0.12],
+  [thick, half * 0.12], [thick * 0.9, half * 0.5], [thick * 0.76, half - 0.003], [thick * 0.72, half - 0.0012], [thick * 0.62, half], [0, half],
+], new THREE.Matrix4().makeRotationZ(Math.PI / 2).setPosition(0, at, 0), finish);
+
+/** A lever as it stands on the middle of its drum, straight up. It is turned by the shader's matrix. */
 const LEVER: Record<keyof typeof LEVERS, (s: Shape, long: number) => void> = {
+  // Black plastic: a sleeve, a collar, and a grip that widens to a flat, rounded top
   throttle(s, long) {
-    bar(s, [0, 0, 0], [0, long - 0.05, 0], 0.0075, { hue: HUE.black, gloss: 0.4 });
-    const profile = [[0.004, -0.062], [0.0125, -0.058], [0.014, -0.045], [0.0155, -0.02], [0.021, -0.006], [0.0225, 0.004], [0.02, 0.013], [0.012, 0.0185], [0, 0.02]];
-    s.add(new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 28), moved([0, long, 0]), { hue: HUE.black, gloss: 0.6 });
+    drum(s, 0.017, { hue: HUE.plastic, open: 0.6, gloss: 0.35 });
+    turned(s, [[0.0085, DRUM.radius - 0.004], [0.0082, long - 0.03], [0.0098, long - 0.028], [0.0098, long - 0.023], [0.0112, long - 0.021],
+      [0.0122, long - 0.012], [0.0142, long + 0.002], [0.0158, long + 0.01], [0.0162, long + 0.014], [0.0154, long + 0.0172], [0.0128, long + 0.019], [0.007, long + 0.0198], [0, long + 0.02]],
+    new THREE.Matrix4(), { hue: HUE.plastic, open: reached, gloss: 0.42 });
   },
+  // A flat bar out of a drum of bare metal, with a grip of dark red anodised aluminium
   brake(s, long) {
-    bar(s, [0, 0, 0], [0, long, 0], 0.005, { hue: HUE.gold, gloss: 0.6 });
-    s.add(new THREE.CapsuleGeometry(0.0125, 0.052, 8, 24), new THREE.Matrix4().makeRotationZ(Math.PI / 2).setPosition(0, long, 0), { hue: HUE.red, gloss: 0.6 });
+    drum(s, 0.0165, { hue: HUE.steel, open: 0.6, gloss: 0.3, metal: 0.8 });
+    s.add(new RoundedBoxGeometry(0.0072, long - DRUM.radius + 0.004, 0.0042, 2, 0.001), new THREE.Matrix4().makeTranslation(0, (long + DRUM.radius) / 2 - 0.002, 0), { hue: HUE.brass, open: reached, gloss: 0.4, metal: 0.8 });
+    crosswise(s, 0.032, 0.0092, long, { hue: HUE.red, open: 0.85, gloss: 0.4, metal: 0.5 });
+    // Its ends, turned from black plastic
+    for (const side of [-1, 1]) s.add(new THREE.CylinderGeometry(0.0074, 0.0074, 0.005, 24).rotateZ(Math.PI / 2), new THREE.Matrix4().makeTranslation(side * 0.0325, long, 0), { hue: HUE.plastic, open: 0.8, gloss: 0.4 });
   },
   independent(s, long) {
-    bar(s, [0, 0, 0], [0, long, 0], 0.006, { hue: HUE.steel, gloss: 0.6 });
-    s.add(new THREE.SphereGeometry(0.0145, 24, 16), moved([0, long, 0]), { hue: HUE.black, gloss: 0.6 });
+    drum(s, 0.0165, { hue: HUE.steel, open: 0.6, gloss: 0.3, metal: 0.8 });
+    s.add(new RoundedBoxGeometry(0.0062, long - DRUM.radius + 0.004, 0.004, 2, 0.001), new THREE.Matrix4().makeTranslation(0, (long + DRUM.radius) / 2 - 0.002, 0), { hue: HUE.brass, open: reached, gloss: 0.4, metal: 0.8 });
+    crosswise(s, 0.023, 0.0088, long, { hue: HUE.plastic, open: 0.9, gloss: 0.42 });
   },
 };
 

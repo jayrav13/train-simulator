@@ -101,7 +101,7 @@ function grid(shared: Layouts, nx: number, ny: number, cell: number, heights: Fl
 }
 
 /** The ground with some of its squares replaced by pieces, which are low on one side of a wall and high on the other */
-function* walled(g: THREE.BufferGeometry, n: number, cell: number, pieces: number[][]): Generator<void, THREE.BufferGeometry> {
+function* walled(g: THREE.BufferGeometry, n: number, cell: number, pieces: number[][]): Generator<undefined, THREE.BufferGeometry> {
   const whole = (a: string) => g.getAttribute(a).array as Float32Array;
   const heights = whole('position');
   // Triangles and texture coordinates are made anew, as those that chunks share are forgotten once the graphics card has them.
@@ -114,6 +114,7 @@ function* walled(g: THREE.BufferGeometry, n: number, cell: number, pieces: numbe
   const near: number[] = [];
   let kept = 0;
   for (let i = 0; i < all.length; i += 6) {
+    if (i % 90_000 === 0) yield;
     if (gone.has(all[i])) continue;
     all.copyWithin(kept, i, i + 6);
     kept += 6;
@@ -122,7 +123,7 @@ function* walled(g: THREE.BufferGeometry, n: number, cell: number, pieces: numbe
   }
   const [pos, uv]: number[][] = [[], []];
   for (const [k, piece] of pieces.entries()) {
-    // Together with what is above and below, no step then takes much longer than a chunk without walls.
+    // A chunk by a yard can have well over a thousand.
     if (k % 300 === 0) yield;
     const [i, j] = piece;
     const own = new Map<string, number>();

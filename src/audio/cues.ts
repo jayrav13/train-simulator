@@ -1,6 +1,7 @@
 import { SAFETY } from '../sim/config';
 import type { Alarm } from '../sim/safety';
 import type { Simulation } from '../sim/simulation';
+import type { Mix } from './mix';
 
 /** Every short sound. What the train sounds like as it runs is in `mix.ts`. */
 export type Cue =
@@ -92,4 +93,23 @@ export class Cues {
     if (!moved.length) return null;
     return moved.some((x) => x === -1 || x === 10) ? 'end' : 'notch';
   }
+}
+
+/**
+ * The sounds of one frame. Each part is tried on its own: a cue that fails must not keep the train
+ * from falling silent in a pause, nor may the last horn go on when the train's own sounds fail.
+ */
+export function sound(
+  attempt: (name: string, act: () => void) => void,
+  to: { play(cue: Cue): void; run(mix: Mix | null): void },
+  cues: () => Cue[],
+  mix: () => Mix | null,
+) {
+  attempt('cues', () => cues().forEach((c) => to.play(c)));
+  let ran = false;
+  attempt('train sounds', () => {
+    to.run(mix());
+    ran = true;
+  });
+  if (!ran) attempt('silence', () => to.run(null));
 }

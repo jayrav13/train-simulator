@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Cues } from './audio/cues';
+import { Cues, sound } from './audio/cues';
 import { Listener } from './audio/mix';
 import { GROUPS, Sounds, type Group } from './audio/sounds';
 import { Keyboard } from './input/keyboard';
@@ -16,7 +16,7 @@ import { StopMarker } from './render/stop-marker';
 import { Sky } from './render/sky';
 import { TrainView } from './render/train-view';
 import { soak } from './render/wet';
-import { World } from './render/world';
+import { World, type Attempt } from './render/world';
 import { readAddress, writeAddress } from './address';
 import { stationOf, tidy, type Journey } from './network';
 import { prepare, regionOf, REGIONS, type Region } from './regions';
@@ -49,8 +49,12 @@ const status = document.querySelector<HTMLElement>('#status')!;
 const loading = new Loading();
 
 const log = new Log(() => `Version ${VERSION} ${COMMIT.slice(0, 7) || 'development'}, window ${innerWidth} × ${innerHeight}, ${navigator.userAgent}`);
-addEventListener('error', (e) => log.note(`error: ${e.message}`));
-addEventListener('unhandledrejection', (e) => log.note(`error: ${String(e.reason)}`));
+addEventListener('error', (e) => log.fault(`error: ${e.message}`));
+addEventListener('unhandledrejection', (e) => log.fault(`error: ${String(e.reason)}`));
+/** For what the picture and the driving can go on without. The train, the controls and the cameras are not: an error there stops the frame. */
+const attempt: Attempt = (name, act) => {
+  try { act(); } catch (e) { if (log.fault(`error in ${name}: ${String(e)}`)) console.error(`error in ${name}`, e); }
+};
 addEventListener('pagehide', () => { if (log.on) log.flush(); });
 
 async function main() {
@@ -486,16 +490,17 @@ async function main() {
     }
     signals.update();
     cameras.update(train, view, clock.owed, clock.rate);
-    run.marker.update(sim, camera.position);
-    sky.update(train.rail, camera.position, train.time, place.world.depth(camera.position));
-    place.world.update(camera.position, cameras.subject, sim);
+    const { marker, cues, listener } = run;
+    const { world } = place;
+    attempt('stop marker', () => marker.update(sim, camera.position));
+    attempt('sky', () => sky.update(train.rail, camera.position, train.time, world.depth(camera.position)));
+    world.update(camera.position, cameras.subject, sim, attempt);
     const horn = running && keyboard.holding('KeyF');
     hud.update(sim, fps, { horn, bell: run.listener.bell, rate: clock.rate });
     if (running) log.watch(hud.shown, real);
     signalPanel.update(sim);
-    lineMap.update(real, covered);
-    for (const cue of run.cues.next(clock.rate)) sounds.play(cue);
-    sounds.run(running ? run.listener.next(ear(), horn, place.world.bells.values(), clock.rate) : null);
+    attempt('map', () => lineMap.update(real, covered));
+    sound(attempt, sounds, () => cues.next(clock.rate), () => (running ? listener.next(ear(), horn, world.bells.values(), clock.rate) : null));
     picture.render(scene, camera);
   };
   renderer.setAnimationLoop(frame);

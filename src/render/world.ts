@@ -31,6 +31,9 @@ const NEEDED = 1200;
 /** Time to spend on new parts in each frame, ms */
 const PER_FRAME = 2;
 
+/** Does something the rest of the frame can go on without, and tells of an error instead of passing it on. */
+export type Attempt = (name: string, act: () => void) => void;
+
 /**
  * Everything that does not move: land, track, wires, bridges, buildings, stations and trees.
  * Only the part around the camera is in memory. Track and wires are made from what is known of
@@ -190,15 +193,17 @@ export class World {
   }
 
   /** `subject` is the distance to what the camera must not lose behind trees, or 0. */
-  update(eye: THREE.Vector3, subject: number, sim?: Simulation) {
+  update(eye: THREE.Vector3, subject: number, sim?: Simulation, attempt: Attempt = (_, act) => act()) {
     if (!this.settling) {
-      this.sections.plan(eye.x, eye.z);
-      this.sections.work(PER_FRAME);
+      attempt('scenery', () => {
+        this.sections.plan(eye.x, eye.z);
+        this.sections.work(PER_FRAME);
+      });
     }
     // Hide fine detail that is too far away to see.
     for (const o of this.detail) o.visible = (o.userData.centre as THREE.Vector3).distanceTo(eye) < o.userData.reach + 250;
-    this.ground.update(eye);
-    this.trees.update(eye, subject);
-    for (const l of this.special) l.update?.(eye, sim);
+    attempt('ground', () => this.ground.update(eye));
+    attempt('trees', () => this.trees.update(eye, subject));
+    this.special.forEach((l, i) => { if (l.update) attempt(`landmark ${i + 1}`, () => l.update!(eye, sim)); });
   }
 }

@@ -133,12 +133,13 @@ export class Layout {
   /** Lamps hang in two rows over every platform, a little inside its edges. */
   private light(p: Platform) {
     const [from, to] = extent(p.outline);
-    const inset = 0.75;
+    // The rows come together where a platform tapers.
+    const inset = (s: [number, number] | number[]) => Math.min(0.75, (s[1] - s[0]) / 2 - 0.15);
     for (const side of [0, 1]) {
       let last: [number, number] | null = null;
       for (let u = from; ; u = Math.min(u + 12, to)) {
         const s = span(p.outline, Math.min(Math.max(u, from + 0.05), to - 0.05));
-        const here: [number, number] | null = s && s[1] - s[0] > 2.6 ? [u, side ? s[1] - inset : s[0] + inset] : null;
+        const here: [number, number] | null = s && s[1] - s[0] > 1.2 ? [u, side ? s[1] - inset(s) : s[0] + inset(s)] : null;
         if (last && here) this.rows.push({ from: last, to: here, h: H.tube, platform: p });
         last = here;
         if (u >= to) break;

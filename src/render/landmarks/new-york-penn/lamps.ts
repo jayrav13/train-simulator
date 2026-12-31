@@ -43,8 +43,8 @@ export class Lamps {
   /** What little light there is everywhere, from walls and ceilings. */
   private static around(u: number): RGB {
     const w = Math.min(Math.max((u - LOW + 30) / 60, 0), 1);
-    const dark = u < FAN ? 0.012 : 0.02;
-    return [dark * 1.1 + w * 0.035, dark + w * 0.04, dark * 0.8 + w * 0.048];
+    const dark = u < FAN ? 0.012 : 0.075;
+    return [dark * 1.1 + w * 0.045, dark + w * 0.055, dark * 0.8 + w * 0.075];
   }
 
   /** The light that falls on a place whose face looks along `n`. */

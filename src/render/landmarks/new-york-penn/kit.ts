@@ -34,7 +34,7 @@ export function kit(site: Site): Kit {
   const bulbs: Bulb[] = [];
   const bulb = (at: P, facing: [number, number], colour: RGB, power: number, reach: number) => {
     bulbs.push({ at, colour, facing });
-    lamps.spot([at[0] + facing[0] * 0.5, at[1] + facing[1] * 0.5, at[2]], colour, power, reach);
+    lamps.spot([at[0] + facing[0] * 0.5, at[1] + facing[1] * 0.5, at[2]], colour, power * 1.8, reach * 1.3);
   };
   // The tunnel before the fan: lamps on both walls, as in the tubes under the river.
   for (let u = Math.ceil(site.start / 25) * 25 + 12; u < FAN - 5; u += 25) {
@@ -63,7 +63,7 @@ export function kit(site: Site): Kit {
 /** How dark it is for what the sky lights, such as the train: black in the tunnel, dim in the yard, and half bright at the platforms. */
 export function depthAt(site: Site, u: number): number {
   const ramp = (from: number, to: number) => Math.min(Math.max((u - from) / (to - from), 0), 1);
-  return 1 - 0.04 * ramp(site.start, site.start + 30) - 0.16 * ramp(FAN - 10, FAN + 40) - 0.47 * ramp(LOW - 90, LOW + 30);
+  return 1 - 0.04 * ramp(site.start, site.start + 30) - 0.3 * ramp(FAN - 10, FAN + 40) - 0.33 * ramp(LOW - 90, LOW + 30);
 }
 
 export { BOX, H };

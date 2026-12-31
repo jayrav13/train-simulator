@@ -8,7 +8,7 @@ import { signs } from './signs';
 import { BAY } from './site';
 
 /** How much of the sky's light reaches under the building */
-const SHADE = 0.5;
+const SHADE = 0.4;
 
 /** Every material of the station. Made once for each world, and freed with it. */
 export function lookOf() {

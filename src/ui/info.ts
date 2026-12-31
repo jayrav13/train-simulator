@@ -202,7 +202,7 @@ ${about.invented ? `<p>${about.invented}</p>
 <p><b>Sounds:</b> all are made by the browser; none are recordings. Alarms are made up, to be quick and friendly: real ones are harsher. The horn plays the published notes of the Nathan K5LA, a common American horn; which one this locomotive carries was not confirmed. When the train's sounds play follows the simulation, but how they sound, and how fast the bells ring, are estimates. The train ahead makes no sound.</p>
 <p><b>Trips:</b> the stations are real, but the timetable, the train ahead and which signals are red at first are this simulator's own.</p>
 <p><b>Asking for help:</b> messages can pass faster than you can read them. Switch on Debug log in the menu (<kbd>Esc</kbd>), under Help, and the game writes down each message, limit and key press, with when, where and how long it stayed. Copy or save the log there and send it along with your question. It is kept in this browser only and is never sent anywhere by itself. Besides your driving it names only the version, your browser and the size of the window. Anything older than ${LOG_DAYS} days is removed when the game opens, and the oldest lines go once it is long.</p>
-<p><b>Not there yet:</b> ${about.missing}, accurate station buildings, water, falling rain, night, a driver's cab, opening doors and passengers: at a stop on the way you see only the countdown.</p></section>
+<p><b>Not there yet:</b> ${about.missing}, accurate buildings at most stations, water, falling rain, night, a driver's cab, opening doors and passengers: at a stop on the way you see only the countdown.</p></section>
 
 <section id="credits"><h2>Credits</h2>
 <p>${versionHtml()}. This site always runs the latest build.</p>

@@ -84,10 +84,44 @@ export type Section = ReturnType<typeof section>;
 /** Whether the bell over platform D stands at a frame, and between it and the next. */
 export const belled = (s: number) => s < LOBBY[0] - 1 || s > LOBBY[1] - 1;
 
-/** What the chase camera keeps away from: the columns, and the girders along both sides of Platform H, which hang at its height. */
+/** A board hung from above: from and to along the hall and across it, its underside and top above the rails, and what is on it */
+export interface Board { s: [number, number]; o: [number, number]; h: [number, number]; from: number; says: string }
+
+/** The boards with the station's name and the numbers of the tracks. Those across a platform are read from its ends, those along it from the trains. */
+export function boards(f: Frame): Board[] {
+  return FRAMES.flatMap((s, k): Board[] => {
+    if (k % 2) return [];
+    const c = section(f, s);
+    const m = section(f, s + BAY / 2);
+    const name = (o: [number, number], h: [number, number], from: number): Board => ({ s: [s, s], o, h, from, says: 'name' });
+    const plate = (o: number, says: string, from: number, h = 3.75): Board => ({ s: [s + 0.5, s + 0.5], o: [o - 0.31, o + 0.31], h: [h, h + 0.62], from, says });
+    const along = (o: number, h: number, from: number): Board => ({ s: [s + 2.1, s + 5.9], o: [o, o], h: [h, h + 0.56], from, says: 'name' });
+    // Between them, the name again along the platform, for those who look out of a window
+    if (k % 4) return s < 110 ? [along(UPPER.columns[1], 3.5, H.under - 0.5), along(m.rows.d[0], 3.9, H.beam)] : [];
+    // Platform B is narrower towards the south, and so is the board there: a train passes on track 1.
+    const b = Math.max(c.rows.b[0] - 4.3, c.t[1] + 1.85);
+    return [
+      // The name, over platforms C and D beside the tracks the trains of the simulator use, and over the others further off
+      name([UPPER.columns[1] - 4.4, UPPER.columns[1] - 0.2], [3.45, 4.07], H.under),
+      name([c.t[3] + 1.85, c.t[3] + 6.05], [3.75, 4.37], H.beam),
+      name([c.rows.e - 0.4, c.rows.e + 3.8], [3.75, 4.37], H.beam),
+      name([b, c.rows.b[0] - 0.1], [4.37 - (0.62 * (c.rows.b[0] - 0.1 - b)) / 4.2, 4.37], H.beam),
+      // And the number of each track at the edge it belongs to
+      plate(UPPER.west + 0.55, '2', H.under, 2.75),
+      plate(c.t[3] + 2.2, '3', H.beam, 3.05),
+      plate(c.t[4] - 2.2, '4', H.beam),
+      plate(c.t[5] + 2.2, '5', H.beam),
+      plate(c.t[1] + 2.2, '1', H.beam),
+      plate(c.t.A - 2.2, 'A', H.beam),
+    ];
+  });
+}
+
+/** What the chase camera keeps away from: the columns, the girders along both sides of Platform H, which hang at its height, and the boards. */
 export function close(f: Frame): Close[] {
   const rail = f.route(0, 0, 0)[2];
   const spot = (s: number, o: number) => f.route(s, o, 0).slice(0, 2) as [number, number];
+  const hung = boards(f).map(({ s, o, h }): Close => ({ from: spot(s[0], o[0]), to: spot(s[1], o[1]), half: 0.07, z: rail + h[0], top: rail + h[1] }));
   return FRAMES.flatMap((s, i) => {
     const { rows } = section(f, s);
     const column = (o: number, top: number): Close => ({ from: spot(s, o), to: spot(s, o), half: 0.2, z: rail - 1, top: rail + top });
@@ -95,7 +129,7 @@ export function close(f: Frame): Close[] {
       ...[rows.a, ...rows.b, ...rows.d, rows.e].map((o) => column(o, H.beam)), ...UPPER.columns.map((o) => column(o, H.under)),
       ...(i ? [UPPER.east, UPPER.west].map((o): Close => ({ from: spot(FRAMES[i - 1], o), to: spot(s, o), half: 0.1, z: rail + H.under - 0.5, top: rail + H.girder })) : []),
     ];
-  });
+  }).concat(hung);
 }
 
 export { BAY };

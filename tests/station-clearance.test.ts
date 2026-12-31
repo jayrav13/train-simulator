@@ -20,6 +20,8 @@ const [LOW, EDGE, HIGH] = [0.3, 1.35, CONTACT + 0.4];
 const COACH = 4.7;
 
 /** Stands in for the page: pictures are not looked at, so drawing one does nothing. */
+/** How many were asked for so far */
+let pictures = 0;
 function pretend() {
   const picture = (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(4 * w * h) });
   const context = (canvas: { width: number; height: number }) => new Proxy({} as Record<string | symbol, unknown>, {
@@ -33,7 +35,7 @@ function pretend() {
     },
     set: (set, name, value) => { set[name] = value; return true; },
   });
-  return { createElement: () => { const el = { width: 300, height: 150, getContext: () => context(el) }; return el; } };
+  return { createElement: () => { pictures++; const el = { width: 300, height: 150, getContext: () => context(el) }; return el; } };
 }
 
 /** A piece of track, up to 2 m long: its middle, the way it runs, and half its length, m */
@@ -170,5 +172,21 @@ describe.each(REGIONS)('stations made by hand in $name', ({ id }) => {
       expect(shapes, `shapes of station ${i + 1}`).toBeGreaterThan(5);
       expect(faults, `station ${i + 1} of ${id}, counted as in landmarks/index.ts`).toEqual([]);
     });
+  });
+
+  // Otherwise the first shape that needs many of them freezes the screen: a station names them ahead of its shapes, by hand (`ahead` or `stepwise`).
+  it('draw their pictures one at each step, and before any shape', async () => {
+    const faults: string[] = [];
+    (await landmarks({ region: id, file, line } as WorldData)).forEach((station, i) => station.parts.forEach((part, k) => {
+      let [before, step, shaped] = [pictures, 0, false];
+      for (const o of part.make()) {
+        step++;
+        if (o) shaped = true;
+        // Two for one that glows, or has a canvas to try things on
+        if (pictures > before + (shaped ? 0 : 2)) faults.push(`station ${i + 1}, part ${k + 1}, step ${step}: ${pictures - before}${shaped ? ' after a shape' : ''}`);
+        before = pictures;
+      }
+    }));
+    expect(faults).toEqual([]);
   });
 });

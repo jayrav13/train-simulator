@@ -117,16 +117,26 @@ describe('chase camera at the platforms of stations made by hand', () => {
     expect(jolt).toBeLessThan(1);
   });
 
-  it.each([['south', 'New York', 0, 500, 3], ['north', 'New York', -500, 0, 3], ['north', 'Newark Penn', 0, 250, 1], ['south', 'Newark Penn', -250, 0, 1]] as [Direction, string, number, number, number][])(
+  it.each([['south', 'New York', 0, 1300, 1], ['north', 'New York', -1300, 0, 1], ['north', 'Newark Penn', 0, 250, 1], ['south', 'Newark Penn', -250, 0, 1]] as [Direction, string, number, number, number][])(
     'seldom changes sides while rolling %s at %s', (way, name, from, to, most) => {
       const { route, s } = stop(way, name);
-      let [changes, last] = [0, 0];
-      for (const { front, eye, focus } of ride(route, sight, s + from, s + to, 10)) {
-        const on = route.position(front - HALF + 5);
-        const left = (on.x - focus[0]) * (eye[1] - focus[1]) - (on.y - focus[1]) * (eye[0] - focus[0]);
-        if (left * last < 0) changes++;
-        last = left;
+      const faults: string[] = [];
+      for (const [yaw, speed] of [[0.35, 10], [0.35, 16], [-0.35, 8], [1.4, 8], [2, 8], [2.8, 8], [2.8, 16]]) {
+        let [changes, last] = [0, 0];
+        for (const { front, eye, focus } of ride(route, sight, s + from, s + to, speed, { yaw })) {
+          const on = route.position(front - HALF + 5);
+          const left = ((on.x - focus[0]) * (eye[1] - focus[1]) - (on.y - focus[1]) * (eye[0] - focus[0])) / Math.hypot(on.x - focus[0], on.y - focus[1]);
+          // Straight over the track it is on neither side.
+          if (Math.abs(left) < 0.3) continue;
+          if (left * last < 0) {
+            changes++;
+            // Before the buffers there is no reason left to.
+            if (way === 'north' && name === 'New York' && front > s - 100) faults.push(`yaw ${yaw}, ${speed} m/s: at ${(front - s).toFixed(1)} m`);
+          }
+          last = left;
+        }
+        if (changes > most) faults.push(`yaw ${yaw}, ${speed} m/s: ${changes}`);
       }
-      expect(changes).toBeLessThanOrEqual(most);
+      expect(faults).toEqual([]);
     });
 });

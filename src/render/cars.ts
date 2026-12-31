@@ -31,7 +31,7 @@ interface Shape { share: number; width: number; body: Point[]; glass: [Point, Po
  * Outlines of no make in particular: saloon, sports utility, pickup and van. Sports utilities and pickups are 42% and 20%
  * of cars there. Source: Experian, 2025. The van's part of the rest is a guess.
  */
-const SHAPES: Shape[] = [
+export const SHAPES: Shape[] = [
   {
     share: 0.32, width: 1.84, tyre: 0.33, wheels: [1.42, -1.38],
     body: [[-2.38, 0.35], [-2.42, 0.75], [-2.3, 0.98], [-1.75, 1.0], [0.95, 0.94], [2.15, 0.78], [2.4, 0.58], [2.4, 0.28]],
@@ -50,12 +50,12 @@ const SHAPES: Shape[] = [
   {
     share: 0.06, width: 1.98, tyre: 0.35, wheels: [1.6, -1.55],
     body: [[-2.55, 0.4], [-2.6, 0.8], [-2.56, 1.12], [1.45, 1.08], [2.35, 0.9], [2.58, 0.66], [2.58, 0.32]],
-    glass: [[-2.55, 1.11], [1.55, 1.07], [0.6, 1.76], [-2.42, 1.8]],
+    glass: [[-2.55, 1.11], [1.75, 1.05], [0.95, 1.95], [-2.46, 2.0]],
   },
 ];
 
 /** The paint is white here, and takes its color from each car. */
-function shape({ width, body, glass, wheels, tyre }: Shape): THREE.BufferGeometry {
+export function shape({ width, body, glass, wheels, tyre }: Shape): THREE.BufferGeometry {
   const b = new Builder();
   const half = width / 2;
   // Forward is x, and right is z.
@@ -91,7 +91,7 @@ function shape({ width, body, glass, wheels, tyre }: Shape): THREE.BufferGeometr
     const lamp = ([x, y]: Point, out: number) => {
       const [i, o] = [s * half * 0.6, s * half * 0.98];
       const p = [at([x + out, y - 0.02], i), at([x + out, y - 0.02], o), at([x + out, y - 0.17], o), at([x + out, y - 0.17], i)];
-      if (s * out > 0) p.reverse();
+      if (s * out < 0) p.reverse();
       b.quad(p[0], p[1], p[2], p[3]);
     };
     color(0x6a0d0d);

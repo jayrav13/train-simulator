@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { carParks, cars, NEAR, type CarPark } from '../src/render/cars';
+import { carParks, cars, NEAR, shape, SHAPES, type CarPark } from '../src/render/cars';
 import { BAY, bayRow } from '../src/render/streets';
 import { REGIONS } from '../src/regions';
 import { readRegion } from './world';
@@ -11,6 +11,22 @@ function all<T>(g: Generator<unknown, T>): T {
     if (step.done) return step.value;
   }
 }
+
+it('has lamps that face away from the car, at both ends', () => {
+  for (const s of SHAPES) {
+    const g = shape(s).toNonIndexed();
+    const [p, c] = [g.getAttribute('position'), g.getAttribute('color')];
+    const seen = { front: 0, back: 0 };
+    for (let i = 0; i < p.count; i += 3) {
+      const [a, b, d] = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(p, i + k));
+      const forward = b.clone().sub(a).cross(d.clone().sub(a)).normalize().x;
+      const color = new THREE.Color().fromBufferAttribute(c, i).getHex();
+      if (color === 0xcfd6da) { expect(forward).toBeCloseTo(1); seen.front++; }
+      if (color === 0x6a0d0d) { expect(forward).toBeCloseTo(-1); seen.back++; }
+    }
+    expect(seen).toEqual({ front: 4, back: 4 });
+  }
+});
 
 describe.each(REGIONS.map((r) => r.id))('car parks of %s', (id) => {
   const { file, squares } = readRegion(id);

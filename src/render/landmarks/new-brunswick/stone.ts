@@ -71,7 +71,7 @@ export function* stone(site: Site, look: Look): Making {
   // Easton Avenue. The land of the simulator is closed here, so the way through is a picture a little way in.
   const { middle, half, from, to, north, south, spring, crown, foot } = EASTON;
   for (const [o, way, land] of [[north, 1, 13.5], [south, -1, -2.4]] as const) {
-    const back = arch(kit, look, [from, to], o, way, { middle, half, spring, crown, foot, top: 0.1, deep: way > 0 ? 1.3 : 1.7 });
+    const back = arch(kit, look, [from, to], o, way, { middle, half, spring, crown, foot, top: 0.1, deep: way > 0 ? 0.3 : 1.7 });
     kit.wall(look.sheet, [middle - half, middle + half], back, [way > 0 ? -6.7 : -7.85, crown + 0.05], way, 0xffffff, uv('tunnel'));
     // Its top, from the front to where the platforms and the ballast begin, and its ends.
     kit.floor(look.plain, [from, to], way > 0 ? [land, o + 0.12] : [o - 0.12, land], 0.12, 1, 0x8a8478);
@@ -80,9 +80,9 @@ export function* stone(site: Site, look: Look): Making {
     fence(kit, look, [[from, o - way * 0.2], [to, o - way * 0.2]], 0.12);
   }
   // The small house of stone beside it, with an arched door to the stair and to the way below the tracks.
-  kit.box(look.stone, [-104.6, -97.6], [17, 22.3], [-7, -0.1], 0xf2ece6, 4);
-  kit.box(look.plain, [-104.8, -97.4], [16.9, 22.5], [-0.1, 0.16], HUE.cap);
-  kit.cross(look.sheet, -104.63, [18.6, 21], [-6.6, -3.1], -1, 0x6a6058, uv('portal'));
+  kit.box(look.stone, [-108.2, -97.6], [17, 22.3], [-7, -0.1], 0xf2ece6, 4);
+  kit.box(look.plain, [-108.4, -97.4], [16.9, 22.5], [-0.1, 0.16], HUE.cap);
+  kit.cross(look.sheet, -108.23, [19.2, 21.6], [-6.6, -3.1], -1, 0x6a6058, uv('portal'));
   kit.wall(look.sheet, [-102.4, -100.2], 22.33, [-6.2, -3.2], 1, 0x8a7c70, uv('portal'));
   yield;
 

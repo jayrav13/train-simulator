@@ -210,15 +210,16 @@ export function* furniture(site: Site, look: Look, hands = new Clock()): Making 
     yield;
   }
 
-  // The clock hangs below the roof towards New York, with a line from a newspaper of 1928 beside it.
-  const clock = SIDES.one.roof.from + 8 * BAY + 1.2;
+  // The clock hangs below the roof towards Trenton, as in photographs. The line beside it, from a newspaper of 1928, is our own.
+  const clock = SIDES.two.roof.from + 8 * BAY + 1.2;
   const h: [number, number] = [low - 1.12, low - 0.1];
+  const [near, face, far] = [2.98, 4, 6].map((out) => SIDES.two.across(out));
   for (const front of [1, -1] as const) {
-    kit.cross(look.sheet, clock + front * 0.075, front > 0 ? [-4, -2.98] : [-6, -4.98], h, front, 0xffffff, uv('clock'));
-    kit.cross(look.sheet, clock + front * 0.075, front > 0 ? [-6, -4] : [-4.98, -2.98], h, front, 0xffffff, uv('slogan'));
+    kit.cross(look.sheet, clock + front * 0.075, [near, face], h, front, 0xffffff, uv('clock'));
+    kit.cross(look.sheet, clock + front * 0.075, [face, far], h, front, 0xffffff, uv('slogan'));
   }
-  kit.box(look.plain, [clock - 0.06, clock + 0.06], [-6.04, -2.94], [h[0] - 0.04, h[1] + 0.04], HUE.black);
-  yield* hands.make(site, look, clock, -3.49, (h[0] + h[1]) / 2);
+  kit.box(look.plain, [clock - 0.06, clock + 0.06], [near - 0.04, far + 0.04], [h[0] - 0.04, h[1] + 0.04], HUE.black);
+  yield* hands.make(site, look, clock, (near + face) / 2, (h[0] + h[1]) / 2);
   // Ticket machine by the door, in the only bright colour of the platform.
   const m = HOUSE.middle - 5;
   kit.box(look.plain, [m - 0.45, m + 0.45], [-7.9, -7.25], [TOP, TOP + 1.95], HUE.orange);

@@ -142,8 +142,10 @@ export class World {
           if (o) {
             keepOnCard(o);
             prepare(o);
+            // Not in the world yet: if the part is taken away meanwhile, nothing has to be undone.
             yield* programs(o);
             group.add(o);
+            if (o.userData.reach) detail.add(o);
             o.updateMatrixWorld(true);
             card.add(o);
           }
@@ -184,7 +186,6 @@ export class World {
     root.traverse((o) => {
       o.matrixAutoUpdate = false;
       o.updateMatrix();
-      if (o.userData.reach) this.detail.add(o);
       if (!(o instanceof THREE.Mesh)) return;
       if (isShared(o.geometry)) this.shapes.add(o.geometry);
       for (const m of [o.material, o.customDepthMaterial ?? []].flat() as THREE.Material[]) this.materials.add(m);

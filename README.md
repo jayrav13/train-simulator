@@ -72,6 +72,10 @@ The main menu has two modes. Open is just driving, from any station towards eith
 
 Each trip scores up to 100: time 40, smooth ride 30, stop 30. It ends when the train stands within 50 m of the mark with the brake fully on; stop points run out at 10 m. `SCORE` in `src/sim/config.ts` holds the rules, `src/sim/score.ts` applies them, and `src/sim/pace.ts` estimates the arrival time for the live score. Local trips average time and stop points over their stops. Finished trips are saved in the browser's local storage under `train-simulator.career.v2`, and can be exported to a file and imported from the Career page. Trips from the first version (`.v1`) are converted once and left in place; trips driven by the scripted driver are not.
 
+## Debug log
+
+Menu → Debug log writes down what the screen says, limits, keys, stutters and errors, with the time, place, speed and levers (`src/ui/log.ts`). It is off until switched on, holds 3,000 lines in local storage under `train-simulator.log.v1`, and can be copied or saved from the menu. Attach it to an issue when asking for help.
+
 ## Scenery
 
 The route build places trees from infrared aerial photos, bridges, side tracks and level crossings from OpenStreetMap, and wire supports, fences and platform fittings by rule (`tools/route/scenery.py`). It stops with an error if anything would block a track. `src/render` draws them; all surface textures are made at start-up in `src/render/textures.ts`.

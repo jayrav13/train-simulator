@@ -31,10 +31,12 @@ import { DoneScreen, TurnScreen } from './ui/done';
 import { misfits } from './ui/fit';
 import { Hud } from './ui/hud';
 import { Loading } from './ui/loading';
+import { Log } from './ui/log';
 import { Menus } from './ui/menus';
 import { reverserLock } from './ui/navigation';
 import { SignalPanel } from './ui/signal-panel';
 import { nextTrip, TripChooser } from './ui/trip-chooser';
+import { COMMIT, VERSION } from './version';
 
 const MOST_PIXELS = 6e6;
 
@@ -43,6 +45,11 @@ const PATIENCE = 10_000;
 
 const status = document.querySelector<HTMLElement>('#status')!;
 const loading = new Loading();
+
+const log = new Log(() => `Version ${VERSION} ${COMMIT.slice(0, 7) || 'development'}, ${new Date().toISOString()}, window ${innerWidth} × ${innerHeight}, ${navigator.userAgent}`);
+addEventListener('error', (e) => log.note(`error: ${e.message}`));
+addEventListener('unhandledrejection', (e) => log.note(`error: ${String(e.reason)}`));
+addEventListener('pagehide', () => { if (log.on) log.flush(); });
 
 async function main() {
   /** The track of each region looked at so far; its world is loaded when a trip there starts. */
@@ -159,6 +166,7 @@ async function main() {
     keyboard.train = sim.train;
     menus.describe(sim, region);
     hud.begin();
+    log.begin(sim);
     if (auto) sim.autopilot = new Driver(sim.train, sim.next);
     owed = 0;
     run = { sim, view, leader, signals, marker, group, choice, cues: new Cues(sim), listener: new Listener(sim, covers.map(({ at, half }) => {
@@ -246,7 +254,7 @@ async function main() {
     showRail();
     hud.say({ dry: 'Dry rail', wet: 'Wet rail: less grip', leaves: 'Leaves on the rail: very little grip' }[train.rail]);
   };
-  const showMenu = () => { showRail(); menus.openMenu(); };
+  const showMenu = () => { showRail(); showLog(); menus.openMenu(); };
   /** For what the menu leads to: it makes way. */
   const leave = (action: () => void) => () => { menus.closeMenu(); action(); };
   const setAuto = (on: boolean) => {
@@ -305,6 +313,22 @@ async function main() {
     button(`#${group}-sounds`, toggle);
     return toggle;
   });
+  const showLog = () => {
+    document.querySelector('#log-button')!.setAttribute('aria-pressed', String(log.on));
+    document.querySelector('#log-note')!.textContent = log.on ? 'Writing down what the screen says' : 'Off. Notes what the screen says, to share';
+    document.querySelector<HTMLElement>('#log-share')!.hidden = !log.size;
+  };
+  button('#log-button', () => { log.toggle(); showLog(); });
+  button('#log-copy', () => {
+    const b = document.querySelector('#log-copy')!;
+    const say = (text: string) => { b.textContent = text; setTimeout(() => { b.textContent = 'Copy log'; }, 2000); };
+    navigator.clipboard.writeText(log.text).then(() => say('Copied'), () => say('Not allowed: save it'));
+  });
+  button('#log-save', () => {
+    const url = URL.createObjectURL(new Blob([log.text], { type: 'text/plain' }));
+    Object.assign(document.createElement('a'), { href: url, download: `train-simulator-log-${new Date().toISOString().slice(0, 16).replace(':', '')}.txt` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  });
   button('#direction-button', changeDirection);
   button('#menu-button', showMenu);
   const actions: Record<string, () => void> = {
@@ -324,6 +348,10 @@ async function main() {
     KeyB: () => { run!.listener.bell = !run!.listener.bell; },
   };
   for (const [id, key] of [['trips', 'KeyN'], ['career', 'KeyC'], ['info', 'KeyI'], ['help', 'KeyH']]) button(`#${id}-button`, actions[key]);
+  for (const type of ['keydown', 'keyup'] as const) addEventListener(type, (e) => {
+    if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || !run || loading.open || document.querySelector('dialog[open]')) return;
+    log.note(`key ${type === 'keydown' ? 'down' : 'up'}: ${e.code.replace(/^(Key|Digit)/, '')}`);
+  });
   // Nothing to act on until the first trip has begun.
   const keyboard = new Keyboard({
     ...Object.fromEntries(Object.entries(actions).map(([key, act]) => [key, () => { if (careerPage.open || (run && !loading.open)) act(); }])),
@@ -376,7 +404,10 @@ async function main() {
     // On a slow connection, wait rather than run into a world that is not there yet.
     const held = !loading.open && !place.world.ready(camera.position);
     const note = paused ? 'Paused' : held ? 'Loading the line ahead' : '';
-    if (status.textContent !== note) status.textContent = note;
+    if (status.textContent !== note) {
+      status.textContent = note;
+      if (note) log.note(note);
+    }
     const running = !paused && !held && !loading.open && !menus.reading && !chooser.open && !done.open && !turn.open && !careerPage.open;
     if (running) {
       if (!sim.autopilot) keyboard.update(dt);
@@ -411,6 +442,7 @@ async function main() {
     place.world.update(camera.position, cameras.subject);
     const horn = running && keyboard.holding('KeyF');
     hud.update(sim, fps, { horn, bell: run.listener.bell });
+    if (running) log.watch(hud.shown, real);
     signalPanel.update(sim);
     for (const cue of run.cues.next()) sounds.play(cue);
     sounds.run(running ? run.listener.next(ear(), horn, place.world.bells.values()) : null);
@@ -484,6 +516,7 @@ async function main() {
 
 function failed(e: unknown) {
   console.error(e);
+  log.note(`error: ${String(e)}`);
   loading.fail('Could not load', e instanceof Error ? e.message : String(e));
 }
 

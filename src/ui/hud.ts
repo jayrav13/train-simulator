@@ -88,6 +88,16 @@ export class Hud {
     this.messageUntil = performance.now() + seconds * 1000;
   }
 
+  /** What it says now, by part, for the debug log. */
+  get shown(): Record<string, string> {
+    const text = (key: string, frame = key) => (this.out[frame].hidden ? '' : this.out[key].textContent);
+    return {
+      'track limit': text('limit'), 'signal limit': text('cabLimit'), 'next limit': text('next'), cab: text('cab'),
+      message: text('alarm'), advice: text('slowText', 'slow'), hint: text('hint'),
+      countdown: this.out.ack.hidden ? '' : 'acknowledge the signal', score: text('scoreNote') === 'Too rough' ? 'Too rough' : '',
+    };
+  }
+
   private advice({ advice, penalty }: Safety) {
     const a = penalty ? null : advice;
     this.countdown('slow', a && a.left !== null ? { left: a.left, total: a.total } : null);

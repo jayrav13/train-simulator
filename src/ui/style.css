@@ -260,8 +260,9 @@ body > footer a { color: inherit; }
 #menu p { margin: 0; font-size: 13px; color: #dbe1e5; }
 #menu p[hidden] { display: none; }
 #menu .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-#auto-button { text-align: left; }
-#auto-button small { display: block; font-size: 12px; font-weight: 400; color: #dbe1e5; }
+#auto-button, #log-button { text-align: left; }
+#menu .pair[hidden] { display: none; }
+#auto-button small, #log-button small { display: block; font-size: 12px; font-weight: 400; color: #dbe1e5; }
 #menu > button, .pair > button { display: flex; align-items: center; min-height: 38px; padding: 0 10px 0 14px; font-size: 15px; background: #1d262d; border-color: transparent; }
 #menu > button:hover, .pair > button:hover { background: #2b3741; }
 #menu > button[aria-pressed=true][data-hud] { background: #24435a; border-color: #7fc4f5; }

@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import type { Building, SquareFile } from '../../route-file';
+import type { Building, SquareFile, Tunnel } from '../../route-file';
 import type { Stretch } from '../geometry';
 import type { WorldData } from '../load';
 
@@ -9,7 +9,13 @@ export interface Landmark {
   replaces?: {
     platform?: (p: SquareFile['platforms'][number]) => boolean;
     building?: (b: Building) => boolean;
+    /** Pieces of tunnel, such as the hall of a station below ground that it lines and lights itself */
+    tunnel?: (t: Tunnel) => boolean;
   };
+  /** Where its ceiling is lower than a tunnel's: how high above the rails the lowest thing over a piece of tunnel hangs, m. The chase camera stays below it. */
+  ceiling?: (t: Tunnel) => number | undefined;
+  /** How deep in a tunnel a place is for the light of the sky, from 0 to 1, where it is lit in its own way. Nothing elsewhere. */
+  depth?: (eye: THREE.Vector3) => number | undefined;
   /** Its pieces, each there while the camera is within `reach` metres. Small things only need a short reach. */
   parts: (Stretch & { reach: number })[];
   /** Called for every picture, for things that move. Must cost next to nothing while the camera is far away. */

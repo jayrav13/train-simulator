@@ -1,4 +1,45 @@
+import type * as THREE from 'three';
 import type { Landmark } from '..';
+import { toScene, type Making } from '../../geometry';
+import type { WorldData } from '../../load';
+import { columns, lights, platforms } from './furniture';
+import { depthAt, kit, type Kit } from './kit';
+import { room } from './layout';
+import { EAST, FAN, H, LOW } from './plan';
+import { box, hall, yard } from './shell';
+import { Site, toStation } from './site';
+import { names, ways } from './ways';
 
-/** New York Penn Station (#144) */
-export const make = (): Landmark => ({ parts: [] });
+/** The low ceiling is this high above the rails for the cameras: the underside of its beams, less the lamps that hang from them */
+const CAMERA = 4.75;
+/** From how far its parts are there, m */
+const REACH = 2800;
+
+/**
+ * New York Penn Station (#144): the level of the tracks as it was in 2026, from where the two tunnels under the
+ * Hudson end to the wall below Seventh Avenue. It takes the place of the plain hall and its platforms.
+ */
+export function make({ file, line }: WorldData): Landmark {
+  const site = new Site(file, line);
+  let made: Kit | null = null;
+  const part = (u: number, making: (kit: Kit) => Making) => ({
+    centre: toScene(...site.place([u, 8, 0])), reach: REACH, make: () => making(made ??= kit(site)),
+  });
+  /** Whether a piece of tunnel lies under the low ceiling, east of Ninth Avenue */
+  const low = ([[lx, ly, rx, ry]]: [number, number, number, number, number][]) => toStation((lx + rx) / 2, (ly + ry) / 2)[0] > LOW - 20;
+  return {
+    replaces: { platform: (p) => !!p.hall, tunnel: (t) => !!t.hall },
+    ceiling: (t) => (t.hall && low(t.sections) ? CAMERA : undefined),
+    depth: (eye: THREE.Vector3) => {
+      const [u, v] = toStation(eye.x, -eye.z);
+      if (u < site.start - 45 || u > EAST + 20) return undefined;
+      const [south, north] = room(site, u);
+      const h = eye.y - site.level(u);
+      return v > south - 3 && v < north + 3 && h > -2 && h < H.deck + 1 ? depthAt(site, u) : undefined;
+    },
+    parts: [
+      part((site.start + FAN) / 2, box), part((FAN + LOW) / 2, yard), part(-250, hall),
+      part(-250, platforms), part(-250, columns), part(-300, lights), part(-200, ways), part(-200, names),
+    ],
+  };
+}

@@ -64,7 +64,9 @@ export class World {
     for (const m of [...ground.materials, ...trees.materials]) this.materials.add(m);
     const wires = catenary({ file, line });
     this.resize = wires.resize;
-    this.depth = depth({ file, line });
+    const deep = depth({ file, line });
+    this.depth = (eye) => special.reduce<number | undefined>((d, l) => d ?? l.depth?.(eye), undefined) ?? deep(eye);
+    const ceiling = (t: Square['tunnels'][number]) => special.reduce<number | undefined>((h, l) => h ?? l.ceiling?.(t), undefined);
 
     const { square: size, squares } = file.world;
     /** A square without what stations made by hand take the place of */
@@ -72,10 +74,11 @@ export class World {
       ...s,
       platforms: s.platforms.filter((p) => !special.some((l) => l.replaces?.platform?.(p))),
       buildings: s.buildings.filter((b) => !special.some((l) => l.replaces?.building?.(b))),
+      tunnels: s.tunnels.filter((t) => !special.some((l) => l.replaces?.tunnel?.(t))),
     });
-    const [stops, houses] = [platforms(file), buildings(ground)];
+    const [stops, houses, bores] = [platforms(file), buildings(ground), tunnels(line.tunnels)];
     const makers = [
-      (s: Square, at: [number, number]) => ground.make(s, at), markings(file), cars(file), bridges(), steel(), tunnels(line.tunnels), (s: Square) => stops(plain(s)), fences, (s: Square) => houses(plain(s)), (s: Square) => trees.make(s),
+      (s: Square, at: [number, number]) => ground.make(s, at), markings(file), cars(file), bridges(), steel(), (s: Square) => bores(plain(s)), (s: Square) => stops(plain(s)), fences, (s: Square) => houses(plain(s)), (s: Square) => trees.make(s),
     ];
     this.sections = new Sections([
       ...[...track({ file, line }), ...wires.stretches, ...buffers({ file, line })].map(({ centre, make }) => this.part(
@@ -88,7 +91,7 @@ export class World {
         const away = (v: number, k: number) => Math.max(k * size - v, v - (k + 1) * size, 0);
         const { ground: land, trees: woods, sight, bells } = { ground, trees, sight: this.sight, bells: this.bells };
         const part = this.part(SQUARE_REACH, (x, z) => Math.hypot(away(x, kx), away(-z, ky)), function* () {
-          sight.add(square!);
+          sight.add(square!, ceiling);
           for (const c of square!.crossings) {
             const [lx, ly, rx, ry] = c.sections[c.sections.length >> 1];
             if (c.gates.length) bells.set(c, { x: (lx + rx) / 2, y: (ly + ry) / 2 });

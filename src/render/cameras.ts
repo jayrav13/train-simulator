@@ -10,6 +10,8 @@ const FAR = 120;
 const [BEHIND, AHEAD, ASIDE] = [16, 18, 2.4];
 /** Its height there above the focus, which is under every deck, m */
 const UNDER = 2.9;
+/** And at least this far below the ceiling of a low hall, m */
+const HEADROOM = 0.55;
 /** About how far the middle of the locomotive is behind its nose, m */
 const MIDDLE = 10;
 /** A view this far above the focus, and looking down steeply or from beyond FAR, passes over instead, m */
@@ -36,6 +38,7 @@ export class Cameras {
   private low = -1;
   private lowAhead = -BEHIND;
   private lowSide = 0;
+  private lowUp = UNDER;
   private over = false;
   private spot: { s: number; position: THREE.Vector3 } | null = null;
   private readonly focus = new THREE.Vector3();
@@ -98,8 +101,12 @@ export class Cameras {
     const bore = this.sight.bore([rail.x, rail.y, 0]);
     const side = bore ? (bore[1] - rail.y) * fx - (bore[0] - rail.x) * fy : THREE.MathUtils.clamp(wanted[1], -ASIDE, ASIDE);
     this.lowSide = anew ? side : this.lowSide + (side - this.lowSide) * (1 - Math.exp(-3 * dt));
-    const low: Offset = [this.lowAhead, astray + this.lowSide, Math.min(wanted[2], UNDER)];
     const at = ([u, v, w]: Offset): Place => [focus[0] + fx * u - fy * v, focus[1] + fy * u + fx * v, focus[2] + w];
+    // Where a hall is low, at the train or where the camera will be, it keeps below the ceiling.
+    const roof = Math.min(this.sight.ceiling(focus) ?? Infinity, this.sight.ceiling(at([this.lowAhead, astray + this.lowSide, 0])) ?? Infinity);
+    const under = Math.min(UNDER, roof - focus[2] - HEADROOM);
+    this.lowUp = anew ? under : this.lowUp + (under - this.lowUp) * (1 - Math.exp(-3 * dt));
+    const low: Offset = [this.lowAhead, astray + this.lowSide, Math.min(wanted[2], this.lowUp)];
     // Going between under and over is not begun while a bridge is straight above or below.
     const part = () => at([0, 1, 2].map((i) => wanted[i] + (low[i] - wanted[i]) * Math.max(this.low, 0)) as Offset);
     const shown = part();

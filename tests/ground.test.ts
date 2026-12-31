@@ -1,11 +1,13 @@
 import * as THREE from 'three';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { REGIONS } from '../src/regions';
 import { keepOnCard } from '../src/render/free';
 import { Ground } from '../src/render/ground';
 import type { Part } from '../src/render/sections';
 import { World } from '../src/render/world';
 import { readRegion } from './world';
+
+afterEach(() => { vi.restoreAllMocks(); });
 
 it.each(REGIONS)('$name: draws every square of land, also once the graphics card has the first', ({ id }) => {
   const { file, line, squares } = readRegion(id);
@@ -149,4 +151,33 @@ it('has the pictures of streets on the graphics card before they can be seen, an
   const square = squares.find((s) => s.ground.some(({ key }) => inner.chunks.find((c) => c.key === key)?.painted))!;
   ground.leave(square);
   for (const { key } of square.ground) expect(inner.chunks.find((c) => c.key === key)).toMatchObject({ painted: null, streets: { value: inner.none } });
+});
+
+it('lets go of each photo only once the graphics card has it, and never asks for it to be sent again', async () => {
+  const { file, line } = readRegion('new-jersey');
+  const { nx, ny } = file.terrain.far;
+  class Bitmap { open = true; close() { this.open = false; } }
+  vi.spyOn(THREE.ImageBitmapLoader.prototype, 'loadAsync').mockImplementation(() => Promise.resolve(new Bitmap() as unknown as ImageBitmap));
+  /** What three.js goes by: a picture is sent again if its source has a newer version than the one on the card. */
+  const sent = new Map<THREE.Texture['source'], number>();
+  const renderer = {
+    capabilities: { getMaxAnisotropy: () => 1 },
+    initTexture: ({ source }: THREE.Texture) => {
+      expect(sent.has(source)).toBe(false);
+      expect((source.data as Bitmap).open).toBe(true);
+      sent.set(source, source.version);
+    },
+  } as unknown as THREE.WebGLRenderer;
+  const ground = await Ground.create({ region: 'new-jersey', file, line, far: new Float32Array(nx * ny), photo: new Blob() } as Parameters<typeof Ground.create>[0], renderer);
+  const { x, y } = Object.values(file.tracks)[0];
+  for (let i = 0; i < x.length / 8; i += 40) {
+    ground.update(new THREE.Vector3(x[i], 0, -y[i]));
+    await new Promise((r) => { setTimeout(r); });
+  }
+  expect(sent.size).toBeGreaterThan(20);
+  const worn = ground.materials.map((m) => m.map!.source);
+  expect(new Set(worn).size).toBeGreaterThan(5);
+  for (const source of [...worn, (ground.far.material as THREE.MeshStandardMaterial).map!.source]) expect(sent.get(source)).toBe(source.version);
+  for (const source of sent.keys()) expect((source.data as Bitmap).open).toBe(false);
+  ground.dispose();
 });

@@ -46,8 +46,8 @@ export class DoneScreen {
       if (this.dialog.returnValue === 'retry') retry();
       else if (this.dialog.returnValue === 'menu') menu();
     });
-    // Escape held down to leave Career closes Career only.
-    this.dialog.addEventListener('keydown', (e) => { if (e.code === 'Escape' && e.repeat) e.preventDefault(); });
+    // Escape held down to leave Career closes Career only. On the window, as Safari gives a clicked button no focus and the key may then go to the page.
+    addEventListener('keydown', (e) => { if (this.dialog.open && e.code === 'Escape' && e.repeat) e.preventDefault(); });
     this.dialog.querySelector('[data-done=career]')!.addEventListener('click', career);
   }
 

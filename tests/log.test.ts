@@ -37,7 +37,7 @@ it('says when each message came, where, and how long it stayed', () => {
   at(63.5, 'Brake to 47% to reach 105 mph');
   at(64, '');
   const lines = log.text.trim().split('\n');
-  expect(lines[0]).toContain('Log on. about');
+  expect(lines[0]).toMatch(/^== Log on \d{4}-.*Z\. about/);
   expect(lines[1]).toContain('New Carrollton to Odenton');
   const messages = lines.filter((l) => l.includes('message'));
   expect(messages).toHaveLength(3);
@@ -73,6 +73,32 @@ it('is still there and still on after a reload, and stays when switched off', ()
   again.toggle();
   expect(new Log(() => 'about', storage).on).toBe(false);
   expect(store.get('train-simulator.log.v1')).toContain('Hello');
+});
+
+it('forgets what is older than 30 days when the page opens, also when it is off', () => {
+  const { storage, sim, store } = setup();
+  const day = 86400e3;
+  const start = Date.UTC(2027, 0, 1);
+  let now = start;
+  const open = () => new Log(() => 'about', storage, () => now);
+  const first = open();
+  first.toggle();
+  first.begin(sim);
+  first.note('old');
+  now += 20 * day;
+  first.begin(sim); // the same page, left open
+  first.note('newer');
+  first.toggle();
+  now = start + 29 * day;
+  expect(open().text).toContain('| old');
+  now = start + 31 * day;
+  const left = open().text;
+  expect(left).not.toContain('| old');
+  expect(left).toContain('| newer');
+  expect(store.get('train-simulator.log.v1')).toBe(left);
+  now = start + 51 * day;
+  expect(open().text).toBe('');
+  expect(store.size).toBe(0);
 });
 
 it('drops the oldest lines, and works without storage', () => {

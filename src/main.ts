@@ -46,7 +46,7 @@ const PATIENCE = 10_000;
 const status = document.querySelector<HTMLElement>('#status')!;
 const loading = new Loading();
 
-const log = new Log(() => `Version ${VERSION} ${COMMIT.slice(0, 7) || 'development'}, ${new Date().toISOString()}, window ${innerWidth} × ${innerHeight}, ${navigator.userAgent}`);
+const log = new Log(() => `Version ${VERSION} ${COMMIT.slice(0, 7) || 'development'}, window ${innerWidth} × ${innerHeight}, ${navigator.userAgent}`);
 addEventListener('error', (e) => log.note(`error: ${e.message}`));
 addEventListener('unhandledrejection', (e) => log.note(`error: ${String(e.reason)}`));
 addEventListener('pagehide', () => { if (log.on) log.flush(); });

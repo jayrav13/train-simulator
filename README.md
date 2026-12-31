@@ -74,7 +74,7 @@ Each trip scores up to 100: time 40, smooth ride 30, stop 30. It ends when the t
 
 ## Debug log
 
-Menu → Debug log writes down what the screen says, limits, keys, stutters and errors, with the time, place, speed and levers (`src/ui/log.ts`). It is off until switched on, holds 3,000 lines in local storage under `train-simulator.log.v1`, and can be copied or saved from the menu. Attach it to an issue when asking for help.
+Menu → Debug log writes down what the screen says, limits, keys, stutters and errors, with the time, place, speed and levers (`src/ui/log.ts`). It is off until switched on, holds 3,000 lines in local storage under `train-simulator.log.v1`, forgets what is older than 30 days when the page opens, and can be copied or saved from the menu. Attach it to an issue when asking for help.
 
 ## Scenery
 

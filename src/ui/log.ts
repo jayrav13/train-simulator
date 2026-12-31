@@ -6,6 +6,8 @@ const KEY = 'train-simulator.log.v1';
 const ON = 'train-simulator.log.on';
 /** The oldest lines go first, to leave room for saved trips */
 const LINES = 3000;
+/** Older parts go when the page opens, days */
+export const LOG_DAYS = 30;
 /** How often it is written to storage, and how often it says where the train is when nothing else happens, s */
 const [FLUSH, BEAT] = [2, 10];
 /** A frame this long is noticed as a stutter, s */
@@ -16,6 +18,17 @@ export type Shown = Record<string, string>;
 
 /** Percentages and distances change all the time within one message; a new speed is a new message. */
 const same = (text: string) => text.replace(/\d+(\.\d+)?(%| mi?\b)/g, '#');
+
+/** Without the parts that are too old. A part runs from one line with a date to the next. */
+function recent(lines: string[], now: number) {
+  const dated = lines.map((l) => (l.startsWith('== ') ? Date.parse(/\d{4}-\d\d-\d\dT[\d:.]+Z/.exec(l)?.[0] ?? '') : NaN));
+  // What comes before the first date is at least as old as that.
+  let old = dated.find((d) => !Number.isNaN(d))! < now - LOG_DAYS * 86400e3;
+  return lines.filter((_, i) => {
+    if (!Number.isNaN(dated[i])) old = dated[i] < now - LOG_DAYS * 86400e3;
+    return !old;
+  });
+}
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 
@@ -31,12 +44,18 @@ export class Log {
   refused = false;
 
   /** `about` describes the build and the browser, for the first line of each part. */
-  constructor(private readonly about: () => string, private readonly storage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = () => localStorage) {
+  constructor(
+    private readonly about: () => string,
+    private readonly storage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = () => localStorage,
+    private readonly now: () => number = Date.now,
+  ) {
     try {
-      this.lines = (this.storage().getItem(KEY) ?? '').split('\n').filter(Boolean);
+      const kept = (this.storage().getItem(KEY) ?? '').split('\n').filter(Boolean);
+      this.lines = recent(kept, this.now());
+      if (this.lines.length < kept.length) this.flush();
       this.enabled = this.storage().getItem(ON) !== null;
     } catch { /* Nothing kept from before */ }
-    if (this.enabled) this.add(`== Page opened. ${this.about()}`);
+    if (this.enabled) this.add(`== Page opened ${this.date()}. ${this.about()}`);
   }
 
   get on() { return this.enabled; }
@@ -47,7 +66,7 @@ export class Log {
   toggle() {
     this.enabled = !this.enabled;
     this.up.clear();
-    this.add(this.enabled ? `== Log on. ${this.about()}` : '== Log off');
+    this.add(this.enabled ? `== Log on ${this.date()}. ${this.about()}` : '== Log off');
     if (this.enabled && this.sim) this.describe(this.sim);
     try {
       if (this.enabled) this.storage().setItem(ON, '1');
@@ -60,6 +79,8 @@ export class Log {
     this.lines = [];
     this.flush();
   }
+
+  private date() { return new Date(this.now()).toISOString(); }
 
   private add(line: string) {
     this.lines.push(line.replace(/\s*\n\s*/g, ' '));
@@ -83,7 +104,7 @@ export class Log {
   }
 
   private describe({ route, trip, origin, destination }: Simulation) {
-    this.add(`== Trip: ${origin.name} to ${destination.name}, ${trip.open ? 'open' : `${trip.calls.length} stops`}, track ${route.data.track}`);
+    this.add(`== Trip ${this.date()}: ${origin.name} to ${destination.name}, ${trip.open ? 'open' : `${trip.calls.length} stops`}, track ${route.data.track}`);
     this.add('   clock | to go | speed | limits, track and signal | power, brake, loco brake | what happened');
   }
 

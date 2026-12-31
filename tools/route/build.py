@@ -20,7 +20,7 @@ import shapely
 import tifffile
 from PIL import Image
 from pyproj import Transformer
-from scipy.interpolate import make_smoothing_spline, splev, splprep
+from scipy.interpolate import CubicSpline, make_smoothing_spline, splev, splprep
 from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates
 from scipy.spatial import cKDTree
 from shapely import LineString, Point, Polygon, make_valid, unary_union
@@ -366,6 +366,44 @@ def smooth_plan(p):
     return q, (dx * ey - dy * ex) / np.hypot(dx, dy) ** 3
 
 
+def weld(q, curv, host, shared):
+    """Lay the path of trains exactly on the track they use, where it is the same on the map: each is smoothed by itself,
+    which leaves them some decimetres apart in curves. `shared` is that part of the map."""
+    def fine(t):
+        s = np.arange(len(t)) * STEP
+        return CubicSpline(s, t)(np.arange(0, s[-1] + 0.01, 0.5))
+    path, track = fine(q), fine(host["q"])
+    total = chainage(track)
+    # The closest place on the track: on the pieces to either side of its closest point.
+    k = np.clip(cKDTree(track).query(path)[1], 1, len(track) - 2)
+    options = []
+    for a in (k - 1, k):
+        d = track[a + 1] - track[a]
+        u = np.clip(((path - track[a]) * d).sum(1) / (d * d).sum(1), 0, 1)
+        options.append((np.hypot(*(track[a] + d * u[:, None] - path).T), total[a] + u * np.hypot(*d.T)))
+    on = np.where(options[0][0] < options[1][0], options[0][1], options[1][1])
+    off = np.minimum(options[0][0], options[1][0])
+    area = shared.buffer(1.5)
+    shapely.prepare(area)
+    same = off < 1.5
+    same[same] = shapely.contains_xy(area, *path[same].T)
+    keep, weight = np.ones(len(path), bool), np.zeros(len(path))
+    for a, b in np.flatnonzero(np.diff(np.concatenate([[0], same.astype(int), [0]]))).reshape(-1, 2):
+        i = np.arange(a, b)
+        # Eased in over 40 m from where they part, but not at the end of the line.
+        near = np.minimum(i - a if a else np.inf, b - 1 - i if b < len(path) else np.inf)
+        u = np.clip(near / 80, 0, 1)
+        weight[a:b] = u * u * (3 - 2 * u)
+        keep[a:b] = (on[a:b] > 0.01) & (on[a:b] < total[-1] - 0.01)
+    to = np.column_stack([np.interp(on, total, track[:, k]) for k in (0, 1)])
+    s = np.arange(len(path)) * 0.5
+    bend = np.interp(s, np.arange(len(curv)) * STEP, curv) * (1 - weight) + np.interp(on, np.arange(len(host["curv"])) * STEP, host["curv"]) * weight
+    path = (path + (to - path) * weight[:, None])[keep]
+    arc = chainage(path)
+    at = np.arange(0, arc[-1], STEP)
+    return CubicSpline(arc, path)(at), np.interp(at, arc, bend[keep])
+
+
 def read_grid(name):
     a = tifffile.imread(CACHE / name).astype(float)
     a[(a < -1000) | (a > 1000)] = np.nan
@@ -637,6 +675,11 @@ def main():
         ends = np.column_stack([np.interp([lo, hi], rs, raw[:, k]) for k in (0, 1)])
         clip = np.vstack([ends[:1], raw[(rs > lo) & (rs < hi)], ends[1:]])
         q, curv = smooth_plan(clip)
+        for host in tracks.values() if ref in paths else []:
+            places = {n: p for w in host["ways"] for n, p in zip(w["nodes"], geometry(w))}
+            both = [LineString([places[n] for n in e]) for e in host["edges"] & edges if all(n in places for n in e)]
+            if both:
+                q, curv = weld(q, curv, host, shapely.unary_union(both))
         s = np.arange(len(q)) * STEP
         shift = nearest_s(clip, q[::4])[:, 1].max()
 
@@ -698,7 +741,7 @@ def main():
         # Where a path crosses over, its own line is the track, so that wheels and rails agree.
         for t in paths.values():
             off = tree.query(t["q"])[0]
-            alone = np.min([nearest_s(m["q"], t["q"])[:, 1] for m in tracks.values()], axis=0) > 0.12
+            alone = np.min([nearest_s(m["q"], t["q"])[:, 1] for m in tracks.values()], axis=0) > 0.05
             for a, b in np.flatnonzero(np.diff(np.concatenate([[0], alone, [0]]))).reshape(-1, 2):
                 a, b = max(a - 3, 0), min(b + 3, len(off))
                 sides.append({"q": t["q"][a:b], "z": t["z"][a:b] - 0.03, "bridge": t["bridge"][a:b], "spans": []})

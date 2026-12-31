@@ -57,6 +57,35 @@ describe.each(REGIONS)('$name', ({ id }) => {
     }
   });
 
+  it('has trains that change tracks run on drawn rails all the way', () => {
+    const rails = [...Object.values(file.tracks), ...line.sides];
+    const near = new Map<string, [number, number, number, number][]>();
+    for (const t of rails) {
+      for (let i = 1; i < t.x.length; i++) {
+        const key = `${Math.floor(t.x[i] / 20)}_${Math.floor(t.y[i] / 20)}`;
+        near.set(key, [...(near.get(key) ?? []), [t.x[i - 1], t.y[i - 1], t.x[i], t.y[i]]]);
+      }
+    }
+    const off: string[] = [];
+    for (const p of Object.values(file.paths ?? {})) {
+      p.x.forEach((x, i) => {
+        const y = p.y[i];
+        let best = Infinity;
+        for (const a of [-1, 0, 1]) {
+          for (const b of [-1, 0, 1]) {
+            for (const [ax, ay, bx, by] of near.get(`${Math.floor(x / 20) + a}_${Math.floor(y / 20) + b}`) ?? []) {
+              const [dx, dy] = [bx - ax, by - ay];
+              const u = Math.min(Math.max(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy), 0), 1);
+              best = Math.min(best, Math.hypot(ax + u * dx - x, ay + u * dy - y));
+            }
+          }
+        }
+        if (best > 0.06) off.push(`${i * file.step}: ${best.toFixed(2)} m`);
+      });
+    }
+    expect(off).toEqual([]);
+  });
+
   it('has no gaps between neighbouring chunks', () => {
     let worst = 0;
     for (const [kx, ky] of keys) {

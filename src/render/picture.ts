@@ -181,7 +181,8 @@ export class Picture {
     this.levels.forEach((t, i) => t.setSize(half(width, i + 1), half(height, i + 1)));
   }
 
-  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+  /** Says whether it worked. If not, the last picture stays on the screen. */
+  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera): boolean {
     const { renderer, hdr, open: [a, b], levels } = this;
     const draw = (quad: FullScreenQuad, to: THREE.WebGLRenderTarget | null) => {
       renderer.setRenderTarget(to);
@@ -194,7 +195,7 @@ export class Picture {
       renderer.render(scene, camera);
     });
     renderer.autoClear = false;
-    if (!drawn) return; // The last picture stays on the screen.
+    if (!drawn) return false;
 
     const o = uniforms(this.occlusion);
     const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
@@ -226,5 +227,6 @@ export class Picture {
     }
     draw(this.finish, null);
     renderer.autoClear = true;
+    return true;
   }
 }

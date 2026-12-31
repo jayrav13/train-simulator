@@ -14,6 +14,7 @@ import { SignalsView } from './render/signals-view';
 import { buriedIn } from './render/tunnels';
 import { StopMarker } from './render/stop-marker';
 import { Sky } from './render/sky';
+import { Still } from './render/still';
 import { TrainView } from './render/train-view';
 import { soak } from './render/wet';
 import { World, type Attempt } from './render/world';
@@ -26,6 +27,7 @@ import { Clock, RATES, STALL } from './sim/clock';
 import { SCORE } from './sim/config';
 import { Driver } from './sim/driver';
 import { Simulation } from './sim/simulation';
+import { arrivalOf } from './ui/arrival';
 import { Career } from './ui/career';
 import { CareerPage } from './ui/career-page';
 import { DoneScreen, TurnScreen } from './ui/done';
@@ -104,8 +106,9 @@ async function main() {
   const careerPage = new CareerPage(career, REGIONS, (journey) => {
     careerPage.close();
     chooser.leave();
+    done.leave();
     drive(journey);
-  }, () => !!run && !run.sim.score?.result, () => { if (chooser.open) chooser.renew(); });
+  }, () => !!run && !run.sim.score?.result, () => { if (chooser.open) chooser.renew(); else done.renew(); });
 
   /** The region in use. */
   interface Place { region: Region; file: RouteFile; world: World; supports: [number, number][]; covers: { at: [number, number]; half: number }[]; tracks: Tracks; buried: (x: number, y: number) => boolean }
@@ -191,7 +194,7 @@ async function main() {
     run = { sim, view, leader, signals, marker, group, choice, cues: new Cues(sim), listener: new Listener(sim, covers.map(({ at, half }) => {
       const [s] = route.locate([at]);
       return [s - half, s + half];
-    })), reported: false, turned: false };
+    })), reported: false, saved: null, turned: false };
     pause(false);
     if (loading.open) {
       // Draw it unseen until the ground photos around the train have arrived.
@@ -213,6 +216,8 @@ async function main() {
     choice: Journey; cues: Cues; listener: Listener;
     /** Whether the score has been shown and saved */
     reported: boolean;
+    /** Its id in Career, once it is there */
+    saved: string | null;
     /** Whether a run back has been offered since the train last came to the end of the line */
     turned: boolean;
   };
@@ -236,16 +241,23 @@ async function main() {
     history.replaceState(null, '', open ? location.pathname : writeAddress(run!.choice, auto));
   }, (journey) => openCareer(journey));
   const openMenu = () => { if (run!.sim.score?.result || run!.sim.atEnd) chooser.next(run!.choice); else chooser.change(); };
-  const done = new DoneScreen(() => begin(run!.choice), openMenu);
+  const done = new DoneScreen(() => begin(run!.choice), openMenu, () => {
+    const { choice, saved } = run!;
+    careerPage.show(choice, saved ? { trip: saved } : { station: choice.to });
+  });
   const turn = new TurnScreen(() => begin(nextTrip(regionOf(run!.choice.region), run!.choice)), openMenu);
-  const finish = ({ sim, choice }: Run) => {
+  const finish = (finished: Run) => {
+    const { sim, choice } = finished;
     const { pattern } = choice;
     const result = sim.score?.result;
     // Open mode has no score to save.
     if (!result || pattern === 'open') return;
-    const best = career.look().best(choice);
-    if (!sim.assisted) career.add({ ...choice, pattern, at: new Date().toISOString(), train: 'acs-64-amfleet', rail: sim.train.rail, rules: SCORE.rules, result });
-    done.show(choice, result, best, !sim.assisted);
+    const at = new Date().toISOString();
+    if (!sim.assisted) finished.saved = career.add({ ...choice, pattern, at, train: 'acs-64-amfleet', rail: sim.train.rail, rules: SCORE.rules, result });
+    const trip = { region: regionOf(choice.region), journey: choice, result, metres: sim.destination.mark - sim.origin.mark, at, id: finished.saved };
+    done.show(() => arrivalOf(trip, career.look(), career.problem));
+    log.note(`arrived: ${result.total}, time ${result.time}, ride ${result.smooth}, stop ${result.stop}${finished.saved ? '' : ', not saved'}`);
+    if (log.on) log.flush();
   };
   const openCareer = (choice = run!.choice) => {
     careerPage.show(choice);
@@ -441,6 +453,11 @@ async function main() {
   addEventListener('resize', resize);
   resize();
 
+  /** While the trip stands still, only what changes is drawn. */
+  const still = new Still();
+  // Whatever the player does may change the picture, such as a setting. Before anything else hears of it.
+  for (const event of ['resize', 'keydown', 'click', 'input', 'change', 'wheel', 'focus', 'pageshow', 'visibilitychange']) addEventListener(event, () => still.wake(), { capture: true, passive: true });
+
   let last = performance.now();
   let fps = 60;
 
@@ -500,14 +517,15 @@ async function main() {
     const { world } = place;
     attempt('stop marker', () => marker.update(sim, camera.position));
     attempt('sky', () => sky.update(train.rail, camera.position, train.time, world.depth(camera.position)));
-    world.update(camera.position, cameras.subject, loading.open, sim, attempt);
+    if (world.update(camera.position, cameras.subject, loading.open, sim, attempt)) still.wake();
     const horn = running && keyboard.holding('KeyF');
     hud.update(sim, fps, { horn, bell: run.listener.bell, rate: clock.rate });
     if (running) log.watch(hud.shown, real);
     signalPanel.update(sim);
     attempt('map', () => lineMap.update(real, covered));
     sound(attempt, sounds, () => cues.next(clock.rate), () => (running ? listener.next(ear(), horn, world.bells.values(), clock.rate) : null));
-    picture.render(scene, camera);
+    // Behind the loading page it is drawn too: that puts everything on the graphics card.
+    if (still.needs(running || loading.open, camera, now) && !picture.render(scene, camera)) still.wake();
   };
   renderer.setAnimationLoop(frame);
   // Chrome can stop drawing a tab without calling it hidden, and the last horn would go on.
@@ -522,7 +540,7 @@ async function main() {
         get world() { return run!.sim; },
         get train() { return run!.sim.train; },
         fit: misfits,
-        cameras, sounds, lineMap, renderer, camera, scene, picture, sky,
+        cameras, sounds, lineMap, renderer, camera, scene, picture, sky, still,
         /**
          * Let the scripted driver finish the trip while timing every frame, including the graphics
          * card's work, which the browser's own frame rate hides. Runs `rate` times faster than life,
@@ -538,6 +556,7 @@ async function main() {
           const rows: { s: number; ms: number; calls: number; triangles: number }[] = [];
           while (!sim.score?.result && !sim.atEnd && run!.sim === sim && performance.now() < end) {
             const start = performance.now();
+            still.wake(); // Every frame counts here.
             frame(last + (rate * 1000) / 60);
             gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
             const { calls, triangles } = renderer.info.render;

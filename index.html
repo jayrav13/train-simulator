@@ -157,20 +157,19 @@
       <footer><p data-trips="about" aria-live="polite"></p><button type="button" data-trips="back">Back to the train</button><button class="main" type="submit">Start</button></footer>
     </form>
   </dialog>
-  <dialog id="done" aria-labelledby="done-title">
-    <form method="dialog">
-      <h1 id="done-title" tabindex="-1"></h1>
-      <p class="total"><b data-done="total"></b> <span>out of 100</span></p>
-      <p class="note" data-done="best"></p>
-      <dl>
-        <div><dt>Time</dt><dd><b data-done="time"></b><div class="time"><s data-done="timeBar"></s></div><span data-done="timeNote"></span></dd></div>
-        <div><dt>Smooth ride</dt><dd><b data-done="smooth"></b><div class="time"><s data-done="smoothBar"></s></div><span data-done="smoothNote"></span></dd></div>
-        <div><dt>Stop</dt><dd><b data-done="stop"></b><div class="time"><s data-done="stopBar"></s></div><span data-done="stopNote"></span></dd></div>
-      </dl>
-      <table data-done="stops" hidden></table>
+  <dialog id="done" aria-labelledby="done-title" aria-describedby="done-result">
+    <div class="sheet" data-done="sheet">
+      <div class="top">
+        <header><h1 id="done-title" tabindex="-1"></h1><p data-done="about"></p></header>
+        <div class="result" id="done-result"><p class="total" role="img" data-done="total"></p><div><p class="rank" data-done="rank"></p><p class="note" data-done="note"></p></div></div>
+      </div>
+      <p class="note" data-done="warning" hidden></p>
+      <div data-done="line"></div>
+      <div class="under"><dl data-done="parts"></dl><div data-done="past"></div></div>
+      <p class="tip" data-done="tip"></p>
       <p class="drive" data-done="drive"></p>
-      <footer><button value="drive">Drive on</button><button value="retry">Retry</button><button class="main" value="menu">Main menu</button></footer>
-    </form>
+    </div>
+    <form method="dialog"><footer><button type="button" data-done="career">See in Career</button><button value="drive">Drive on</button><button value="retry">Retry</button><button class="main" value="menu">Main menu</button></footer></form>
   </dialog>
   <dialog id="turn" aria-labelledby="turn-title">
     <form method="dialog">

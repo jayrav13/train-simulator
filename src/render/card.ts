@@ -26,8 +26,8 @@ export class Card {
     root.traverseVisible((o) => { if (o instanceof THREE.Mesh && o.frustumCulled) this.waiting.push(o); });
   }
 
-  /** Choose what goes with the next picture. */
-  next(hidden: boolean) {
+  /** Choose what goes with the next picture. Says whether anything does. */
+  next(hidden: boolean): boolean {
     for (const m of this.drawn) m.frustumCulled = true;
     this.drawn = [];
     let sum = 0;
@@ -42,5 +42,6 @@ export class Card {
       this.drawn.push(m);
     }
     this.waiting.splice(0, taken);
+    return this.drawn.length > 0;
   }
 }

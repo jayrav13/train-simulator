@@ -13,6 +13,8 @@ const UNLOAD = 1700;
 const AT_ONCE = 4;
 /** Beyond that a small photo stands in for the sharp one, out to here, m. */
 const SMALL = [4200, 4800];
+/** A photo that did not arrive is asked for again after so many seconds, each time later, and then no more until the camera comes back here or the browser is online again. */
+const AGAIN = [3, 10, 30, 90, 270];
 /** Drawn streets give way to those in the photo between these distances, as cars and shadows matter less there, m */
 const STREETS = [260, 600];
 /** Their pictures go to the graphics card when the edge of their chunk is this near, m: about 2 s before the first can be seen, at 125 mph and 2x */
@@ -32,10 +34,11 @@ interface Chunk {
   streets: { value: THREE.Texture };
   /** The picture for that, until the camera is near */
   painted: THREE.Texture | null;
+  /** The sharp one is on its way, and the small one */
   loading: boolean;
-  /** The small one is on its way, or missing */
   fetching?: boolean;
-  failed?: boolean;
+  /** Those that did not arrive: how often, and when to ask again, ms */
+  lost: { [kind in 'photo' | 'small']?: { times: number; again: number } };
 }
 
 /** Regular grids of the same size share their triangles and texture coordinates. */
@@ -313,6 +316,8 @@ export class Ground {
   private readonly mouths: ReturnType<typeof mouthsOf>;
   private busy = 0;
   private closed = false;
+  /** Whether something looks different since this was last set to false */
+  changed = false;
   /** Whether every chunk near the camera has its sharp photo and its streets */
   sharp = false;
   private readonly size: number;
@@ -352,7 +357,7 @@ export class Ground {
       const centre = toScene((kx + 0.5) * chunk, (ky + 0.5) * chunk, 0);
       const streets = { value: this.none as THREE.Texture };
       const entry: Chunk = {
-        key: `${kx}_${ky}`, centre, material: material(base, this.detail, streets, chunk), cell: cells[i], base, streets, painted: null, photo: null, small: null, loading: false,
+        key: `${kx}_${ky}`, centre, material: material(base, this.detail, streets, chunk), cell: cells[i], base, streets, painted: null, photo: null, small: null, loading: false, lost: {},
       };
       this.chunks.push(entry);
       this.byKey.set(entry.key, entry);
@@ -390,7 +395,11 @@ export class Ground {
     this.gaps = new THREE.Mesh(between, this.far.material);
     this.far.add(this.gaps);
     keepOnCard(this.far);
+    globalThis.addEventListener?.('online', this.online);
   }
+
+  /** What was lost while the connection was down is worth asking for at once. */
+  private readonly online = () => { for (const c of this.chunks) c.lost = {}; };
 
   /** Every material, whether in use now or not */
   get materials() { return this.chunks.map((c) => c.material); }
@@ -462,6 +471,7 @@ export class Ground {
 
   dispose() {
     this.closed = true;
+    globalThis.removeEventListener?.('online', this.online);
     this.detail.dispose();
     for (const c of this.chunks) {
       c.base.dispose();
@@ -542,7 +552,13 @@ export class Ground {
     this.send(next.painted);
     next.streets.value = next.painted;
     next.painted = null;
+    this.changed = true;
     return true;
+  }
+
+  private wear(c: Chunk, photo: THREE.Texture) {
+    c.material.map = photo;
+    this.changed = true;
   }
 
   /** Load sharp photos around the camera, nearest first, and drop those left behind. */
@@ -552,27 +568,41 @@ export class Ground {
     let waiting = this.pave(eye);
     let blurred: Chunk | null = null;
     let rough = SMALL[0];
+    const now = performance.now();
+    const due = (lost?: { again: number }) => !lost || now >= lost.again;
     for (const c of this.chunks) {
       const d = Math.hypot(c.centre.x - eye.x, c.centre.z - eye.z);
       if (c.photo && d > UNLOAD) {
-        c.material.map = c.small ?? c.base;
+        this.wear(c, c.small ?? c.base);
         this.unload(c.photo);
         c.photo = null;
       }
       if (c.small && d > SMALL[1]) {
-        c.material.map = c.base;
+        this.wear(c, c.base);
         this.unload(c.small);
         c.small = null;
       }
-      if (!c.small && !c.fetching && d < rough) { rough = d; blurred = c; }
-      if (!c.photo && !c.failed && d < LOAD) waiting = true;
-      if (!c.photo && !c.loading && d < best) { best = d; next = c; }
+      if (d > UNLOAD) delete c.lost.photo;
+      if (d > SMALL[1]) delete c.lost.small;
+      if (!c.small && !c.fetching && d < rough && due(c.lost.small)) { rough = d; blurred = c; }
+      // A trip does not wait for what failed once.
+      if (!c.photo && !c.lost.photo && d < LOAD) waiting = true;
+      if (!c.photo && !c.loading && d < best && due(c.lost.photo)) { best = d; next = c; }
     }
     this.sharp = !waiting;
     // One start per frame keeps uploads from bunching together.
     if (this.busy >= AT_ONCE) return;
     if (next) void this.sharpen(next);
     else if (blurred) void this.fetchSmall(blurred);
+  }
+
+  /** A photo did not arrive. A file that is not there at all looks the same, so the tries come to an end. */
+  private miss(c: Chunk, kind: 'photo' | 'small', error: unknown) {
+    if (this.closed) return;
+    const times = (c.lost[kind]?.times ?? 0) + 1;
+    const pause = AGAIN[times - 1] ?? Infinity;
+    c.lost[kind] = { times, again: performance.now() + pause * 1000 };
+    console.warn(`No ${kind === 'small' ? 'small' : 'aerial'} photo for ${c.key}, try ${times}. ${pause < Infinity ? `Again in ${pause} s` : 'Not asking again'}`, error);
   }
 
   private async fetchSmall(c: Chunk) {
@@ -583,10 +613,11 @@ export class Ground {
       if (this.closed) { this.unload(small); return; }
       this.give(small);
       c.small = small;
-      if (!c.photo) c.material.map = small;
+      if (!c.photo) this.wear(c, small);
       c.fetching = false;
     } catch (e) {
-      console.error(`No small photo for ${c.key}`, e);
+      c.fetching = false;
+      this.miss(c, 'small', e);
     } finally {
       this.busy--;
     }
@@ -600,12 +631,11 @@ export class Ground {
       if (this.closed) { this.unload(photo); return; }
       this.give(photo);
       c.photo = photo;
-      c.material.map = c.photo;
+      this.wear(c, photo);
       c.loading = false;
     } catch (e) {
-      // Leave it marked as loading so a missing file is not requested every frame.
-      c.failed = true;
-      console.error(`No aerial photo for ${c.key}`, e);
+      c.loading = false;
+      this.miss(c, 'photo', e);
     } finally {
       this.busy--;
     }

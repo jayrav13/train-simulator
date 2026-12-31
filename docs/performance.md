@@ -49,12 +49,12 @@ Numbers are from one strong computer (Apple M5 Max, headless Chrome, 1440 × 800
 **Built while driving**
 - Every step stays below about 4 ms, also the first one, on the largest squares of New Jersey (`60_61`, `49_57`, `25_30`, `48_56`). Lazy `made ??=` and `get(...)` hide long first steps: `stepwise` in `geometry.ts` cuts them up.
 - At most one picture drawn on a canvas in a step. No `fillRect` for each pixel: use `ImageData`.
-- In `paint` in `streets.ts`, `getImageData` after every second stroke must stay. Without it the browser draws everything at the end, at once.
+- `distances` in `streets.ts` pauses after every `BREATH` points: that must stay. Streets do not go back to a canvas, which had soft edges and did its drawing all at the end.
 - What a new thing takes the place of goes only when that is in the scene (`added`), not when it is handed over.
 - A part made half and taken away leaves nothing behind.
 
 **Sent to the graphics card**
-- `keepOnCard` empties a shape's lists after they are sent. **What changes later needs `setUsage(THREE.DynamicDrawUsage)` before it is first drawn.** This froze the game once (#166) and passed every test.
+- `keepOnCard` empties a shape's lists after they are sent. **What changes later needs `setUsage(THREE.DynamicDrawUsage)` before it is handed to `World.part`,** as the usage is looked at once, there. This froze the game once (#166) and passed every test.
 - Changing a few numbers in a list of 52 MB cost 11 ms, in one of 1.7 MB hardly anything. What changes belongs in a small list of its own.
 - Shapes used in more than one place go through `share`.
 - An `InstancedMesh` needs `computeBoundingSphere` after its places are set and before `keepOnCard`.
@@ -68,7 +68,7 @@ Numbers are from one strong computer (Apple M5 Max, headless Chrome, 1440 × 800
 
 **Each pixel**
 - A read from a picture in the ground's shader counts for most of the screen. What matters only nearby goes inside the `near` or `drawn` branch, with `textureGrad`.
-- `onBeforeCompile` gives the same text for every chunk, or there is a new program for each.
+- three.js tells programs apart by the source of `onBeforeCompile`, not by the text it makes. A value that differs from one material to the next must be a uniform or be part of `customProgramCacheKey`: otherwise all are drawn with the first one's, and nobody sees a new program.
 - `alphaTest`, `discard` and see-through surfaces over large areas cost more on Apple's cards.
 - Small, flat, glowing and far things cast no shadow: it is drawn twice, and ends at 550 m.
 

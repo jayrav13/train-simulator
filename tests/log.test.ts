@@ -29,6 +29,21 @@ it('writes nothing until it is switched on', () => {
   expect(store.size).toBe(0);
 });
 
+it('tells of faults from before it was switched on, once and with the time they had', () => {
+  const { log, sim } = setup();
+  sim.time = 61;
+  log.fault('drawing failed');
+  expect(log.text).toBe('');
+  sim.time = 90;
+  log.toggle();
+  expect(log.text).toMatch(/^before \| 1:01\.0 \| .* \| drawing failed$/m);
+  log.toggle();
+  log.toggle();
+  log.fault('again');
+  expect(log.text.match(/drawing failed/g)).toHaveLength(1);
+  expect(log.text).toMatch(/^1:30\.0 \| .* \| again$/m);
+});
+
 it('says when each message came, where, and how long it stayed', () => {
   const { log, at } = setup();
   log.toggle();

@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -159,6 +159,97 @@ describe('saved conversations', () => {
     commit(0);
     lastSaved(5);
     expect(warns()).toBe(''); // the newest commit may still be saving
+  });
+
+  it('marks a failure that it cannot log, and leaves no partial copy', () => {
+    const t = setup();
+    write(join(t.project(), 'aaa.jsonl'), said('1', 'x'));
+    t.save();
+    t.git(['config', 'core.hooksPath', '.githooks']);
+    // A log that cannot be written stands for a full disk.
+    rmSync(t.history('saves.log'));
+    mkdirSync(t.history('saves.log/full'), { recursive: true });
+    write(join(t.project(), 'bbb.jsonl'), said('2', 'y'));
+    chmodSync(join(t.project(), 'bbb.jsonl'), 0o000);
+    const r = t.run();
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain('could not copy 1 files');
+    expect(statSync(t.history('last-success')).mtimeMs).toBe(0);
+    expect(readdirSync(t.history('raw'))).toEqual(['aaa.jsonl']);
+    rmSync(t.history('saves.log'), { recursive: true });
+    expect(t.run(['--warn']).stdout).toContain('failed last time');
+  });
+
+  it('keeps every character of prompts in any locale, and takes them from all its worktrees', () => {
+    const t = setup();
+    const outside = t.repo + '-outside';
+    t.git(['commit', '-qm', 'x', '--allow-empty']);
+    t.git(['worktree', 'add', '-q', outside]);
+    const typed = JSON.stringify({ display: 'café → 東京', timestamp: 1, project: outside }) + '\n';
+    write(join(t.project(), 'aaa.jsonl'), said('1', 'naïve'));
+    write(join(t.claude, 'history.jsonl'), typed);
+    const ascii = { LC_ALL: 'en_US.US-ASCII', PYTHONUTF8: '0', PYTHONCOERCECLOCALE: '0' };
+    expect(t.run([], ascii).status).toBe(0);
+    expect(t.run([], ascii).status).toBe(0);
+    expect(read(t.history('prompts.jsonl'))).toBe(typed);
+    expect(read(t.history('readable/aaa.md'))).toContain('naïve');
+  });
+
+  it('rebuilds what has gone from readable, and follows a file that becomes a folder or the reverse', () => {
+    const t = setup();
+    const image = { type: 'image', source: { media_type: 'image/png', data: 'aGk=' } };
+    write(join(t.project(), 'aaa.jsonl'), said('1', [image]));
+    write(join(t.project(), 'one'), 'was a file');
+    write(join(t.project(), 'two/inside'), 'was a folder');
+    t.save();
+    rmSync(t.history('readable/images/aaa-001.png'));
+    rmSync(join(t.project(), 'one'));
+    rmSync(join(t.project(), 'two'), { recursive: true });
+    write(join(t.project(), 'one/inside'), 'now a folder');
+    write(join(t.project(), 'two'), 'now a file');
+    t.save();
+    expect(existsSync(t.history('readable/images/aaa-001.png'))).toBe(true);
+    expect(read(t.history('raw/one/inside'))).toBe('now a folder');
+    expect(read(t.history('raw/two'))).toBe('now a file');
+    const kept = t.older(t.history('raw')).sort();
+    expect(read(t.history('raw', kept[0]!))).toBe('was a file');
+    expect(read(t.history('raw', kept[1]!, 'inside'))).toBe('was a folder');
+  });
+
+  it('counts commits on no branch and cherry-picks, and knows when it never worked', () => {
+    const t = setup();
+    t.git(['config', 'core.hooksPath', '.githooks']);
+    const warns = () => t.run(['--warn']).stdout;
+    const at = (days: number) => ({ GIT_COMMITTER_DATE: `${Math.floor(Date.now() / 1000) - days * 86400} +0000` });
+    const commit = (days: number, message: string) => t.git(['commit', '-qm', message, '--allow-empty'], at(days));
+    const savedDaysAgo = (days: number) => utimesSync(t.history('last-success'), Date.now() / 1000 - days * 86400, Date.now() / 1000 - days * 86400);
+
+    // What the hook leaves: under way, a success from before `last-success`, and a death before any log.
+    write(t.history('last-run.log'), 'Fri Jan 2\n');
+    expect(warns()).toBe('');
+    write(t.history('last-run.log'), "Fri Jan 2\n{} 0 agent logs 3 typed prompts\n");
+    expect(warns()).toBe('');
+    write(t.history('last-run.log'), 'Fri Jan 2\npython3: command not found\n');
+    expect(warns()).toContain('failed last time');
+
+    rmSync(t.history('last-run.log'));
+    write(join(t.project(), 'aaa.jsonl'), said('1', 'x'));
+    commit(9, 'first');
+    t.save();
+    savedDaysAgo(5);
+    t.git(['checkout', '-q', '--detach']);
+    commit(2, 'detached');
+    expect(warns()).toContain('not been saved');
+
+    savedDaysAgo(1.5);
+    expect(warns()).toBe('');
+    t.git(['checkout', '-qb', 'side']);
+    write(join(t.repo, 'f'), 'f');
+    t.git(['add', 'f']);
+    t.git(['commit', '-qm', 'f'], at(8));
+    t.git(['checkout', '-q', 'main']);
+    t.git(['cherry-pick', 'side'], at(0.1));
+    expect(warns()).toContain('not been saved');
   });
 
   it('keeps the log short', () => {

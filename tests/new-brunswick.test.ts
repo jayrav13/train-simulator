@@ -6,6 +6,7 @@ import { make, PARTS } from '../src/render/landmarks/new-brunswick';
 import type { Look } from '../src/render/landmarks/new-brunswick/look';
 import { EDGE, FOUR, HOUSE, ONE, REPLACED, TOP, TWO } from '../src/render/landmarks/new-brunswick/plan';
 import { Site } from '../src/render/landmarks/new-brunswick/site';
+import { clearOrbit, Sight } from '../src/render/sight';
 import { readRegion } from './world';
 
 /** From the middle of a track, m: nothing stands closer from the platforms up, nor below them, where a train is no wider than its steps */
@@ -34,6 +35,8 @@ describe('New Brunswick', () => {
   function close(o: THREE.Object3D) {
     const found = new Set<string>();
     const v = [0, 1, 2].map(() => new THREE.Vector3());
+    // The hands of the clock hang between its boards, which are looked at.
+    if (o instanceof THREE.Group) return [];
     const m = o as THREE.Mesh;
     const pos = m.geometry.getAttribute('position');
     const index = m.geometry.index;
@@ -90,6 +93,18 @@ describe('New Brunswick', () => {
     expect(close(post)).not.toEqual([]);
     post.position.copy(site.at(20, FOUR + 2.2, TOP + 2));
     expect(close(post)).toEqual([]);
+  });
+
+  it('sends camera 1 to the free side of a train below its roofs', () => {
+    const sight = new Sight();
+    sight.add(make({ file, line } as Parameters<typeof make>[0]).sight!);
+    const wanted = { yaw: 0.35, pitch: 0.22, distance: 38 };
+    for (const [u, o, way] of [[-60, 0, 1], [-20, 0, 1], [20, 0, 1], [-40, FOUR, -1], [-65, FOUR, -1]]) {
+      const [x, y, z] = site.route(u, o, 0);
+      const [tx, ty] = site.route(u - way * 5, o, 0);
+      const l = Math.hypot(tx - x, ty - y);
+      expect(clearOrbit(sight, [x, y, z + 2.5], [(tx - x) / l, (ty - y) / l], wanted, false), `at ${u}, ${o}`).toEqual({ ...wanted, yaw: -0.35 });
+    }
   });
 
   it('has its platforms beside the doors of a train', () => {

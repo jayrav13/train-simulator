@@ -112,8 +112,53 @@ export function* roofs(site: Site, look: Look): Making {
 /** Where posters hang on the fence at the back, as pairs of a place and how many. Seeded by hand, as they are in life: in clusters. */
 const POSTERS = { one: [-61, -57.6, -47, -34, -31.4, -28.8, -12, 5, 8, 22, 45, 48, 66, 82], two: [-50, -47, -12, 8, 24, 27, 30, 52, 55, 78, 96] };
 
+/** The hands of the station clock, on both of its faces. They are turned to the time of day where the player is. */
+export class Clock {
+  private hands: { hour: THREE.Object3D; minute: THREE.Object3D }[] = [];
+  private shown = -1;
+
+  /** Makes them anew, at the middle of each face */
+  *make(site: Site, look: Look, u: number, o: number, h: number): Making {
+    this.hands = [];
+    this.shown = -1;
+    const hand = (long: number, wide: number, up: number) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(wide, long, 0.01).translate(0, long * 0.4, up), look.black);
+      m.name = 'New Brunswick clock';
+      return m;
+    };
+    for (const front of [1, -1] as const) {
+      const middle = site.at(u + front * 0.075, o, h);
+      const out = site.at(u + front, o, h).sub(site.at(u, o, h)).setY(0).normalize();
+      const up = new THREE.Vector3(0, 1, 0);
+      const face = new THREE.Group();
+      face.name = 'New Brunswick clock';
+      face.position.copy(middle);
+      face.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(up, out), up, out));
+      const pair = { hour: hand(0.27, 0.05, 0.014), minute: hand(0.38, 0.032, 0.026) };
+      face.add(pair.hour, pair.minute);
+      this.hands.push(pair);
+      this.shown = -1;
+      yield face;
+    }
+  }
+
+  update(eye: THREE.Vector3, centre: THREE.Vector3) {
+    if (!this.hands.length || Math.abs(eye.x - centre.x) > 400 || Math.abs(eye.z - centre.z) > 400) return;
+    const now = new Date();
+    const minute = now.getMinutes();
+    if (minute === this.shown) return;
+    this.shown = minute;
+    for (const { hour, minute: long } of this.hands) {
+      long.rotation.z = (-minute / 30) * Math.PI;
+      hour.rotation.z = -((now.getHours() % 12) / 6 + minute / 360) * Math.PI;
+      // Things in the world keep their place unless told.
+      for (const h of [long, hour]) { h.updateMatrix(); h.matrixWorldNeedsUpdate = true; }
+    }
+  }
+}
+
 /** What hangs, stands and is fixed on the platforms: boards, fences, posters, benches, lamps. */
-export function* furniture(site: Site, look: Look): Making {
+export function* furniture(site: Site, look: Look, hands = new Clock()): Making {
   const kit = new Kit(site.at);
   const benches: THREE.Matrix4[] = [];
   const bins: THREE.Matrix4[] = [];
@@ -173,6 +218,7 @@ export function* furniture(site: Site, look: Look): Making {
     kit.cross(look.sheet, clock + front * 0.075, front > 0 ? [-6, -4] : [-4.98, -2.98], h, front, 0xffffff, uv('slogan'));
   }
   kit.box(look.plain, [clock - 0.06, clock + 0.06], [-6.04, -2.94], [h[0] - 0.04, h[1] + 0.04], HUE.black);
+  yield* hands.make(site, look, clock, -3.49, (h[0] + h[1]) / 2);
   // Ticket machine by the door, in the only bright colour of the platform.
   const m = HOUSE.middle - 5;
   kit.box(look.plain, [m - 0.45, m + 0.45], [-7.9, -7.25], [TOP, TOP + 1.95], HUE.orange);
@@ -194,7 +240,8 @@ export function* furniture(site: Site, look: Look): Making {
   yield* kit.meshes((m) => m === look.plain, 'New Brunswick furniture');
   yield copies(bench(), look.plain, benches);
   yield copies(new THREE.CylinderGeometry(0.29, 0.26, 1.05, 10).translate(0, 0.525, 0), look.black, bins);
-  yield copies(new THREE.CylinderGeometry(0.17, 0.2, 0.1, 10).translate(0, -0.05, 0), look.lamp, lights, false);
+  // A few of the lamps are out.
+  yield copies(new THREE.CylinderGeometry(0.17, 0.2, 0.1, 10).translate(0, -0.05, 0), look.lamp, lights, false, lights.map((_, i) => (i % 17 === 6 ? 0x2a2724 : 0xffffff)));
 }
 
 /** A lamp on a red-brown post at the back of the open platform. */

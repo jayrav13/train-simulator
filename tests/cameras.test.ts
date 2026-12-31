@@ -17,6 +17,9 @@ const HALF = 10;
 /** The most the speed of the camera beside the train may change from one picture to the next, m/s */
 const JOLT = 0.5;
 
+/** And of a view from further out, as a share of its distance, per second */
+const THROWN = 0.08;
+
 afterEach(() => { vi.restoreAllMocks(); });
 
 /** A view as the player sets it: how far round from behind the train, how far up, and how far away, m */
@@ -67,7 +70,7 @@ for (const { id, name } of REGIONS) {
   if (!bridges.length) continue;
   const sight = new Sight();
   for (const s of squares) sight.add(s);
-  /** Only the steel, as buildings and road bridges move a view from far out in ways of their own (#179) */
+  /** Only the steel, as buildings and road bridges move a view from far out in ways of their own */
   const bare = new Sight();
   for (const s of squares) bare.add({ buildings: [], decks: [], blocks: [], steel: s.steel });
 
@@ -107,7 +110,8 @@ for (const { id, name } of REGIONS) {
           // Its place beside the train changes evenly: how much faster it moves from one picture to the next.
           const beside = [0, 1, 2].map((i) => eye[i] - focus[i]);
           const now: number[] | null = last && beside.map((v, i) => v - last![i]);
-          if (now && step) jolt = Math.max(jolt, Math.hypot(...now.map((v, i) => v - step![i])) * 60);
+          // A trip never sets off at full speed: the first second, in which the camera gathers it, does not count.
+          if (now && step && front > from - clear + speed) jolt = Math.max(jolt, Math.hypot(...now.map((v, i) => v - step![i])) * 60);
           [last, step] = [beside, now];
         }
         expect(seen).toBeGreaterThan(0);
@@ -151,6 +155,29 @@ for (const { id, name } of REGIONS) {
     });
   });
 }
+
+describe.each(REGIONS)('chase camera from further out at the road and foot bridges of $name', ({ id }) => {
+  const { file, squares } = readRegion(id);
+  // Buildings and rail bridges turn the view in a way of their own, and are slow to search.
+  const sight = new Sight();
+  for (const s of squares) sight.add({ ...s, buildings: [], decks: s.decks.filter((d) => d.kind !== 'rail') });
+
+  it.each((['north', 'south'] as Direction[]).flatMap((way) => [[way, 60, 1.4], [way, 100, 1.4], [way, 100, -1.4]] as const))('is never thrown about all along the line, going %s, %s m away and turned by %s', (way, distance, yaw) => {
+    const route = routeFor(file, way);
+    let [last, step]: (number[] | null)[] = [null, null];
+    const faults: string[] = [];
+    // 45 m/s is 100 mph, more than the line allows in most places.
+    for (const { front, eye, focus } of ride(route, sight, 60, route.length - 20, 45, { distance, yaw })) {
+      const beside = [0, 1, 2].map((i) => eye[i] - focus[i]);
+      const now: number[] | null = last && beside.map((v, i) => v - last![i]);
+      const jolt = now && step ? Math.hypot(...now.map((v, i) => v - step![i])) * 60 : 0;
+      // A bridge that comes in all at once would set the camera going by a quarter of its way a second, from one picture to the next; before #179 by three times all of it.
+      if (jolt > distance * THROWN && front > 105) faults.push(`${front.toFixed(0)}: ${jolt.toFixed(1)} m/s`);
+      [last, step] = [beside, now];
+    }
+    expect(faults).toEqual([]);
+  });
+});
 
 describe('chase camera at the platforms of stations made by hand', () => {
   const { file, line, squares } = readRegion('new-jersey');

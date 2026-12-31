@@ -201,16 +201,27 @@ export class Sight {
     for (const g of this.groups.values()) {
       if (!near(g, focus[0], focus[1], far + long)) continue;
       for (const s of g.bridges) {
-        const ramp = s.open ? long : RAMP;
+        const ramp = s.open ? long : (RAMP * long) / LONG_RAMP;
         if (!near(s, focus[0], focus[1], far + ramp)) continue;
         const { z, top } = s.b;
         const height = focus[2] + wanted[2];
-        // Wholly above the view, or below the rails.
-        if (z > Math.max(height, focus[2]) + 0.6 || top < focus[2] - 1.5 || (over && height > top + 1)) continue;
+        // Wholly above the view, or below what it looks at. In between it counts in part, as on a slope it comes and goes.
+        const part = Math.min(1, Math.max(height, focus[2]) + 1.6 - z, top - focus[2]);
+        if (part <= 0 || (over && height > top + 1)) continue;
         const span = s.open ? through?.(s.b.p) : undefined;
         if (s.open && !span) continue;
-        const gap = span ? Math.max(span[0] - Math.max(wanted[0], low[0], 0) - AROUND, Math.min(wanted[0], low[0], 0) - AROUND - span[1], 0) : Math.min(away(s.b.p, focus, forward, wanted), away(s.b.p, focus, forward, low));
-        most = Math.max(most, 1 - gap / ramp);
+        if (span) {
+          const gap = Math.max(span[0] - Math.max(wanted[0], low[0], 0) - AROUND, Math.min(wanted[0], low[0], 0) - AROUND - span[1], 0);
+          most = Math.max(most, part * (1 - gap / ramp));
+        } else {
+          // Further out the view is above it already.
+          const share = wanted[2] > 0 ? Math.min((top + 1 - focus[2]) / wanted[2], 1) : 1;
+          const view: Offset = share < 1 ? [wanted[0] * share, wanted[1] * share, 0] : wanted;
+          // What only reaches the far end of the view, as on a curve, counts the more the further in it comes.
+          const deep = Math.min((Math.abs(view[1]) + ASIDE - beside(s.b.p, focus, forward, Math.sign(view[1]))) / (SOFT * Math.abs(view[1]) + 1), 1);
+          if (deep > 0) most = Math.max(most, part * deep * (1 - away(s.b.p, focus, forward, view) / ramp));
+          most = Math.max(most, part * (1 - away(s.b.p, focus, forward, low) / ramp));
+        }
         if (most >= 1) return 1;
       }
     }
@@ -250,7 +261,7 @@ export class Sight {
 /** A place beside the locomotive: metres forward and to the left of the focus, and above it */
 export type Offset = [forward: number, left: number, up: number];
 
-/** Distance along the line over which the camera comes down before a bridge and rises after it, m */
+/** Distance along the line over which the camera comes down before a bridge and rises after it, for a view up to NEAR, m */
 const RAMP = 60;
 /** The same at a steel bridge, which is long and often taken at full speed, m */
 const LONG_RAMP = 100;
@@ -258,8 +269,17 @@ const LONG_RAMP = 100;
 const NEAR = 50;
 /** Things this far above the camera are still beside its view, m */
 const HEAD = 1;
+/** What reaches only this much of the way from the far end of the view to the train counts in part */
+const SOFT = 0.35;
 /** Room kept along and across the line from the focus to the camera: half a locomotive, and some air, m */
 const [AROUND, ASIDE] = [9, 2.5];
+
+/** How far to one side of the line straight ahead an outline begins, m: nothing for one that crosses it. */
+function beside(p: [number, number][], focus: Place, [fx, fy]: [number, number], side: number): number {
+  let least = Infinity;
+  for (const [x, y] of p) least = Math.min(least, ((y - focus[1]) * fx - (x - focus[0]) * fy) * side);
+  return Math.max(least, 0);
+}
 
 /**
  * How far the train can move, either way, before the line from the focus to the camera meets an outline, m.
@@ -347,8 +367,9 @@ const ROOM = 3;
 /**
  * The wanted view if nothing is in the way, otherwise the most similar one that shows the whole locomotive.
  * With `ahead`, it must also do so once the train is that many metres further, so the view moves away in time.
+ * `kept` is the view in use instead of the wanted one, which stays for as long as it does.
  */
-export function clearOrbit(sight: Sight, focus: Place, behind: [number, number], wanted: Orbit, bridges = true, ahead = 0): Orbit {
+export function clearOrbit(sight: Sight, focus: Place, behind: [number, number], wanted: Orbit, bridges = true, ahead = 0, kept?: Orbit): Orbit {
   const beside = sight.around(focus, wanted.distance + Math.abs(ahead) + 20, bridges);
   const good = (o: Orbit, far: number, room: number) => {
     const camera = orbitPlace(focus, behind, o);
@@ -363,6 +384,7 @@ export function clearOrbit(sight: Sight, focus: Place, behind: [number, number],
   // Where there is no room to spare, a view that is clear for now will do.
   for (const [far, room] of [[ahead, ROOM], [0, 0]]) {
     if (good(wanted, far, room)) return wanted;
+    if (kept && good(kept, far, room)) return kept;
     // Lower first, to look in under a building over the tracks; then closer; then from the other side.
     for (const yaw of [wanted.yaw, -wanted.yaw]) {
       for (const size of [1, 0.8, 0.6, 0.45]) {

@@ -164,8 +164,10 @@ dd { margin: 0; text-align: right; }
 .lamps .warn { background: #ffb02e; }
 /* The compressor often runs and needs nothing done, so it shows only with the pressures. */
 #bottom:has(#details[hidden]) [data-hud=compressor] { display: none; }
-#details { padding: 10px 20px; }
+/* One piece with the desk below it */
+#details { margin-bottom: -8px; padding: 10px 20px; border-bottom: 0; border-radius: 12px 12px 0 0; }
 #details[hidden] { display: none; }
+#details:not([hidden]) + #desk { border-top-left-radius: 0; border-top-right-radius: 0; }
 /* Fixed columns, so that nothing moves as the numbers change */
 #details dl { display: grid; grid-template-columns: minmax(0, 1.7fr) repeat(8, minmax(0, 1fr)); gap: 12px; margin: 0; white-space: nowrap; }
 #details dt { font-size: 13px; }

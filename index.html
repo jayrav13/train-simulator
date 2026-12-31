@@ -39,6 +39,14 @@
     <button id="menu-button" type="button" aria-haspopup="dialog">Menu <kbd>Esc</kbd></button>
   </div>
   <div id="bottom">
+    <div class="row">
+      <button id="details-button" type="button" aria-expanded="false" aria-controls="details">Details <kbd>G</kbd></button>
+      <button id="direction-button" type="button" data-hud="directionButton" hidden>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17V3.5M4.5 9L10 3.5 15.5 9"/></svg><span data-hud="directionNow"></span> <kbd>R</kbd>
+      </button>
+      <button id="autopilot-button" type="button" title="Turn off autopilot and drive yourself" data-hud="autopilot" hidden>Autopilot on <kbd>L</kbd></button>
+      <div class="lamps"><span class="warn" data-hud="slip">Wheel slip</span><span data-hud="sand">Sand</span><span data-hud="horn">Horn</span><span data-hud="bell">Bell</span><span data-hud="compressor">Compressor</span></div>
+    </div>
     <section class="panel" id="details" aria-label="Details" hidden>
       <dl>
         <div title="Pull of the motors, or their braking"><dt>Motors</dt><dd data-hud="effort"></dd></div>
@@ -52,14 +60,6 @@
         <div><dt>Direction</dt><dd data-hud="direction"></dd></div>
       </dl>
     </section>
-    <div class="row">
-      <button id="details-button" type="button" aria-expanded="false" aria-controls="details">Details <kbd>G</kbd></button>
-      <button id="direction-button" type="button" data-hud="directionButton" hidden>
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17V3.5M4.5 9L10 3.5 15.5 9"/></svg><span data-hud="directionNow"></span> <kbd>R</kbd>
-      </button>
-      <button id="autopilot-button" type="button" title="Turn off autopilot and drive yourself" data-hud="autopilot" hidden>Autopilot on <kbd>L</kbd></button>
-      <div class="lamps"><span class="warn" data-hud="slip">Wheel slip</span><span data-hud="sand">Sand</span><span data-hud="horn">Horn</span><span data-hud="bell">Bell</span><span data-hud="compressor">Compressor</span></div>
-      </div>
     <section class="panel" id="desk" aria-label="Driving desk">
       <div class="levers">
         <div class="power"><h2>Power</h2><svg data-dial="throttle"></svg><kbd>S</kbd><output data-hud="throttleValue"></output><kbd>W</kbd></div>

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { Rails } from '../route-file';
+import type { Rails, Side } from '../route-file';
 import { share } from './free';
 import { along, toScene, type Making, type Stretch } from './geometry';
 import type { WorldData } from './load';
@@ -70,6 +70,34 @@ function tieShapes() {
   return { tie: share(tie), clips: share(mergeGeometries(clips)) };
 }
 
+const [STEEL, RED] = [0x4a4038, 0xa8322a].map((c) => new THREE.Color(c));
+/** Buffers across the end of a track, that face -z: a beam on two posts at the height of couplers, each with a strut behind it. */
+function bufferShape() {
+  const part = (g: THREE.BufferGeometry, c: THREE.Color) => {
+    g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.getAttribute('position').count }, () => c.toArray()).flat(), 3));
+    return g;
+  };
+  const strut = () => new THREE.BoxGeometry(0.16, 1.75, 0.16).rotateX(-0.75).translate(0, 0.35, 0.65);
+  return share(mergeGeometries([
+    ...[-1, 1].flatMap((k) => [new THREE.BoxGeometry(0.2, 1.5, 0.24).translate(0, 0.45, 0), strut()].map((g) => part(g.translate((k * GAUGE) / 2, 0, 0), STEEL))),
+    part(new THREE.BoxGeometry(2.3, 0.36, 0.2).translate(0, 0.95, -0.2), RED),
+  ]));
+}
+
+/** The ballast slopes down to the ground beyond the end of a track. */
+function heap(t: Rails, last: boolean, step: number, origin: THREE.Vector3) {
+  const [i, j] = last ? [t.x.length - 1, t.x.length - 2] : [0, 1];
+  const far = 1.2 / Math.hypot(t.x[i] - t.x[j], t.y[i] - t.y[j]);
+  const beyond = [t.x[i] + (t.x[i] - t.x[j]) * far, t.y[i] + (t.y[i] - t.y[j]) * far];
+  const ends = last ? [[t.x[i], t.y[i]], beyond] : [beyond, [t.x[i], t.y[i]]];
+  const g = sweep({ x: ends.map(([x]) => x), y: ends.map(([, y]) => y), z: [t.z[i], t.z[i]] }, 0, 1, step, BALLAST, origin);
+  const p = g.getAttribute('position');
+  const m = BALLAST.length;
+  for (let k = 0; k < m; k++) p.setY(k + (last ? m : 0), t.z[i] + BALLAST[0][1] - origin.y);
+  g.computeVertexNormals();
+  return g;
+}
+
 /** Rails, ties and ballast for every track, in stretches that share materials. */
 export function track({ file, line }: Pick<WorldData, 'file' | 'line'>): Stretch[] {
   const stone = stones();
@@ -79,6 +107,7 @@ export function track({ file, line }: Pick<WorldData, 'file' | 'line'>): Stretch
   const cast = new THREE.MeshStandardMaterial({ map: concrete(), color: 0xb9b3a6, roughness: 0.95 });
   const steel = new THREE.MeshStandardMaterial({ color: 0x453d37, roughness: 0.8, metalness: 0.3 });
   const shapes = tieShapes();
+  const buffers = bufferShape();
   const piece = PIECE / file.step;
   const up = new THREE.Vector3(0, 1, 0);
   const one = new THREE.Vector3(1, 1, 1);
@@ -86,8 +115,8 @@ export function track({ file, line }: Pick<WorldData, 'file' | 'line'>): Stretch
   const longest = Math.max(...tracks.map((t) => t.x.length)) - 1;
 
   /** Stretches of track drawn together */
-  const groups: { t: Rails; from: number; to: number }[][] = [];
-  const cut = (t: Rails, from: number) => ({ t, from, to: Math.min(from + piece, t.x.length - 1) });
+  const groups: { t: Side; from: number; to: number }[][] = [];
+  const cut = (t: Side, from: number) => ({ t, from, to: Math.min(from + piece, t.x.length - 1) });
   for (let from = 0; from < longest; from += piece) {
     groups.push(tracks.filter((t) => t.x.length - 1 > from).map((t) => cut(t, from)));
   }
@@ -138,6 +167,21 @@ export function track({ file, line }: Pick<WorldData, 'file' | 'line'>): Stretch
       clips.instanceMatrix = ties.instanceMatrix;
       clips.boundingSphere = ties.boundingSphere;
       yield add(clips, 330);
+
+      const stops = parts.flatMap(({ t, from, to }) => [...(from === 0 && t.stop?.[0] ? [{ t, last: false }] : []), ...(to === t.x.length - 1 && t.stop?.[1] ? [{ t, last: true }] : [])]);
+      if (!stops.length) return;
+      yield add(new THREE.Mesh(mergeGeometries(stops.map(({ t, last }) => heap(t, last, file.step, origin))), ballast));
+      const ends = new THREE.InstancedMesh(buffers, rust, stops.length);
+      stops.forEach(({ t, last }, k) => {
+        // A little before the end of the rails, facing back along the track
+        const s = last ? (t.x.length - 1) * file.step - 1.5 : 1.5;
+        const p = along(t, s, file.step);
+        const q = new THREE.Quaternion().setFromAxisAngle(up, Math.atan2(p.dy, p.dx) - Math.PI / 2 + (last ? Math.PI : 0));
+        ends.setMatrixAt(k, new THREE.Matrix4().compose(toScene(p.x, p.y, p.z).sub(origin), q, one));
+      });
+      ends.computeBoundingSphere();
+      ends.castShadow = true;
+      yield add(ends, 1300);
     }
     return { centre, make };
   });

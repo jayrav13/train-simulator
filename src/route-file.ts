@@ -3,6 +3,10 @@ import { Route, type RouteData, type SignalSite, type Station } from './sim/rout
 
 /** Points along a track */
 export interface Rails { x: number[]; y: number[]; z: number[] }
+export interface Side extends Rails {
+  /** Whether the track really ends at its first and last point, where it gets buffers. Left out if neither does */
+  stop?: [0 | 1, 0 | 1];
+}
 export interface TrackFile extends Rails {
   grade: number[]; curvature: number[];
 }
@@ -54,11 +58,11 @@ export interface RouteFile {
 /** What is needed along the whole line, wherever the train is */
 export interface LineFile {
   /** Other tracks beside the main ones, which no train uses */
-  sides: Rails[];
+  sides: Side[];
   /** Overhead line supports: chainage, x, y, direction x and y, rail height, then offsets to the left of
    *  the northbound track: right pole, left pole, each track, and each path */
   supports: number[][];
-  /** Supports without poles, by chainage: fixed to a tunnel, or hung from a road bridge this high above the rails */
+  /** Supports without poles, by chainage: fixed to a tunnel, or hung from a bridge this high above the rails */
   hung: [number, number][];
   /** Where not every track has a wire: chainage of the support, then the numbers of those without. Tracks are counted
    *  as their offsets are, the paths of trains that change tracks after them */
@@ -110,6 +114,8 @@ export interface Steel {
   /** From its middle to either side, and from the rails to its top, or that of its towers, m */
   half: number;
   high: number;
+  /** Beams between two arches that the wires hang from: how far along the span, from 0 to 1 */
+  beams?: number[];
 }
 /** Prism from height z to top */
 export interface Building {
@@ -120,6 +126,8 @@ export interface Building {
   kind: 'house' | 'commercial' | 'industrial' | 'shed' | 'roof';
   /** Set on what stands over the line, so that its underside shows */
   over?: 1;
+  /** Doors where a side track runs in: x, y, foot, angle of the wall, height */
+  doors?: [x: number, y: number, z: number, angle: number, high: number][];
   /** Pitched roof: centre x and y, ridge direction x and y, length, width */
   ridge?: [number, number, number, number, number, number];
 }

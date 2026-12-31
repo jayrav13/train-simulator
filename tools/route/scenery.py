@@ -157,6 +157,14 @@ def road_width(t):
     return lanes * LANE + (4.0 if kind.startswith("motorway") else 4.6), lanes
 
 
+def rest_on(xy, at, z, half, dem):
+    """Lift a deck just clear of the land it rests on, over its whole width, or the bank would show through the road. It
+    rises to such a place as gently as any ramp."""
+    n = left(unit(np.gradient(xy, axis=0)))
+    high = np.max([dem(*(xy + n * half * u).T) for u in (-0.8, -0.4, 0, 0.4, 0.8)], axis=0) + 0.08
+    return np.maximum(z, (high[None] - RAMP * np.abs(at[:, None] - at[None])).max(1))
+
+
 def onward(node, start, out, length, ways, geometry):
     """Where a road goes on from the end of a bridge: points every 5 m, straight on once the map has no more, and the
     width of the road there, or None if there is none."""
@@ -412,6 +420,8 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses, way
         for k, below in enumerate(tree.query_ball_point(xy, width / 2 + 3)):
             short = max([0, *(rail_z[below] + clear + ROAD_DEPTH - z[k])])
             z[k] += short if short > 0.1 else 0
+        if t["highway"] not in foot:
+            z = rest_on(xy, at, z, width / 2, dem)
         over.append({"w": w, "line": line, "xy": xy, "at": at, "z": z, "width": width, "lanes": lanes, "out": out, "ends": ends, "rail": rail_z[i],
                      "kind": "foot" if t["highway"] in foot else "road"})
         taken.append(line)
@@ -702,12 +712,12 @@ def long_bridges(ref, step, limit):
     return out
 
 
-def crossbeams(masts, ref, step, limit):
+def crossbeams(masts, hung, ref, step, limit):
     """Beams below the deck of a long bridge that carry the poles beside it."""
     high = long_bridges(ref, step, limit)
-    out = []
+    out, without = [], {s for s, _ in hung}
     for s, x, y, dx, dy, z, right, left, *_ in masts:
-        if high[min(int(s / step), len(high) - 1)]:
+        if high[min(int(s / step), len(high) - 1)] and round(s, 1) not in without:
             o = (right + left) / 2
             out.append(block(x - dy * o, y + dx * o, (dx, dy), left - right + 1.2, 1.0, z - DECK - RAIL_DEPTH, z - 1.15))
     return out
@@ -756,8 +766,26 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
     rows, last = [], -1e9
     high = long_bridges(ref, step, limit)
     spans = [LineString([p[:2] for p in t["ends"]]).buffer(t["half"], cap_style="flat") for t in steel if t["kind"] == "lift"]
+    arches = [(t, LineString([p[:2] for p in t["ends"]])) for t in steel if t["kind"] == "arch"]
     for s in np.arange(20, (len(q) - 5) * step, SUPPORT):
         best = None
+        # Between arches they hang from a beam from one to the other, where both are high enough for it.
+        for shift, (t, span) in ((k, a) for k in sorted(np.arange(-8, 9), key=abs) for a in arches):
+            i = int(s / step) + int(shift)
+            if not 1 <= i < len(q) - 1 or i * step < last + 35:
+                continue
+            p = Point(q[i])
+            u = span.project(p, normalized=True)
+            if p.distance(span) < t["half"] and 4 * u * (1 - u) * t["high"] > TRUSS + 1:
+                offsets = across(i, d[i])
+                best = [i * step, *q[i], *d[i], z[i], min(offsets) - WALL, max(offsets) + WALL, *offsets]
+                hung.append([round(i * step, 1), TRUSS - 0.4])
+                t.setdefault("beams", []).append(round(float(u), 4))
+                break
+        if best is not None:
+            last = best[0]
+            rows.append([round(float(v), 3) for v in best])
+            continue
         # Only where there is no other room do poles stand on a platform.
         for inside, shift in [(where, k) for where in (clear, tight) for k in sorted(np.arange(-8, 9), key=abs)]:
             i = int(s / step) + int(shift)
@@ -1020,6 +1048,60 @@ def trees(blocks, tone, tree, ground, solid):
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(6) as ex:
         return np.vstack(list(ex.map(one, blocks)))
+
+
+def is_canopy(tags, shape, platforms, standing):
+    """Whether a building on the map is the roof over a platform: a roof or something else that begins above the ground, or
+    whatever takes up most of the platform it stands on, where nobody would have room to wait."""
+    on = shape.intersection(standing).area / max(shape.area, 0.1)
+    if on > 0.4 and (tags["building"] == "roof" or raised(tags)):
+        return True
+    return on > 0.6 and any(shape.intersection(p).area > 0.5 * p.area for p in platforms if p.intersects(shape))
+
+
+def raised(tags):
+    """Whether a building begins above the ground."""
+    def number(key):
+        try:
+            return float(tags.get(key, "0").split()[0])
+        except (ValueError, IndexError):
+            return 0
+    return number("min_height") > 0 or number("building:min_level") > 0
+
+
+DOOR = 5.8  # height of a door for trains
+
+
+def doors(buildings, tracks):
+    """Give each building a door wherever a side track passes through its wall: [x, y, foot, angle of the wall, height].
+    A track that ends at one has no buffers there."""
+    lines = [LineString(t["q"]) for t in tracks]
+    index = STRtree(lines)
+    for b in buildings:
+        if b["kind"] == "roof" or "over" in b:
+            continue
+        # The map has a point in the wall where the track meets it.
+        wall = np.array(Polygon(b["p"]).simplify(0.3).exterior.coords)
+        found = []
+        for k in index.query(LineString(wall), "dwithin", 0.3):
+            for end in range(2 if "stop" in tracks[k] else 0):
+                if LineString(wall).distance(Point(lines[k].coords[-end])) < 3:
+                    tracks[k]["stop"][end] = 0  # it goes on inside
+            for a, c in zip(wall, wall[1:]):
+                side = LineString([a, c])
+                met = lines[k].intersection(side.buffer(0.3))
+                if side.length < 4 or met.is_empty:
+                    continue
+                at = side.project(met.centroid)
+                p, along = np.array(side.interpolate(at).coords[0]), lines[k].project(met.centroid)
+                way = unit(np.subtract(*(lines[k].interpolate(v).coords[0] for v in (along + 1, along - 1))))
+                rail = float(np.interp(along, np.linspace(0, lines[k].length, len(tracks[k]["z"])), tracks[k]["z"]))
+                high = min(DOOR, b["top"] - rail - 0.5)
+                # Not where it runs along the wall, nor far above the foot of the building
+                if abs(turn(unit(c - a), way)) > 0.7 and high > 4.5 and abs(rail - b["z"] - 1) < 4:
+                    found.append([*r(p), round(rail - 0.2, 2), round(float(np.arctan2(*(c - a)[::-1])), 3), round(high, 2)])
+        if found:
+            b["doors"] = found
 
 
 def house_roof(p):

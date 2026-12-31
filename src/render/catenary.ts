@@ -100,7 +100,7 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>): { st
   };
   /** Each track's wires hang from an arm on the nearest pole, or from a beam where that is far. */
   const arms = (w: Wires, a: Site) => {
-    const high = CONTACT + (a.inside ? 0.5 : MESSENGER);
+    const high = CONTACT + room(a.s);
     const far = (o: number) => Math.min(o - a.right, a.left - o) > ARM;
     if (a.offsets.some(far)) for (const h of [MAST - 0.3, MAST - 0.9]) w.segment(a.at(a.right, h), a.at(a.left, h), 0.09);
     for (const o of a.offsets) {
@@ -134,7 +134,7 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>): { st
     const last = Math.min(first + PER_MESH, sites.length - 1);
     for (let i = first; i < last || (i === last && last === sites.length - 1); i++) {
       const a = sites[i];
-      // In a hall and below a long road bridge the arms are fixed to posts from above.
+      // In a hall, below a long road bridge and below a beam the arms are fixed to posts from above.
       if (a.from) for (const o of [a.right, a.left]) w.segment(a.at(o, a.from + 0.2), a.at(o, CONTACT + 0.1), 0.07);
       for (const o of a.inside ? [] : [a.right, a.left]) {
         poles.push(new THREE.Matrix4().compose(a.at(o, 0), a.turn, one));

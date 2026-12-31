@@ -27,6 +27,7 @@ function loose({ file, line }: Pick<WorldData, 'file' | 'line'>, within: (x: num
   }));
   const found: Ends = [];
   for (const e of line.sides.flatMap((t) => [{ t, i: 0, j: 1 }, { t, i: t.x.length - 1, j: t.x.length - 2 }])) {
+    if (e.t.stop?.[e.i ? 1 : 0]) continue; // src/render/track.ts makes those
     const [x, y] = [e.t.x[e.i], e.t.y[e.i]];
     if (within(x, y, e.t.z[e.i]) && !goesOn(e.t, e.i) && !found.some((f) => Math.hypot(f.t.x[f.i] - x, f.t.y[f.i] - y) < 3)) found.push(e);
   }

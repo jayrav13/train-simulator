@@ -3,7 +3,7 @@ import type { Steel } from '../route-file';
 import { Builder, toScene, type Making } from './geometry';
 import type { Square } from './world-file';
 
-/** Room above the rails inside a lift span, m, as in tools/route/scenery.py */
+/** Room above the rails inside a lift span, and below the beams that carry the wires between arches, m, as in tools/route/scenery.py */
 const TRUSS = 9;
 /** Panels along a lift span, and pieces along an arch */
 const [PANELS, PIECES] = [9, 28];
@@ -66,6 +66,7 @@ function arch(b: Builder, t: Steel) {
     const u = (i + 0.5) / PIECES;
     if (rise(u) > 12) bar(b, at(u, -t.half, rise(u)), at(u, t.half, rise(u)), 0.7);
   }
+  for (const u of t.beams ?? []) bar(b, at(u, -t.half, TRUSS), at(u, t.half, TRUSS), 0.45);
 }
 
 function lift(b: Builder, weights: Builder, t: Steel) {

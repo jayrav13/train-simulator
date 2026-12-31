@@ -10,6 +10,8 @@ const BAY = 3.2;
 const EAVES = 0.45;
 /** Thickness of a roof on posts, and about how far apart the posts are, m */
 const [SLAB, POSTS] = [0.4, 9];
+/** Width of a door for trains, and of the frame around it, m */
+const [DOOR, FRAME] = [4.8, 0.3];
 
 const PAINT: Record<Building['kind'], number[]> = {
   house: [0xe9e4d6, 0xd9d2c0, 0xc3ccd0, 0xb9b39f, 0xf0eee8, 0xa9b5a4, 0xb79485, 0xcfc0a4, 0xa88578],
@@ -24,10 +26,11 @@ export function buildings(ground: Ground): (square: Square) => Making {
   const kinds: Facade[] = ['house', 'commercial', 'shed'];
   const wall = (map: THREE.Texture) => new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.9 });
   const materials: Record<string, THREE.Material> = { ...Object.fromEntries(kinds.map((k) => [k, wall(facade(k))])), roof: wall(concrete()), metal: wall(factory('metal')), panels: wall(factory('panels')) };
+  const dark = new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 1 });
   const ceiling = new THREE.MeshStandardMaterial({ map: concrete(), color: 0xa8a59e, roughness: 0.95 });
   return function* make(square) {
     const walls = new Map<string, Builder>();
-    const under = new Builder();
+    const [under, inside, frames] = [new Builder(), new Builder(), new Builder()];
     const roofs: THREE.Vector3[] = [];
     for (const [n, b] of square.buildings.entries()) {
       if (n % 25 === 24) yield;
@@ -59,6 +62,10 @@ export function buildings(ground: Ground): (square: Square) => Making {
         const at = (o: THREE.Vector2, h: number) => new THREE.Vector3(o.x, h, -o.y);
         w.quad(at(p, b.z), at(q, b.z), at(q, b.top), at(p, b.top), bays ? [from, v(b.z), from + bays, v(b.top)] : [0, v(b.z), 0.02, v(b.top)]);
       });
+      for (const [x, y, z, angle, high] of b.doors ?? []) {
+        frames.post(x, y, angle, DOOR + FRAME * 2, 0.3, z, z + high + FRAME);
+        inside.post(x, y, angle, DOOR, 0.4, z, z + high);
+      }
       if (b.ridge) gable(b, w, roofs);
       else {
         for (const f of THREE.ShapeUtils.triangulateShape(pts, [])) {
@@ -71,6 +78,10 @@ export function buildings(ground: Ground): (square: Square) => Making {
     }
     for (const [kind, w] of walls) yield w.mesh(materials[kind]);
     if (!under.empty) yield under.mesh(ceiling);
+    if (!inside.empty) {
+      yield frames.mesh(ceiling);
+      yield inside.mesh(dark);
+    }
     yield* ground.roofs(roofs);
   };
 }

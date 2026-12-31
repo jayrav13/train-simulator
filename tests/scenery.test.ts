@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CONTACT } from '../src/render/catenary';
 import { REGIONS } from '../src/regions';
 import { wayOf } from '../src/route-file';
+import { walk } from '../src/render/streets';
 import { TREE_FIELDS, type Square } from '../src/render/world-file';
 import { readRegion } from './world';
 
@@ -42,6 +43,15 @@ describe.each(REGIONS)('$name', ({ id }) => {
     }
     return { distance, rail };
   }
+  const { chunk, cells, keys } = file.terrain;
+  const slots = new Map(keys.map((k, i) => [k.join('_'), cells[i]]));
+  const land = new Map(squares.flatMap((s) => s.ground.map((g) => [g.key, g.heights])));
+  /** Height of the land, at the nearest point of its grid. */
+  function ground(x: number, y: number) {
+    const [kx, ky] = [Math.floor(x / chunk), Math.floor(y / chunk)];
+    const cell = slots.get(`${kx}_${ky}`);
+    return cell ? land.get(`${kx}_${ky}`)![Math.round((y - ky * chunk) / cell) * (chunk / cell + 1) + Math.round((x - kx * chunk) / cell)] : Infinity;
+  }
   /** Points about every 0.5 m around an outline. */
   const around = (p: [number, number][]) => p.flatMap((a, i) => {
     const b = p[(i + 1) % p.length];
@@ -78,14 +88,6 @@ describe.each(REGIONS)('$name', ({ id }) => {
     });
 
     it('roads that end in the air at another bridge meet it at its height', () => {
-      const { chunk, cells, keys } = file.terrain;
-      const slots = new Map(keys.map((k, i) => [k.join('_'), cells[i]]));
-      const land = new Map(squares.flatMap((s) => s.ground.map((g) => [g.key, g.heights])));
-      const ground = (x: number, y: number) => {
-        const [kx, ky] = [Math.floor(x / chunk), Math.floor(y / chunk)];
-        const cell = slots.get(`${kx}_${ky}`);
-        return cell ? land.get(`${kx}_${ky}`)![Math.round((y - ky * chunk) / cell) * (chunk / cell + 1) + Math.round((x - kx * chunk) / cell)] : Infinity;
-      };
       const roads = scenery.decks.filter((d) => d.kind === 'road');
       const faults: string[] = [];
       for (const d of roads) {
@@ -94,6 +96,8 @@ describe.each(REGIONS)('$name', ({ id }) => {
           const long = Math.hypot(x - u, y - v);
           const [px, py] = [x + ((x - u) / long) * 2, y + ((y - v) / long) * 2];
           if (d.sections[e][4] - ground(px, py) < 4) continue;
+          // A ramp that begins there takes it down.
+          if (scenery.decks.some((r) => r.kind === 'ramp' && Math.hypot((r.sections[0][0] + r.sections[0][2]) / 2 - x, (r.sections[0][1] + r.sections[0][3]) / 2 - y) < 0.5)) continue;
           const steps = roads.filter((other) => other !== d).flatMap((other) => other.sections.slice(1).flatMap((b, i) => {
             const a = other.sections[i];
             const corners = [[a[0], a[1]], [b[0], b[1]], [b[2], b[3]], [a[2], a[3]]];
@@ -103,8 +107,41 @@ describe.each(REGIONS)('$name', ({ id }) => {
           if (steps.length && Math.min(...steps) > 1) faults.push(`${x.toFixed(0)}, ${y.toFixed(0)}: ${Math.min(...steps).toFixed(1)} m`);
         }
       }
-      // 22nd Street ends below a freeway that it does not join (#125).
-      expect(faults.filter((f) => !f.startsWith('-43694, 47070'))).toEqual([]);
+      expect(faults).toEqual([]);
+    });
+
+    it('road bridges over the line end on land, on a ramp or at another bridge', () => {
+      const middle = (q: number[]) => [(q[0] + q[2]) / 2, (q[1] + q[3]) / 2];
+      const roads = scenery.decks.filter((d) => d.kind === 'road' || d.kind === 'ramp');
+      const over = roads.filter((d) => d.kind === 'road' && d.sections.slice(1).some((b, i) => {
+        const [[x, y], [u, v]] = [middle(d.sections[i]), middle(b)];
+        return [0, 0.25, 0.5, 0.75, 1].some((w) => nearest(x + (u - x) * w, y + (v - y) * w).distance < 2.2);
+      }));
+      expect(over.length).toBeGreaterThan(5);
+      const faults: string[] = [];
+      for (const d of over) {
+        const last = d.sections.length - 1;
+        for (const [e, o] of [[0, 1], [last, last - 1]]) {
+          const [[x, y], [u, v], z] = [middle(d.sections[e]), middle(d.sections[o]), d.sections[e][4]];
+          const long = Math.hypot(x - u, y - v);
+          const [ax, ay] = [(x - u) / long, (y - v) / long];
+          // Right behind the end, in the middle and halfway to both sides
+          const half = Math.hypot(d.sections[e][0] - d.sections[e][2], d.sections[e][1] - d.sections[e][3]) / 4;
+          const drop = [-half, 0, half].map((w) => z - ground(x + ax * 3 - ay * w, y + ay * 3 + ax * w)).sort((a, b) => a - b)[1];
+          if (drop < 2) continue;
+          // Something at its height begins or passes there. One that runs in a circle ends where it begins.
+          const goesOn = roads.some((r) => r.sections.slice(1).some((q, i) => {
+            const p = r.sections[i];
+            if ((r === d && Math.abs(i - Math.min(e, o)) < last - 1) || Math.abs((p[4] + q[4]) / 2 - z) > 1.7) return false;
+            const [[px, py], [qx, qy]] = [middle(p), middle(q)];
+            const w = Math.min(Math.max(((x + ax - px) * (qx - px) + (y + ay - py) * (qy - py)) / ((qx - px) ** 2 + (qy - py) ** 2), 0), 1);
+            return Math.hypot(px + (qx - px) * w - x - ax, py + (qy - py) * w - y - ay) < Math.hypot(p[0] - p[2], p[1] - p[3]) / 2;
+          }));
+          if (goesOn) continue;
+          faults.push(`${x.toFixed(0)}, ${y.toFixed(0)}: ${drop.toFixed(1)} m`);
+        }
+      }
+      expect(faults).toEqual([]);
     });
 
     it('road decks pass well above every track', () => {
@@ -176,7 +213,74 @@ describe.each(REGIONS)('$name', ({ id }) => {
         if (hung.has(Math.round(s * 10) / 10)) continue; // these have no poles
         for (const o of [right, left]) expect(nearest(x - dy * o, y + dx * o).distance).toBeGreaterThan(2.5);
       }
-      for (const f of scenery.fences) for (const [x, y] of f) expect(nearest(x, y).distance).toBeGreaterThan(10);
+      for (const f of scenery.fences) for (const [x, y] of f) expect(nearest(x, y).distance).toBeGreaterThan(4.5);
+    });
+
+    it('no fence stands on a street', () => {
+      const S = file.world.square;
+      /** Pieces of street by 20 m square: both ends, half the width, and 1 if it is a street with round ends */
+      const pieces = new Map<string, number[][]>();
+      file.world.squares.forEach(([kx, ky], n) => {
+        for (const [kind, width, ...p] of squares[n].streets) {
+          if (kind === 2) continue; // paths may pass through a fence
+          for (let i = 2; i < p.length; i += 2) {
+            const [ax, ay, bx, by] = [p[i - 2], p[i - 1], p[i], p[i + 1]].map((v, j) => v / 10 + (j % 2 ? ky : kx) * S);
+            const half = width / 20;
+            const cell = (a: number, b: number, by: number) => Math.floor((Math.min(a, b) + by) / 20);
+            for (let u = cell(ax, bx, -half); u <= Math.floor((Math.max(ax, bx) + half) / 20); u++) {
+              for (let v = cell(ay, by, -half); v <= Math.floor((Math.max(ay, by) + half) / 20); v++) {
+                pieces.set(`${u},${v}`, [...pieces.get(`${u},${v}`) ?? [], [ax, ay, bx, by, half, kind === 0 ? 1 : 0]]);
+              }
+            }
+          }
+        }
+      });
+      let metres = 0;
+      const wrong: string[] = [];
+      for (const f of scenery.fences) {
+        for (const { x, y } of walk(f.map(([x, y]) => [x, y]), 1)) {
+          metres++;
+          for (const [ax, ay, bx, by, half, round] of pieces.get(`${Math.floor(x / 20)},${Math.floor(y / 20)}`) ?? []) {
+            const along = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1);
+            const w = Math.min(Math.max(along, 0), 1);
+            // Car parks and their bays end square. They may touch a fence, give or take the rounding.
+            if (!round && w !== along) continue;
+            if (Math.hypot(ax + (bx - ax) * w - x, ay + (by - ay) * w - y) < half - 0.15) wrong.push(`${x.toFixed()}, ${y.toFixed()}`);
+          }
+        }
+      }
+      expect(wrong).toEqual([]);
+      expect(metres).toBeGreaterThan(20_000);
+    });
+
+    it('only low buildings have the walls of a warehouse', () => {
+      // Their foundations reach 1 m into the ground. From four floors up, buildings have windows on each.
+      for (const b of squares.flatMap((s) => s.buildings)) if (b.kind === 'industrial') expect(b.top - b.z - 1).toBeLessThan(14.25);
+    });
+
+    it('no building stands on a platform along most of it', () => {
+      const inside = (x: number, y: number, p: [number, number][]) => p.reduce((odd, [ax, ay], i) => {
+        const [bx, by] = p[(i + 1) % p.length];
+        return (ay > y) !== (by > y) && x < ((bx - ax) * (y - ay)) / (by - ay) + ax ? !odd : odd;
+      }, false);
+      const buildings = squares.flatMap((s) => s.buildings).filter((b) => b.kind !== 'roof' && !b.over);
+      for (const p of scenery.platforms) {
+        if (p.hall) continue;
+        const near = buildings.filter((b) => b.p.some(([x, y]) => Math.hypot(x - p.p[0][0], y - p.p[0][1]) < 500));
+        const taken = p.axis.filter(([x, y]) => near.some((b) => inside(x, y, b.p)));
+        expect(taken.length / Math.max(p.axis.length, 1), p.name).toBeLessThan(0.5);
+      }
+    });
+
+    it('sidings end at buffers only where no other track goes on', () => {
+      const ends = scenery.sides.flatMap((t) => (t.stop ?? []).flatMap((stop, k) => (stop ? [{ t, i: k ? t.x.length - 1 : 0 }] : [])));
+      if (id !== 'maryland') expect(ends.length).toBeGreaterThan(0);
+      for (const { t, i } of ends) {
+        for (const o of [...Object.values(file.tracks), ...scenery.sides]) {
+          // The line passes below the yard before New York Penn.
+          if (o !== t) expect(Math.min(...o.x.map((x, k) => (Math.abs(o.z[k] - t.z[i]) > 4 ? Infinity : Math.hypot(x - t.x[i], o.y[k] - t.y[i]))))).toBeGreaterThan(2);
+        }
+      }
     });
 
     it('platforms follow their track up and down', () => {
@@ -240,6 +344,22 @@ describe.each(REGIONS)('$name', ({ id }) => {
   });
 
   describe('overhead wires', () => {
+    it('hang from beams between the arches of a bridge, where no pole stands', () => {
+      const hung = new Set(line.hung.map(([s]) => s));
+      for (const t of squares.flatMap((s) => s.steel ?? [])) {
+        if (t.kind !== 'arch') continue;
+        const [[ax, ay], [bx, by]] = t.ends;
+        const long = Math.hypot(bx - ax, by - ay);
+        const within = line.supports.filter(([, x, y]) => {
+          const [along, off] = [((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / long, ((x - ax) * (by - ay) - (y - ay) * (bx - ax)) / long];
+          return along > 0 && along < long && Math.abs(off) < t.half;
+        });
+        expect(within.length).toBeGreaterThan(0);
+        for (const [s] of within) expect(hung.has(Math.round(s * 10) / 10)).toBe(true);
+        expect(t.beams).toHaveLength(within.length);
+      }
+    });
+
     it('run where the raised pantograph ends', () => {
       const b = readFileSync('public/models/acs64.glb');
       const gltf = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString());

@@ -5,7 +5,7 @@ import numpy as np
 from shapely import LineString, Point, STRtree, box, get_num_coordinates, intersects, points, polygons, prepare, unary_union
 
 LANE = 3.4
-ROAD, SERVICE, PATH = 0, 1, 2  # with kerbs, without, and for walking
+ROAD, SERVICE, PATH, BARE = 0, 1, 2, 3  # with kerbs, without, for walking, and where nothing is painted
 # Without a lane count: lanes, and space beside the lanes, m. Parked cars stand in the wide ones.
 CLASS = {"motorway": (3, 5), "trunk": (2, 3), "primary": (2, 2.5), "secondary": (2, 2.5), "tertiary": (2, 3.5),
          "unclassified": (2, 3), "residential": (2, 3.4), "living_street": (2, 0), "road": (2, 1),
@@ -44,9 +44,10 @@ def parts(g):
     return [p for p in getattr(g, "geoms", [g]) if p.geom_type == "LineString" and p.length > 0.5]
 
 
-def streets(ways, geometry, rails, decks, platforms, crossings):
+def streets(ways, geometry, rails, decks, platforms, crossings, lifted):
     """Ways to paint as [kind, width, line], markings as [lanes, one way, edge lines, line], and
-    crosswalks as [line], all on the ground."""
+    crosswalks as [line], all on the ground. `lifted` has the outlines of bridges that are longer than on the map, by the
+    way that they carry there, which is then not on the ground."""
     known = []
     for w in ways:
         if w["type"] == "way" and (s := shape(w["tags"])) and len(w["geometry"]) > 1:
@@ -54,6 +55,8 @@ def streets(ways, geometry, rails, decks, platforms, crossings):
     # Trains and platforms keep their own ground, except where the street passes below a rail bridge.
     keep = unary_union([line.buffer(5.5) for line in rails]).difference(unary_union(decks).buffer(6))
     keep = unary_union([keep, *platforms])
+    pavements = unary_union([p.buffer(4) for some in lifted.values() for p in some])
+    lifted = {i: unary_union(some) for i, some in lifted.items()}
 
     arms = {}
     for i, (w, line, kind, width, _) in enumerate(known):
@@ -77,6 +80,7 @@ def streets(ways, geometry, rails, decks, platforms, crossings):
                     walks.append(p)
                     stripes.append(p.buffer(2.6, cap_style="flat"))
             continue
+        line = line.difference(pavements) if kind == PATH else line.difference(lifted.get(w["id"], Point()))
         painted += [(kind, width, p) for p in parts(line.difference(keep))]
     stripes = STRtree(stripes)
     own = unary_union([c.buffer(1) for c in crossings])
@@ -85,7 +89,7 @@ def streets(ways, geometry, rails, decks, platforms, crossings):
         if kind != ROAD or not (t["highway"] in MARKED or (t["highway"] == "unclassified" and "lanes" in t)):
             continue
         # No lines across a junction with another street.
-        gaps = [own]
+        gaps = [own, lifted.get(w["id"], Point())]
         for n, g in zip(w["nodes"], line.coords):
             if len(arms[n]) > 2:
                 gaps.append(Point(g).buffer(max([known[j][3] / 2 for j in arms[n] if j != i], default=0) + 3.5))

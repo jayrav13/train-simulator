@@ -3,6 +3,10 @@ import { Route, type RouteData, type SignalSite, type Station } from './sim/rout
 
 /** Points along a track */
 export interface Rails { x: number[]; y: number[]; z: number[] }
+export interface Side extends Rails {
+  /** Whether the track really ends at its first and last point, where it gets buffers. Left out if neither does */
+  stop?: [0 | 1, 0 | 1];
+}
 export interface TrackFile extends Rails {
   grade: number[]; curvature: number[];
 }
@@ -54,11 +58,11 @@ export interface RouteFile {
 /** What is needed along the whole line, wherever the train is */
 export interface LineFile {
   /** Other tracks beside the main ones, which no train uses */
-  sides: Rails[];
+  sides: Side[];
   /** Overhead line supports: chainage, x, y, direction x and y, rail height, then offsets to the left of
    *  the northbound track: right pole, left pole, each track, and each path */
   supports: number[][];
-  /** Supports without poles, by chainage: fixed to a tunnel, or hung from a road bridge this high above the rails */
+  /** Supports without poles, by chainage: fixed to a tunnel, or hung from a bridge this high above the rails */
   hung: [number, number][];
   /** Where not every track has a wire: chainage of the support, then the numbers of those without. Tracks are counted
    *  as their offsets are, the paths of trains that change tracks after them */
@@ -82,7 +86,7 @@ export interface SquareFile {
   /** Roads and paths across the rails. `gates` are the lowered arms, each [x, y, angle, length, height] from its post;
    *  `tracks` the pieces of track that lie in it, along the middle at the height of the rails. */
   crossings: (Deck & { tracks: [x: number, y: number, z: number][][]; gates: [x: number, y: number, angle: number, length: number, z: number][] })[];
-  /** Streets, driveways and paths to paint on the ground: kind (0 street, 1 driveway or car park, 2 path), width, and
+  /** Streets, driveways and paths to paint on the ground: kind (0 street, 1 driveway or car park, 2 path, 3 nothing, over the others), width, and
    *  then x and y of each point. All in decimetres, from the south-west corner of the square. */
   streets: number[][];
   /** Streets with lines on them: lanes, 1 if one way, 1 if the edges have lines, and then points as above */
@@ -98,6 +102,10 @@ export interface SquareFile {
   tunnels: Tunnel[];
   /** Ground points along each fence */
   fences: [number, number, number][][];
+  /** Where a wall between a street and the bank of the line cuts the squares of the ground: chunk x and y, the pieces of
+   *  those squares as [column, row, then x, y and height of each corner], and the walls, with the street on the left, as
+   *  [column, row, then x, y, foot and top at either end]. In centimetres, x and y from the corner of the square. Only where there are any. */
+  cuts?: [x: number, y: number, pieces: number[][], walls: number[][]][];
   /** Chunk x, chunk y and first height of each terrain chunk */
   ground: [number, number, number][];
   /** `low` is the lowest ground under a tree. Each chunk: x, y and number of trees. */
@@ -110,6 +118,8 @@ export interface Steel {
   /** From its middle to either side, and from the rails to its top, or that of its towers, m */
   half: number;
   high: number;
+  /** Beams between two arches that the wires hang from: how far along the span, from 0 to 1 */
+  beams?: number[];
 }
 /** Prism from height z to top */
 export interface Building {
@@ -120,6 +130,8 @@ export interface Building {
   kind: 'house' | 'commercial' | 'industrial' | 'shed' | 'roof';
   /** Set on what stands over the line, so that its underside shows */
   over?: 1;
+  /** Doors where a side track runs in: x, y, foot, angle of the wall, height */
+  doors?: [x: number, y: number, z: number, angle: number, high: number][];
   /** Pitched roof: centre x and y, ridge direction x and y, length, width */
   ridge?: [number, number, number, number, number, number];
 }

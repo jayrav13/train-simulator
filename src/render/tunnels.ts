@@ -7,6 +7,8 @@ import type { Square } from './world-file';
 /** Top of a tunnel above the rails, and from the middle of a track to its wall, m, as in tools/route/scenery.py */
 export const CROWN = 7.2;
 const WALL = 2.7;
+/** The hall of a station goes on this far past the end of the line, m, as in tools/route/scenery.py */
+export const BEYOND = 110;
 /** The arch begins this far above the rails, and the floor is this far below them, m */
 const [SPRING, FLOOR] = [3.9, 0.72];
 /** The land is left out this far to either side of a mouth, where it steps up to the hill, m */

@@ -11,6 +11,8 @@ type Solid = Pick<Building, 'p' | 'z' | 'top'>;
 const PARAPET = 1.5;
 /** A view this far above a tunnel sees the hill from outside, m */
 const HILL = 40;
+/** Top of a tunnel above the rails, m, as in tunnels.ts */
+const CROWN = 7.2;
 
 interface Obstacles { buildings: Solid[]; decks: (Pick<Deck, 'depth' | 'sections'> & { kind?: Deck['kind'] })[]; blocks: Square['blocks']; tunnels?: Tunnel[] }
 
@@ -22,7 +24,8 @@ export class Sight {
 
   remove(square: Obstacles) { this.solids.delete(square); }
 
-  add(square: Obstacles) {
+  /** `crown` gives the height of a hall's ceiling above the rails where it is not that of a tunnel. */
+  add(square: Obstacles, crown?: (t: Tunnel) => number | undefined) {
     const { buildings, decks, blocks, tunnels = [] } = square;
     const spans = (some: Obstacles['decks']) => some.flatMap(({ depth, sections }) => sections.slice(1).map((b, i): Solid => {
       const a = sections[i];
@@ -44,11 +47,12 @@ export class Sight {
       return { b, x0: Math.min(...x), x1: Math.max(...x), y0: Math.min(...y), y1: Math.max(...y), bridge };
     };
     // The hill over a tunnel and to both sides of it.
-    const hills = tunnels.flatMap(({ sections, hall }) => sections.slice(1).flatMap((b, i): (Solid & { bore?: Tunnel['sections'][number]; hall?: boolean })[] => {
+    const hills = tunnels.flatMap((t) => t.sections.slice(1).flatMap((b, i): (Solid & { bore?: Tunnel['sections'][number]; hall?: boolean })[] => {
+      const { sections, hall } = t;
       const a = sections[i];
       const out = ([lx, ly, rx, ry]: typeof a, u: number): [number, number] => [lx + (rx - lx) * u, ly + (ry - ly) * u];
       const part = (u: number, v: number, z: number) => ({ p: [out(a, u), out(a, v), out(b, v), out(b, u)], z: a[4] + z, top: a[4] + HILL });
-      if (hall) return [{ ...part(0, 1, 6.9), hall: true }];
+      if (hall) return [{ ...part(0, 1, (crown?.(t) ?? CROWN) - 0.3), hall: true }];
       // A second tunnel may lie beside one for a single track.
       const beside = Math.hypot(a[2] - a[0], a[3] - a[1]) < 6 ? 0.55 : 1.5;
       return [{ ...part(0, 1, 6.9), bore: a }, part(-beside, 0, -2), part(1, 1 + beside, -2)];
@@ -96,6 +100,18 @@ export class Sight {
       if (solids.some((o) => (o.bore || o.hall) && o.x0 <= x && o.x1 >= x && o.y0 <= y && o.y1 >= y)) return true;
     }
     return false;
+  }
+
+  /** The height of the ceiling of the hall that a place is in, or nothing. */
+  ceiling([x, y]: Place): number | null {
+    let low: number | null = null;
+    for (const solids of this.solids.values()) {
+      for (const o of solids) {
+        if (!o.hall || o.x0 > x || o.x1 < x || o.y0 > y || o.y1 < y || (low !== null && o.b.z >= low) || !crosses(o.b, [x, y, o.b.z], [x, y, o.b.z + 1])) continue;
+        low = o.b.z;
+      }
+    }
+    return low;
   }
 
   /** Whether a place is straight above or below part of a bridge. */

@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { share } from './free';
 import { along, toScene, type Making, type Stretch } from './geometry';
 import type { WorldData } from './load';
+import { CROWN } from './tunnels';
 import { Wires, wireMaterial } from './wires';
 
 /** Height of the contact wire above the rail: where the model's raised pantograph ends. */
@@ -35,14 +36,17 @@ const mastShape = () => mergeGeometries([
 ]);
 /** An arm reaches this far; wider gaps get a beam across. */
 const ARM = 6;
+/** In a tunnel an arm hangs this far beside the middle of its track, m */
+const DROP = 0.9;
 const ARMS = [POLE - 0.4, POLE - 2.8];
 const discs = () => mergeGeometries([0, 1, 2].map((i) => new THREE.CylinderGeometry(0.1, 0.13, 0.09, 10).translate(0, -i * 0.15, 0)));
 
 /**
  * Poles and running wires. In New Jersey, cross wires between tall poles as the Pennsylvania
- * Railroad built them; elsewhere, plain poles with an arm for each track.
+ * Railroad built them; elsewhere, plain poles with an arm for each track. Under the roof of a station
+ * made by hand (`roofs`, from and to along the northbound track) there is only the wire: the station hangs it.
  */
-export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>): { stretches: Stretch[]; resize: (height: number) => void } {
+export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>, roofs: [number, number][] = []): { stretches: Stretch[]; resize: (height: number) => void } {
   const { supports, under, tunnels } = line;
   const hung = new Map(line.hung);
   const tracks = [...Object.values(file.tracks), ...Object.values(file.paths ?? {})];
@@ -77,7 +81,7 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>): { st
       return found * step;
     });
     const none = bare.get(s);
-    return { s, right, left, none, offsets: offsets.filter((_, k) => !none?.has(k)), own, at, turn, inside: hung.has(Math.round(s * 10) / 10), from: hung.get(Math.round(s * 10) / 10) ?? 0, stagger: n % 2 ? STAGGER : -STAGGER };
+    return { s, right, left, none, roofed: roofs.some(([from, to]) => s >= from && s <= to), offsets: offsets.filter((_, k) => !none?.has(k)), own, at, turn, inside: hung.has(Math.round(s * 10) / 10), from: hung.get(Math.round(s * 10) / 10) ?? 0, stagger: n % 2 ? STAGGER : -STAGGER };
   });
 
   type Site = (typeof sites)[number];
@@ -97,26 +101,29 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>): { st
   };
   /** Each track's wires hang from an arm on the nearest pole, or from a beam where that is far. */
   const arms = (w: Wires, a: Site) => {
-    const high = CONTACT + (a.inside ? 0.5 : MESSENGER);
+    const high = CONTACT + room(a.s);
     const far = (o: number) => Math.min(o - a.right, a.left - o) > ARM;
     if (a.offsets.some(far)) for (const h of [MAST - 0.3, MAST - 0.9]) w.segment(a.at(a.right, h), a.at(a.left, h), 0.09);
     for (const o of a.offsets) {
       const right = o - a.right < a.left - o;
       const pole = right ? a.right : a.left;
       const back = right ? -1 : 1;
-      // Hung from the beam, the arm has its own short post beside the track.
-      const foot = far(o) ? o + back * 2 : pole;
-      if (far(o)) w.segment(a.at(foot, MAST - 0.3), a.at(foot, CONTACT + 0.2), 0.06);
+      // Hung from the beam, the arm has its own short post beside the track. So it has in a tunnel, from the lining.
+      const bored = a.inside && !a.from;
+      const foot = bored ? o + back * DROP : far(o) ? o + back * 2 : pole;
+      if (bored) w.segment(a.at(foot, CROWN), a.at(foot, CONTACT + 0.2), 0.05);
+      else if (far(o)) w.segment(a.at(foot, MAST - 0.3), a.at(foot, CONTACT + 0.2), 0.06);
       w.segment(a.at(foot, high + 0.05), a.at(o, high), 0.03);
       w.segment(a.at(foot, CONTACT + 0.25), a.at(o, high), 0.035);
-      w.segment(a.at(foot - back * 0.6, CONTACT + 0.55), a.at(o + a.stagger, CONTACT + 0.02), 0.02);
+      w.segment(a.at(foot - back * (bored ? 0.1 : 0.6), CONTACT + 0.55), a.at(o + a.stagger, CONTACT + 0.02), 0.02);
+      if (bored) continue; // the camera passes too close for these, as they do not fade like wires
       hang(a.at(foot - back * 0.4, high + 0.2));
       hang(a.at(foot - back * 0.4, CONTACT + 0.65));
     }
   };
 
   /** Room above the contact wire is short beneath bridges. */
-  const room = (s: number) => under.reduce((h, [a, b]) => {
+  const room = (s: number) => [...under, ...roofs].reduce((h, [a, b]) => {
     const away = Math.max(a - s, s - b, 0);
     return Math.min(h, 0.5 + away * 0.05);
   }, MESSENGER);
@@ -128,13 +135,13 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>): { st
     const last = Math.min(first + PER_MESH, sites.length - 1);
     for (let i = first; i < last || (i === last && last === sites.length - 1); i++) {
       const a = sites[i];
-      // In a tunnel the arms are fixed to its walls, and below a long road bridge to posts from it.
-      if (a.from) for (const o of [a.right, a.left]) w.segment(a.at(o, a.from + 0.2), a.at(o, CONTACT + 0.1), 0.07);
-      for (const o of a.inside ? [] : [a.right, a.left]) {
+      // In a hall, below a long road bridge and below a beam the arms are fixed to posts from above.
+      if (a.from && !a.roofed) for (const o of [a.right, a.left]) w.segment(a.at(o, a.from + 0.2), a.at(o, CONTACT + 0.1), 0.07);
+      for (const o of a.inside || a.roofed ? [] : [a.right, a.left]) {
         poles.push(new THREE.Matrix4().compose(a.at(o, 0), a.turn, one));
         if (!modern) for (const h of ARMS) for (const e of [-1.45, 1.45]) hang(a.at(o + e, h + 0.4));
       }
-      if (modern || a.inside) arms(w, a);
+      if (a.roofed) { /* hung by the station */ } else if (modern || a.inside) arms(w, a);
       else crossWires(w, a);
       if (i === sites.length - 1) break;
       const b = sites[i + 1];
@@ -156,7 +163,7 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>): { st
         w.path(contact, 0.011);
         w.path(messenger, 0.013);
       });
-      for (const o of a.inside || b.inside || tunnels.some(([c]) => c > a.s && c < b.s) ? [] : ['right', 'left'] as const) {
+      for (const o of a.inside || b.inside || a.roofed || b.roofed || tunnels.some(([c]) => c > a.s && c < b.s) ? [] : ['right', 'left'] as const) {
         if (modern) w.hanging(a.at(a[o], MAST), b.at(b[o], MAST), 0.9, 0.011, 10);
         else for (const h of ARMS) for (const e of [-1.45, 1.45]) w.hanging(a.at(a[o] + e, h + 0.35), b.at(b[o] + e, h + 0.35), 1.3, 0.012, 10);
       }

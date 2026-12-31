@@ -3,7 +3,7 @@ import { stepwise, type Making } from '../../geometry';
 import type { WorldData } from '../../load';
 import { house, SOLID } from './house';
 import { lookOf, type Look } from './look';
-import { CHURCH, FOUR, OFFICE, PARK, PARK_TOP, REPLACED, ROOF, skew, TOP, TOWN, TWO } from './plan';
+import { CHURCH, FOUR, OFFICE, ONE, PARK, PARK_TOP, REPLACED, ROOF, skew, TOP, TOWN, TWO } from './plan';
 import { furniture, platforms, roofs } from './platforms';
 import { Site, type Flat } from './site';
 import { stone, ways } from './stone';
@@ -34,7 +34,7 @@ export function make({ file }: WorldData): Landmark {
   const rail = (u: number) => site.route(u, 0, 0)[2];
   const taken = flat(REPLACED);
   const nave = skew(CHURCH);
-  const { two } = ROOF;
+  const { one, two } = ROOF;
   const solid = (p: Flat[], u: number, [low, high]: Flat) => ({ p: flat(p), z: rail(u) + low, top: rail(u) + high });
 
   return {
@@ -52,8 +52,10 @@ export function make({ file }: WorldData): Landmark {
     sight: {
       buildings: [
         ...SOLID.map(({ u, o, h }) => solid([[u[0], o[0]], [u[1], o[0]], [u[1], o[1]], [u[0], o[1]]], (u[0] + u[1]) / 2, h)),
-        // Camera 1 takes the free side of a train towards Trenton, rather than look down on the roof of its platform or in below it.
+        // Camera 1 takes the free side of the train, rather than look down on the roof of its platform or in below it.
+        // The one by the house leaves room below for camera 3, which stands there to watch the trains on the other side.
         solid([[two.from, FOUR + ROOF.front], [two.to, FOUR + ROOF.front], [two.to, TWO.back], [two.from, TWO.back]], two.from, [TOP + 1, ROOF.low + ROOF.deep]),
+        solid([[one.from, -ROOF.front], [one.to, -ROOF.front], [one.to, ONE.back], [one.from, ONE.back]], one.from, [TOP + 1.95, ROOF.low + ROOF.deep]),
         // Nor is one taken from among the cars on the upper deck of the car park.
         solid(PARK, 0, [-10, PARK_TOP + 2]),
         ...TOWN.map(({ p, h }) => solid(p, p[0][0], h)),

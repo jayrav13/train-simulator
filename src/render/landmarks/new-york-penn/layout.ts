@@ -1,5 +1,6 @@
 import { BAY, BOX, EAST, FAN, fixtures, H, LOW, PLATFORMS, SIZE, WALLS, type Fixture, type Platform } from './plan';
-import { CLEAR, Site } from './site';
+import type { Close } from '../../sight';
+import { CLEAR, Site, toRoute } from './site';
 
 /** Where a line across the station at `u` lies inside an outline: from and to, north. */
 export function span(outline: [number, number][], u: number): [number, number] | null {
@@ -36,6 +37,9 @@ export interface Column {
   kind: 'platform' | 'added' | 'track' | 'yard';
 }
 
+/** How wide each kind of column is, m */
+export const WIDE: Record<Column['kind'], number> = { platform: 0.44, added: 0.6, track: 0.44, yard: 0.62 };
+
 /** A row of lamps along a platform edge, or along a wall */
 export interface Row { from: [u: number, v: number]; to: [u: number, v: number]; h: number; platform?: Platform }
 
@@ -52,6 +56,20 @@ export class Layout {
     for (const p of PLATFORMS) this.furnish(p);
     this.forest();
     for (const p of PLATFORMS) this.light(p);
+  }
+
+  /** The columns, and the walls where the station is only as wide as our two tracks, as the chase camera keeps away from them */
+  close(): Close[] {
+    const walls: Close[] = [];
+    for (let u = this.site.start; u < FAN; u += 10) {
+      const [a, b] = [room(this.site, u), room(this.site, Math.min(u + 10, FAN - 0.01))];
+      const z = this.site.level(u);
+      for (const side of [0, 1]) walls.push({ from: toRoute(u, a[side]), to: toRoute(Math.min(u + 10, FAN), b[side]), half: 0, z, top: z + H.deck });
+    }
+    return walls.concat(this.columns.map(({ u, v, foot, head, kind }) => {
+      const [at, rail] = [toRoute(u, v), this.site.level(u)];
+      return { from: at, to: at, half: WIDE[kind] / 2, z: rail + foot, top: rail + head };
+    }));
   }
 
   /** The middle and width of a platform at a place along it. */

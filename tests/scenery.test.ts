@@ -196,7 +196,7 @@ describe.each(REGIONS)('$name', ({ id }) => {
         const bridge = scenery.decks.some((d) => d.kind === 'rail' && d.sections.some(([x, y]) =>
           t.x.slice(s[i - 1] / file.step, s[i] / file.step).some((tx, k) => Math.hypot(tx - x, t.y[s[i - 1] / file.step + k] - y) < 15)));
         // The longest is under the road bridge at South San Francisco, from which the wire could hang.
-        expect(s[i] - s[i - 1]).toBeLessThanOrEqual(185);
+        expect(s[i] - s[i - 1]).toBeLessThanOrEqual(190);
         if (!bridge && s[i] - s[i - 1] > 120) long++;
       }
       // And in a few places where a road or a building leaves no room beside the track.

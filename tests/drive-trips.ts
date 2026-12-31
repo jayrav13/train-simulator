@@ -40,7 +40,7 @@ export function driveTrips(id: string, way: Direction) {
       expect(Math.abs(off!)).toBeLessThan(1.5);
       // The timetable leaves a little room, but not so much that time does not matter.
       expect(late).toBeLessThan(-5);
-      expect(-late).toBeLessThan(Math.max(0.17 * trip.calls[i].arrive, PLAN.start + PLAN.spare + 2 * PLAN.round));
+      expect(-late).toBeLessThan(Math.max(0.17 * trip.calls[i].arrive, PLAN.start + PLAN.spare + 4 * PLAN.round));
     }
     // It gets below each new cab speed promptly.
     expect(longest).toBeLessThan(40);

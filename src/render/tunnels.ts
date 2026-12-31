@@ -28,7 +28,7 @@ type World = { file: RouteFile; line: LineFile };
 
 /** The middle of a tunnel and half its width where the northbound track is at chainage s. */
 function middle({ file }: World, s: number) {
-  const main = file.tracks[file.directions.north.track];
+  const main = file.tracks[file.main];
   const i = Math.min(Math.max(s / file.step, 0), main.x.length - 1.001);
   const [k, u] = [Math.floor(i), i % 1];
   const at = (a: number[]) => a[k] + (a[k + 1] - a[k]) * u;

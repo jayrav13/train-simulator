@@ -45,7 +45,8 @@ const discs = () => mergeGeometries([0, 1, 2].map((i) => new THREE.CylinderGeome
 export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>): { stretches: Stretch[]; resize: (height: number) => void } {
   const { supports, under, tunnels } = line;
   const hung = new Map(line.hung);
-  const tracks = Object.values(file.tracks);
+  const tracks = [...Object.values(file.tracks), ...Object.values(file.paths ?? {})];
+  const bare = new Map(line.bare.map(([s, ...none]) => [s, new Set(none)]));
   const { step } = file;
   const modern = file.look.wires === 'modern';
   const steel = new THREE.MeshStandardMaterial({ color: 0x55594f, roughness: 0.85, metalness: 0.25 });
@@ -72,7 +73,8 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>): { st
       }
       return found * step;
     });
-    return { s, right, left, offsets, own, at, turn, inside: hung.has(Math.round(s * 10) / 10), from: hung.get(Math.round(s * 10) / 10) ?? 0, stagger: n % 2 ? STAGGER : -STAGGER };
+    const none = bare.get(s);
+    return { s, right, left, none, offsets: offsets.filter((_, k) => !none?.has(k)), own, at, turn, inside: hung.has(Math.round(s * 10) / 10), from: hung.get(Math.round(s * 10) / 10) ?? 0, stagger: n % 2 ? STAGGER : -STAGGER };
   });
 
   type Site = (typeof sites)[number];
@@ -134,6 +136,8 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>): { st
       if (i === sites.length - 1) break;
       const b = sites[i + 1];
       tracks.forEach((t, k) => {
+        // A wire that begins or ends goes on to the support after.
+        if (a.none?.has(k) && b.none?.has(k)) return;
         const [s0, s1] = [a.own[k], b.own[k]];
         const pieces = Math.max(Math.round((s1 - s0) / 5), 1);
         const [contact, messenger]: THREE.Vector3[][] = [[], []];

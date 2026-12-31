@@ -4,6 +4,7 @@
   "formerly": ["caltrain-sj-mv"],
   "coaches": 5,
   "stations": [
+    { "id": "tamien", "name": "Tamien", "at": [37.3116851, -121.8838803], "service": "regular" },
     { "id": "san-jose-diridon", "name": "San Jose Diridon", "at": [37.3299203, -121.902496], "service": "regular", "holds": { "signal": "Diridon", "seconds": 20 } },
     { "id": "santa-clara", "name": "Santa Clara", "at": [37.3531034, -121.936229], "service": "regular" },
     { "id": "lawrence", "name": "Lawrence", "at": [37.3705793, -121.9970783], "service": "regular" },
@@ -30,7 +31,7 @@
   ],
   "lines": [
     { "id": "caltrain", "name": "Caltrain", "stops": [
-      "san-jose-diridon", "santa-clara", "lawrence", "sunnyvale", "mountain-view", "san-antonio",
+      "tamien", "san-jose-diridon", "santa-clara", "lawrence", "sunnyvale", "mountain-view", "san-antonio",
       "california-avenue", "palo-alto", "menlo-park", "redwood-city",
       "san-carlos", "belmont", "hillsdale", "hayward-park", "san-mateo", "burlingame", "broadway", "millbrae",
       "san-bruno", "south-san-francisco", "bayshore", "22nd-street", "san-francisco"

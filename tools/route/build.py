@@ -50,7 +50,7 @@ NEAR = 400.0  # near terrain extends this far from the track
 HAZE, BRIGHT = CONF["levels"]
 
 to_utm = Transformer.from_crs("EPSG:4326", CRS)
-OX, OY = to_utm.transform(*next(iter(CONF["stations"].values())))
+OX, OY = to_utm.transform(*CONF.get("origin", next(iter(CONF["stations"].values()))))
 
 
 def project(lat, lon):
@@ -102,6 +102,8 @@ def follow(ways, line, wanted):
     """A main track as a path through the rail network, for lines where track numbers change on the
     way. `wanted` lists the track number to follow up to each latitude, south to north."""
     def numbered(w, ref):
+        if w["tags"].get("name") == ref:
+            return True  # a siding has a name instead of a number
         return w["tags"].get("railway:track_ref") == ref and re.search(CONF.get("names", f"^{re.escape(line)}$"), w["tags"].get("name", ""))
 
     def cost(w):
@@ -759,6 +761,10 @@ def main():
 
     all_z = np.concatenate([t["z"] for t in laid.values()])
     all_bridge = np.concatenate([t["bridge"] for t in laid.values()])
+    if all_bridge.any():
+        # A siding that ends just before a bridge of the others must not fill the street below them.
+        beside_bridge = cKDTree(every[all_bridge]).query(every, distance_upper_bound=14)[0] < 14
+        all_bridge |= beside_bridge & (np.arange(len(every)) >= sum(len(t["q"]) for t in tracks.values()))
 
     def ground(x, y):
         """DEM, levelled to just under the rails beside the track. At bridges it is only
@@ -892,7 +898,10 @@ def main():
     structures = unary_union([over, *decks])
     # Plain poles also fit below a high bridge.
     low = unary_union([over, *scenery.low_over(road_decks, tree, all_z, 10.5)]) if conf["look"].get("wires") == "modern" else structures
-    masts, hung = scenery.supports(ref, tracks, low, [*near_line, *piers, *crossed], shapes, lines, STEP, conf.get("wireReach", 15), road_decks)
+    # Paths have wires of their own where they leave the tracks.
+    wired = {**tracks, **paths}
+    masts, hung = scenery.supports(ref, wired, low, [*near_line, *piers, *crossed], shapes, lines, STEP, conf.get("wireReach", 15), road_decks)
+    bare = scenery.bare(masts, wired, tracks, {k: project([v], [next(iter(stops.values()))[1]])[0, 1] for k, v in conf.get("unwired", {}).items()})
     fences = scenery.fences(lines, [*near_line, *shapes, *decks, *crossed], [scenery.outline(d) for d in rail_decks], ground)
     painted, marks, walks = streets.streets(ways, geometry, lines, [scenery.outline(d) for d in rail_decks], shapes, crossed)
     print(f"{sum(p.length for *_, p in painted) / 1000:.0f} km of streets and paths, {len(marks)} marked stretches, {len(walks)} crosswalks")
@@ -999,7 +1008,7 @@ def main():
 
     (tmp / "line.json").write_text(json.dumps({
         "sides": [{"x": r(t["q"][:, 0]), "y": r(t["q"][:, 1]), "z": r(t["z"])} for t in sides],
-        "supports": masts, "hung": hung, "under": sorted(scenery.under(ref, structures, STEP) + dark), "tunnels": dark,
+        "supports": masts, "hung": hung, "bare": bare, "under": sorted(scenery.under(ref, structures, STEP) + dark), "tunnels": dark,
     }, separators=(",", ":")))
 
     (tmp / "route.json").write_text(json.dumps({
@@ -1010,6 +1019,7 @@ def main():
         "files": {n: (tmp / n).stat().st_size for n in ("line.json", "far.bin", "photo/far.webp")},
         "world": {"square": SQUARE, "squares": index},
         "directions": directions,
+        "main": conf["directions"]["north"],
         "tracks": {k: points_of(t) for k, t in tracks.items()},
         **({"paths": {k: points_of(t) for k, t in paths.items()}} if paths else {}),
         "terrain": {"chunk": CHUNK, "keys": keys,

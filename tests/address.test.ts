@@ -20,7 +20,7 @@ it('still understands old addresses, as express trips', () => {
 
 it('takes any destination in open mode as the end of the line that way', () => {
   expect(read('?region=bay-area&from=san-jose-diridon&to=santa-clara&pattern=open').journey).toMatchObject({ to: choices(regionOf('bay-area')).at(-1)!.id, pattern: 'open' });
-  expect(read('?region=bay-area&from=mountain-view&to=santa-clara&pattern=open').journey).toMatchObject({ to: 'san-jose-diridon' });
+  expect(read('?region=bay-area&from=mountain-view&to=santa-clara&pattern=open').journey).toMatchObject({ to: 'tamien' });
   expect(read('?region=bay-area&from=mountain-view&pattern=open').journey).toMatchObject({ from: 'mountain-view', pattern: 'open' });
 });
 

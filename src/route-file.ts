@@ -36,6 +36,8 @@ export interface RouteFile {
   world: { square: number; squares: [number, number, number][] };
   directions: Record<Direction, DirectionFile>;
   /** Points of every track, from south to north */
+  /** The track along which scenery is placed: `s` in line.json and in the squares counts from its southern end */
+  main: string;
   tracks: Record<string, TrackFile>;
   /** The way trains run in a direction where they change from one track to another */
   paths?: Partial<Record<Direction, TrackFile>>;
@@ -54,10 +56,13 @@ export interface LineFile {
   /** Other tracks beside the main ones, which no train uses */
   sides: Rails[];
   /** Overhead line supports: chainage, x, y, direction x and y, rail height, then offsets to the left of
-   *  the northbound track: right pole, left pole, and each track */
+   *  the northbound track: right pole, left pole, each track, and each path */
   supports: number[][];
   /** Supports without poles, by chainage: fixed to a tunnel, or hung from a road bridge this high above the rails */
   hung: [number, number][];
+  /** Where not every track has a wire: chainage of the support, then the numbers of those without. Tracks are counted
+   *  as their offsets are, the paths of trains that change tracks after them */
+  bare: number[][];
   /** Stretches of the northbound track with something overhead */
   under: [number, number][];
   /** Tunnels, from and to, along the northbound track */

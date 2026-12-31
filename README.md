@@ -47,12 +47,12 @@ A region's world loads around the train as it runs: about 4 km each way, in squa
 | 1 / 2 / 3 | Chase, front, trackside camera |
 | Mouse drag, wheel | Orbit and zoom the chase camera. It moves by itself if a building or bridge hides the locomotive |
 | L | Autopilot on / off, also from the menu. Any driving key takes over. Career trips it drives are not saved |
-| Esc | Menu (pauses the run): autopilot, speed of the trip (1x, 1.5x or 2x), Career, other trips, Settings with sounds and weather, and Help with the debug log. Inside Settings or Help it goes back a page |
+| Esc | Menu (pauses the run): autopilot, speed of the trip (1x, 1.5x or 2x), Career, other trips, Settings with volumes and weather, and Help with the debug log. Inside Settings or Help it goes back a page |
 | G | Details: motors, air pressures, rail and direction |
 | N | Main menu: start another trip |
 | C | Career: every finished trip and the top score on each line, with export and import |
 | P | Pause |
-| M / K | Mute system / train sounds, also from the menu under Settings |
+| M / K | Mute system / train sounds, also from the menu under Settings, where each has a volume |
 | H | Help: show or hide the controls |
 | I | Info: how everything works (pauses the run) |
 
@@ -62,7 +62,7 @@ The desk along the bottom shows power and brakes, speed and limits, and the next
 
 ## Sound
 
-Short cues for alarms, countdown ticks, lever clicks, signal changes and arrival: `src/audio/cues.ts` decides when each one is due, and `src/audio/sounds.ts` makes them. The train itself runs on in the background: motors, wheels, wind, brake air, horn, bells and more. `src/audio/mix.ts` works out how loud and how high each is from the simulation and the camera, and `src/audio/engine.ts` makes them. All of it is Web Audio, so there are no sound files. Browsers allow sound only after the first click or key press. System sounds (signals, warnings, arrival) and train sounds (levers and everything the train makes) are muted separately, and both choices are saved in local storage.
+Short cues for alarms, countdown ticks, lever clicks, signal changes and arrival: `src/audio/cues.ts` decides when each one is due, and `src/audio/sounds.ts` makes them. The train itself runs on in the background: motors, wheels, wind, brake air, horn, bells and more. `src/audio/mix.ts` works out how loud and how high each is from the simulation and the camera, and `src/audio/engine.ts` makes them. All of it is Web Audio, so there are no sound files. Browsers allow sound only after the first click or key press. System sounds (signals, warnings, arrival) and train sounds (levers and everything the train makes) are muted separately and each has a volume in the menu under Settings, applied in the group's own gain. 100% is the loudest. These choices are saved in local storage.
 
 ## Trips
 

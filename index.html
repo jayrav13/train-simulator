@@ -105,9 +105,13 @@
     <section data-page="settings" aria-label="Settings" hidden>
       <button class="back" type="button" data-menu="top" aria-label="Settings, back to the menu">Settings</button>
       <h2>Sounds</h2>
-      <div class="pair">
+      <div class="volume">
         <button id="system-sounds" class="sounds" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="horn" d="M3 7.5h3L10 4v12l-4-3.5H3Z"/><path class="on" d="M12.8 7.3a4 4 0 0 1 0 5.4M15.2 5a7.2 7.2 0 0 1 0 10"/><path class="off" d="M13 7.8l4.4 4.4M17.4 7.8L13 12.2"/></svg>System <kbd>M</kbd></button>
+        <input id="system-volume" type="range" min="0" max="100" step="5" aria-label="Volume of system sounds"><output for="system-volume"></output>
+      </div>
+      <div class="volume">
         <button id="train-sounds" class="sounds" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="horn" d="M3 7.5h3L10 4v12l-4-3.5H3Z"/><path class="on" d="M12.8 7.3a4 4 0 0 1 0 5.4M15.2 5a7.2 7.2 0 0 1 0 10"/><path class="off" d="M13 7.8l4.4 4.4M17.4 7.8L13 12.2"/></svg>Train <kbd>K</kbd></button>
+        <input id="train-volume" type="range" min="0" max="100" step="5" aria-label="Volume of train sounds"><output for="train-volume"></output>
       </div>
       <fieldset><legend>Weather <kbd>O</kbd></legend>
         <label><input type="radio" name="rail" value="dry">Dry</label>

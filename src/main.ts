@@ -251,11 +251,12 @@ async function main() {
   const speeds = [...document.querySelectorAll<HTMLInputElement>('#menu [name=rate]')];
   for (const [i, input] of speeds.entries()) input.addEventListener('change', () => { clock.rate = RATES[i]; });
   const showSpeed = () => { for (const [i, input] of speeds.entries()) input.checked = RATES[i] === clock.rate; };
+  const percent = (group: Group) => `${Math.round(sounds.level(group) * 100)}%`;
   /** The settings on their page of the menu, and in short on its first page */
   const showSettings = () => {
     const now = run?.sim.train.rail ?? rail;
     for (const input of weather) input.checked = input.value === now;
-    const heard = (group: Group) => `${group} ${sounds.muted(group) ? 'off' : 'on'}`;
+    const heard = (group: Group) => `${group} ${sounds.muted(group) ? 'off' : percent(group)}`;
     const text = `${GROUPS.map(heard).join(', ')}, ${now}`;
     document.querySelector('#settings-note')!.textContent = text[0].toUpperCase() + text.slice(1);
   };
@@ -318,7 +319,11 @@ async function main() {
   };
   const [muteSystem, muteTrain] = GROUPS.map((group) => {
     const b = document.querySelector<HTMLButtonElement>(`#${group}-sounds`)!;
+    const slider = document.querySelector<HTMLInputElement>(`#${group}-volume`)!;
     const show = () => {
+      slider.value = String(sounds.level(group) * 100);
+      slider.classList.toggle('muted', sounds.muted(group));
+      slider.nextElementSibling!.textContent = sounds.muted(group) ? 'Off' : percent(group);
       b.setAttribute('aria-pressed', String(!sounds.muted(group)));
       b.title = `${sounds.muted(group) ? 'Turn on' : 'Mute'} ${group} sounds`;
     };
@@ -328,6 +333,13 @@ async function main() {
       showSettings();
       hud.say(`${group === 'system' ? 'System' : 'Train'} sounds ${sounds.muted(group) ? 'off' : 'on'}`);
     };
+    slider.addEventListener('input', () => {
+      sounds.setLevel(group, slider.valueAsNumber / 100);
+      show();
+      showSettings();
+    });
+    // Let go, or moved a step with the keyboard. The train itself is silent while the menu is open.
+    slider.addEventListener('change', () => sounds.sample(group));
     show();
     button(`#${group}-sounds`, toggle);
     return toggle;

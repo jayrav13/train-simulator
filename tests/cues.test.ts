@@ -167,6 +167,45 @@ describe('muting', () => {
     expect(state(sounds)).toEqual([true, false]);
   });
 
+  it('keeps a volume for each group, and starts at the full one', () => {
+    const storage = memory();
+    const first = new Sounds(storage);
+    expect([first.level('system'), first.level('train')]).toEqual([1, 1]);
+    const full = first.gain('train');
+    first.setLevel('train', 0.4);
+    expect(first.gain('train')).toBeLessThan(full);
+    expect(first.gain('system')).toBe(full);
+    const again = new Sounds(storage);
+    expect([again.level('system'), again.level('train')]).toEqual([1, 0.4]);
+    expect(again.gain('train')).toBe(first.gain('train'));
+  });
+
+  it('gives the volume back after muting, also when the page was closed between', () => {
+    const storage = memory();
+    const first = new Sounds(storage);
+    first.setLevel('train', 0.4);
+    const was = first.gain('train');
+    first.toggle('train');
+    expect(first.gain('train')).toBe(0);
+    const again = new Sounds(storage);
+    expect(state(again)).toEqual([false, true]);
+    expect(again.level('train')).toBe(0.4);
+    again.toggle('train');
+    expect(again.gain('train')).toBe(was);
+  });
+
+  it('turns a muted group on when its volume is moved', () => {
+    const storage = memory({ 'train-simulator.sound.v1': 'off' });
+    new Sounds(storage).setLevel('train', 0.5);
+    expect(state(new Sounds(storage))).toEqual([true, false]);
+  });
+
+  it('takes no volume from a damaged entry', () => {
+    for (const bad of ['', 'loud', '7', '-1', 'NaN']) {
+      expect(new Sounds(memory({ 'train-simulator.volume.train.v1': bad })).level('train')).toBe(1);
+    }
+  });
+
   it('puts warnings and the train apart', () => {
     expect((['drop', 'over', 'penalty', 'arrive'] as const).map(groupOf)).toEqual(Array(4).fill('system'));
     expect((['notch', 'emergency', 'vent'] as const).map(groupOf)).toEqual(Array(3).fill('train'));

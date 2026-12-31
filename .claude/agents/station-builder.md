@@ -61,7 +61,7 @@ Each of these reached the owner once, or came close:
 - [ ] A roof over a platform is in `sight.buildings`, or camera 1 looks down on it or is caught below it. A slot at the height of camera 3 keeps its view (`src/render/landmarks/new-brunswick`)
 - [ ] What `replaces` asks is asked for every building and platform of the region, several times: look at the distance first
 - [ ] What moves calls `updateMatrix()` and sets `matrixWorldNeedsUpdate`, as things in the world keep their place, and `update` returns `true` when it did, or it stands still while the trip is paused
-- [ ] Stopped at the platform, camera 1 shows the train: columns, girders and walls close to a track are in `sight.close`, and no name board fills the picture (#191)
+- [ ] Stopped at the platform, camera 1 shows the train: columns, girders, name boards and walls close to a track are in `sight.close`, and no name board fills the picture (#191)
 - [ ] Nothing hangs in the air, and nothing is cut by the ground (#167)
 - [ ] The map, the stop, the timetable and the other regions are as before
 - [ ] Looked at in Chrome and in Safari's engine

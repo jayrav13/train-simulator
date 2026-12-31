@@ -59,7 +59,9 @@ export function* fittings(f: Frame, look: Look): Making {
       across(s, [UPPER.columns[1] - 4.4, UPPER.columns[1] - 0.2], [3.45, 4.07], H.under, BOARDS.name);
       across(s, [c.t[3] + 1.85, c.t[3] + 6.05], [3.75, 4.37], H.beam, BOARDS.name);
       across(s, [c.rows.e - 0.4, c.rows.e + 3.8], [3.75, 4.37], H.beam, BOARDS.name);
-      across(s, [c.rows.b[0] - 4.3, c.rows.b[0] - 0.1], [3.75, 4.37], H.beam, BOARDS.name);
+      // Platform B is narrower towards the south, and so is the board there: a train passes on track 1.
+      const from = Math.max(c.rows.b[0] - 4.3, c.t[1] + 1.85);
+      across(s, [from, c.rows.b[0] - 0.1], [4.37 - (0.62 * (c.rows.b[0] - 0.1 - from)) / 4.2, 4.37], H.beam, BOARDS.name);
       // And the number of each track at the edge it belongs to.
       const plate = (o: number, name: string, from: number, h = 3.75) => across(s + 0.5, [o - 0.31, o + 0.31], [h, h + 0.62], from, track(name));
       plate(UPPER.west + 0.55, '2', H.under, 2.75);

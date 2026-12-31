@@ -35,7 +35,7 @@ Build, take pictures from every place a player can be, look at them as someone w
 
 - Shapes for what is large and near, drawn pictures for what is flat or far
 - Wear makes it real: soot, stains, patched paint, a few lamps out or of another colour
-- Nothing within 1.7 m of the middle of any track from platform height up, and wires keep their height. **Write a test for both,** after the model of `tests/new-york-penn.test.ts`: no general one looks at stations made by hand. Stops, signals and timetable are not touched
+- Nothing within 1.7 m of the middle of any track from platform height up, and wires keep their height. `tests/station-clearance.test.ts` looks at the finished shapes of every station in `src/render/landmarks/index.ts`, also a new one: run it often, and write no other test for this. Stops, signals and timetable are not touched
 
 ## Spend little
 
@@ -54,7 +54,7 @@ Build, take pictures from every place a player can be, look at them as someone w
 Each of these reached the owner once, or came close:
 
 - [ ] **Driven in and through, from both sides,** also at full speed without stopping, and not only started there (#166)
-- [ ] The station's own test for tracks and wires is there, and fails when a column is moved onto a track
+- [ ] `tests/station-clearance.test.ts` passes. Light painted on a floor counts as nothing only if its material is additive
 - [ ] What changes later is marked `DynamicDrawUsage` **before it is handed over with `yield`**: later is too late (#166)
 - [ ] No sky or sunlight where there should be none, above all where the station meets a tunnel: a wall facing the wrong way is not seen, and one that casts no shadow lets the sun in (#144)
 - [ ] No two surfaces in the same plane, or they flicker: 2 cm between them is enough

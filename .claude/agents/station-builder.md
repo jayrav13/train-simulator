@@ -44,9 +44,10 @@ Build, take pictures from every place a player can be, look at them as someone w
 - One shape copied for benches, lamps and bins. What stands still and shares a material is one shape
 - Large parts are there from 3 to 4 km, furniture from 1.5 km, moving things run from 700 m
 - Every step of building below 4 ms, one picture drawn in a step (`stepwise` in `src/render/geometry.ts`)
-- Look for more: simpler versions for the distance, nothing drawn that cannot be seen
+- Look for more: fewer and smaller pictures, fewer materials, shorter steps, nothing drawn that cannot be seen. Fewer triangles were measured to gain nothing
+- A picture goes to the graphics card whole, so a large one is felt; each new material holds up building for at least a frame
 
-**Limits:** against the same place without the station at most 150 more draw calls, 400,000 more triangles and 40 MB more on the graphics card. The middle and the 99 % frame stay as they were, standing at the platform and passing, measured in turn within one page with the station and without; the first three had 7 to 11 ms in the middle and 99 % below 15. No frame above 40 ms on the way in, and `sim.reload()` leaves nothing behind. Write the numbers in the pull request.
+**Limits:** against the same place without the station at most 150 more draw calls, 400,000 more triangles and 40 MB more on the graphics card. The middle and the 99 % frame stay as they were, standing at the platform and passing, measured in turn within one page with the station and without (hide and show its groups); the first three had 7 to 11 ms in the middle and 99 % below 15. No frame above 40 ms on the way in, and `sim.reload()` leaves nothing behind. What the card holds can be worked out: width × height × 4 × 1.33 for each picture, and the lengths of the lists of each shape. Write the numbers in the pull request, measured or calculated.
 
 ## Before you say it is done
 
@@ -54,7 +55,7 @@ Each of these reached the owner once, or came close:
 
 - [ ] **Driven in and through, from both sides,** also at full speed without stopping, and not only started there (#166)
 - [ ] The station's own test for tracks and wires is there, and fails when a column is moved onto a track
-- [ ] What changes after it was drawn is marked `DynamicDrawUsage`
+- [ ] What changes later is marked `DynamicDrawUsage` **before it is handed over with `yield`**: later is too late (#166)
 - [ ] No sky or sunlight where there should be none, above all where the station meets a tunnel: a wall facing the wrong way is not seen, and one that casts no shadow lets the sun in (#144)
 - [ ] No two surfaces in the same plane, or they flicker: 2 cm between them is enough
 - [ ] Stopped at the platform, camera 1 shows the train: columns, girders and walls close to a track are in `sight.close`, and no name board fills the picture (#191)

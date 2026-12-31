@@ -74,7 +74,7 @@ export class Sky {
   update(rail: RailCondition, eye: THREE.Vector3, seconds: number, deep = 0) {
     if (rail !== this.rail) this.change(rail);
     // Little light from the sky reaches into a tunnel.
-    this.scene.environmentIntensity = this.weather[rail].ambient * (1 - 0.82 * deep);
+    this.scene.environmentIntensity = this.weather[rail].ambient * (1 - 0.88 * deep);
     this.dome.position.copy(eye);
     this.dome.material.uniforms.time.value = seconds;
   }

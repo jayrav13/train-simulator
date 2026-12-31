@@ -1,10 +1,11 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { REGIONS } from '../src/regions';
+import { CROWN, HOLE, mouthsOf } from '../src/render/tunnels';
 import { readRegion } from './world';
 
 describe.each(REGIONS)('$name', ({ id }) => {
-  const { file, squares, buried: below } = readRegion(id);
+  const { file, line, squares, buried: below } = readRegion(id);
   const { chunk, cells, keys } = file.terrain;
   const drawn = new Map(squares.flatMap((s) => s.ground.map((g) => [g.key, g.heights])));
   const slot = new Map(keys.map((k, i) => [k.join('_'), { cell: cells[i], n: chunk / cells[i] + 1, heights: drawn.get(k.join('_'))! }]));
@@ -39,6 +40,21 @@ describe.each(REGIONS)('$name', ({ id }) => {
       }
     }
     expect(buried).toEqual([]);
+  });
+
+  it('leaves the mouths of tunnels open, with the land low on one side and over the roof on the other', () => {
+    for (const [i, m] of mouthsOf({ file, line }).entries()) {
+      const sides = [-1, 1].map((way) => {
+        const heights: number[] = [];
+        for (let u = HOLE; u < HOLE + 9; u += 0.5) {
+          for (let v = -m.half + 0.2; v < m.half; v += 0.5) heights.push(ground(m.x + m.dx * u * way - m.dy * v, m.y + m.dy * u * way + m.dx * v) - m.z);
+        }
+        return heights;
+      }).sort((a, b) => Math.max(...a) - Math.max(...b));
+      // The other track may lie a little higher.
+      expect(Math.max(...sides[0]), `mouth ${i}, outside`).toBeLessThan(0);
+      expect(Math.min(...sides[1]), `mouth ${i}, inside`).toBeGreaterThan(CROWN);
+    }
   });
 
   it('has no gaps between neighbouring chunks', () => {

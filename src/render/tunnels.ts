@@ -101,8 +101,8 @@ function* one({ sections, at, mouths }: Tunnel, [from, to]: [number, number], m:
   const light = (at: number, h: number) => {
     const day = 0.5 * Math.exp(-Math.max(Math.min(at - from, to - at), 0) / DAY);
     const off = at - Math.round(at / LAMPS) * LAMPS;
-    const lamp = 0.3 * Math.exp(-((off / POOL) ** 2) - ((h - LAMP) / 3.2) ** 2);
-    return [0.02 + day + lamp, 0.02 + day + lamp * 0.82, 0.02 + day + lamp * 0.58];
+    const lamp = 0.19 * Math.exp(-((off / POOL) ** 2) - ((h - LAMP) / 3.2) ** 2);
+    return [0.012 + day + lamp, 0.012 + day + lamp * 0.82, 0.012 + day + lamp * 0.58];
   };
   // Lit point by point, so that the pools of light have soft edges.
   const positions: number[] = [];

@@ -684,6 +684,8 @@ def main():
     for t in [*tracks.values(), *paths.values()]:
         i = ref_tree.query(t["q"])[1]
         t["z"], t["grade"] = zref[i], gref[i]
+        # The map may have one track enter a tunnel before the other. They share one mouth, straight across.
+        t["tunnel"] = ref["tunnel"][i]
     print(f"max grade {np.abs(gref).max():.2%}, profile vs DEM: median {np.median(np.abs(zref - zraw)):.2f} m, "
           f"max {np.abs(zref - zraw).max():.2f} m, z {zref.min():.1f} to {zref.max():.1f}")
     if np.abs(gref).max() > MAX_GRADE:
@@ -700,6 +702,9 @@ def main():
             for a, b in np.flatnonzero(np.diff(np.concatenate([[0], alone, [0]]))).reshape(-1, 2):
                 a, b = max(a - 3, 0), min(b + 3, len(off))
                 sides.append({"q": t["q"][a:b], "z": t["z"][a:b] - 0.03, "bridge": t["bridge"][a:b], "spans": []})
+        for t in sides:
+            far, i = ref_tree.query(t["q"])
+            t["tunnel"] = ref["tunnel"][i] & (far < 12)
         print(f"{len(sides)} side tracks, {sum(len(t['q']) for t in sides) * STEP / 1000:.1f} km")
     # Everything with rails on it, for whatever must keep clear of trains or carry them.
     laid = {**tracks, **{f"side {i}": t for i, t in enumerate(sides)}}
@@ -766,17 +771,28 @@ def main():
         beside_bridge = cKDTree(every[all_bridge]).query(every, distance_upper_bound=14)[0] < 14
         all_bridge |= beside_bridge & (np.arange(len(every)) >= sum(len(t["q"]) for t in tracks.values()))
 
+    dark_ends = np.flatnonzero(np.diff(np.concatenate([[0], ref["tunnel"].astype(int), [0]]))).reshape(-1, 2) - 0.5
+    ahead = scenery.unit(np.gradient(ref["q"], axis=0))
+
+    def in_tunnel(p):
+        """Whether places beside the track are past the mouth of a tunnel: to the exact line, straight across all tracks."""
+        i = ref_tree.query(p)[1]
+        along = i + ((p - ref["q"][i]) * ahead[i]).sum(1) / STEP
+        return np.any([(along > a) & (along < b) for a, b in dark_ends], axis=0) if len(dark_ends) else np.zeros(len(p), bool)
+
     def ground(x, y):
         """DEM, levelled to just under the rails beside the track. At bridges it is only
         lowered, so roads and rivers keep their depth but abutments never cover the rails."""
         z = dem(x, y)
-        d, i = tree.query(np.column_stack([x, y]))
+        p = np.column_stack([x, y])
+        d, i = tree.query(p)
+        hidden = in_tunnel(p)
         w = np.clip((14 - d) / 8, 0, 1)
         level = all_z[i] - 0.75
         level = np.where(all_bridge[i], np.minimum(z, level), level)
-        z = z * (1 - np.where(inside[i], 0, w)) + level * np.where(inside[i], 0, w)
+        z = z * (1 - np.where(hidden, 0, w)) + level * np.where(hidden, 0, w)
         # The land stays above a tunnel, where it is thin near the ends.
-        return np.where(inside[i] & (d < 9), np.maximum(z, all_z[i] + scenery.CROWN + 0.8), z)
+        return np.where(hidden & (d < 9), np.maximum(z, all_z[i] + scenery.CROWN + 0.8), z)
 
     # Near terrain, in chunks of 500 m.
     around = np.array([[a, b] for a in (-NEAR, 0, NEAR) for b in (-NEAR, 0, NEAR)])

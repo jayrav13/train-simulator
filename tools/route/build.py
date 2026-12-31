@@ -398,10 +398,14 @@ def weld(q, curv, host, shared):
     to = np.column_stack([np.interp(on, total, track[:, k]) for k in (0, 1)])
     s = np.arange(len(path)) * 0.5
     bend = np.interp(s, np.arange(len(curv)) * STEP, curv) * (1 - weight) + np.interp(on, np.arange(len(host["curv"])) * STEP, host["curv"]) * weight
-    path = (path + (to - path) * weight[:, None])[keep]
+    path, bend = (path + (to - path) * weight[:, None])[keep], bend[keep]
+    if weight[keep][-1] == 1:  # on to where the track ends, as smoothing cuts a few metres off each
+        rest = total > on[keep][-1] + 0.25
+        path = np.vstack([path, track[rest]])
+        bend = np.concatenate([bend, np.interp(total[rest], np.arange(len(host["curv"])) * STEP, host["curv"])])
     arc = chainage(path)
-    at = np.arange(0, arc[-1], STEP)
-    return CubicSpline(arc, path)(at), np.interp(at, arc, bend[keep])
+    at = np.arange(0, arc[-1] + 0.5, STEP)  # not losing the last step to rounding
+    return CubicSpline(arc, path)(at), np.interp(at, arc, bend)
 
 
 def read_grid(name):

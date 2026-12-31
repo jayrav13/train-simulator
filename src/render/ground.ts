@@ -316,6 +316,8 @@ export class Ground {
   private readonly mouths: ReturnType<typeof mouthsOf>;
   private busy = 0;
   private closed = false;
+  /** Whether something looks different since this was last set to false */
+  changed = false;
   /** Whether every chunk near the camera has its sharp photo and its streets */
   sharp = false;
   private readonly size: number;
@@ -550,7 +552,13 @@ export class Ground {
     this.send(next.painted);
     next.streets.value = next.painted;
     next.painted = null;
+    this.changed = true;
     return true;
+  }
+
+  private wear(c: Chunk, photo: THREE.Texture) {
+    c.material.map = photo;
+    this.changed = true;
   }
 
   /** Load sharp photos around the camera, nearest first, and drop those left behind. */
@@ -565,12 +573,12 @@ export class Ground {
     for (const c of this.chunks) {
       const d = Math.hypot(c.centre.x - eye.x, c.centre.z - eye.z);
       if (c.photo && d > UNLOAD) {
-        c.material.map = c.small ?? c.base;
+        this.wear(c, c.small ?? c.base);
         this.unload(c.photo);
         c.photo = null;
       }
       if (c.small && d > SMALL[1]) {
-        c.material.map = c.base;
+        this.wear(c, c.base);
         this.unload(c.small);
         c.small = null;
       }
@@ -605,7 +613,7 @@ export class Ground {
       if (this.closed) { this.unload(small); return; }
       this.give(small);
       c.small = small;
-      if (!c.photo) c.material.map = small;
+      if (!c.photo) this.wear(c, small);
       c.fetching = false;
     } catch (e) {
       c.fetching = false;
@@ -623,7 +631,7 @@ export class Ground {
       if (this.closed) { this.unload(photo); return; }
       this.give(photo);
       c.photo = photo;
-      c.material.map = c.photo;
+      this.wear(c, photo);
       c.loading = false;
     } catch (e) {
       c.loading = false;

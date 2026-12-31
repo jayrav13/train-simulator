@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { callsOf, type Network, type Pattern } from '../src/network';
+import { callsOf, journeys, type Network, type Pattern } from '../src/network';
 import { REGIONS, regionOf } from '../src/regions';
 import { SCORE } from '../src/sim/config';
 import type { Stop } from '../src/sim/score';
@@ -67,6 +67,26 @@ it('lists trips under other rules, but does not let them set the best', () => {
   expect(hamilton([old, later])).toMatchObject({ best: null, visits: [{ run: old }, { run: later }] });
   const now = hop(6, 12);
   expect(hamilton([old, later, now]).best!.run).toBe(now);
+});
+
+it('keeps every stop of every real trip', () => {
+  for (const n of REGIONS) for (const j of journeys(n)) {
+    const results = stationResults([run(n, j.from, j.to, j.pattern as Pattern)], n);
+    expect(results.flatMap((r) => [...r.north.visits, ...r.south.visits]).map((v) => v.stop.station).sort(), JSON.stringify(j)).toEqual(callsOf(n, j).sort());
+  }
+  // From before Hamilton was a station
+  const older = run(jersey, 'trenton', 'new-brunswick', 'local', {}, [{ station: 'princeton-junction', late: 0, off: 2 }, { station: 'new-brunswick', late: 0, off: 1 }]);
+  const results = stationResults([older], jersey);
+  expect(at(results, 'princeton-junction').north.best!.run).toBe(older);
+  expect(at(results, 'new-brunswick').north.best!.run).toBe(older);
+});
+
+it('leaves out stops where the trip never went, and a station it names twice', () => {
+  const stop = (station: string, off: number) => ({ station, late: 0, off });
+  const odd = run(jersey, 'hamilton', 'metuchen', 'local', {}, [stop('elizabeth', 0), stop('trenton', 0), stop('hamilton', 0), stop('edison', 4), stop('edison', 0), stop('metuchen', 1)]);
+  const back = run(jersey, 'metuchen', 'hamilton', 'local', {}, [stop('elizabeth', 0), stop('metuchen', 0), stop('trenton', 0), stop('hamilton', 3)]);
+  const visits = stationResults([odd, back], jersey).flatMap((r) => [...r.north.visits, ...r.south.visits]).map((v) => [v.stop.station, v.stop.off]);
+  expect(visits).toEqual([['hamilton', 3], ['edison', 4], ['metuchen', 1]]);
 });
 
 it('counts a missed stop as a call, never as the best', () => {

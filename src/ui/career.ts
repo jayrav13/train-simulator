@@ -27,6 +27,14 @@ interface File { version: number; runs: unknown[] }
  * 7.4 MB as an exported file. The longest trip has 3,500 characters. So a player's own export always fits.
  */
 export const IMPORT = { bytes: 16e6, trips: 20_000, length: 8_000 };
+/** No trip takes longer, s: a year on its own clock, so half a year with the page open at twice the speed */
+const LONGEST = 365 * 86400;
+/** How far ahead of this clock another one may be, ms */
+const AHEAD = 86400e3;
+/** Whether a trip can have finished by now. A saved one from the future stays and is listed, but not as one of the latest. */
+export const isPast = (run: Pick<Run, 'at'>) => Date.parse(run.at) <= Date.now() + AHEAD;
+/** What it adds to the time driven, s */
+export const secondsOf = ({ result: { seconds } }: Pick<Run, 'result'>) => (seconds >= 0 && seconds <= LONGEST ? seconds : 0);
 
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
 const NUMBERS = ['total', 'time', 'smooth', 'stop', 'seconds', 'late', 'off'];
@@ -40,9 +48,9 @@ const isRun = (x: unknown): x is Run => isObject(x)
   && Number.isFinite(x.rules) && !Number.isNaN(Date.parse(String(x.at)))
   && isObject(x.result) && hasResult(x.result) && Array.isArray(x.result.stops) && x.result.stops.every(isStop) && isDrive(x.result.drive);
 /** Points are out of 100, whatever the rules. */
-const inRange = ({ result: r }: Run) => [r.total, r.time, r.smooth, r.stop, ...r.stops.map((s) => s.smooth ?? 0)].every((v) => v >= 0 && v <= 100) && r.seconds >= 0;
+const inRange = ({ result: r }: Run) => [r.total, r.time, r.smooth, r.stop, ...r.stops.map((s) => s.smooth ?? 0)].every((v) => v >= 0 && v <= 100) && r.seconds >= 0 && r.seconds <= LONGEST;
 /** Stricter than for what is saved already, as a file can come from anywhere. */
-const canImport = (x: unknown): x is Run => isRun(x) && typeof x.at === 'string' && inRange(x) && JSON.stringify(x).length <= IMPORT.length;
+const canImport = (x: unknown): x is Run => isRun(x) && typeof x.at === 'string' && isPast(x) && inRange(x) && JSON.stringify(x).length <= IMPORT.length;
 const isFile = (x: unknown): x is File => isObject(x) && Number.isInteger(x.version) && Array.isArray(x.runs);
 const idOf = (x: unknown) => (isObject(x) && typeof x.id === 'string' ? x.id : null);
 

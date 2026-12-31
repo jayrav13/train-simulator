@@ -3,41 +3,56 @@ import { expect, it } from 'vitest';
 import { REGIONS, regionOf } from '../src/regions';
 import type { MapFile } from '../src/ui/map/data';
 import { edgesOf, Frame, Track } from '../src/ui/map/frame';
-import { HIGH, placeLabels, type Box } from '../src/ui/map/labels';
-import { brief } from '../src/ui/map/names';
+import { corners, HIGH, nameStations, placeLabels, type Box } from '../src/ui/map/labels';
 import { place } from '../src/ui/map/view';
 
 const tracks = Object.fromEntries(REGIONS.map((r) => [r.id, new Track(JSON.parse(readFileSync(`data/${r.id}/map.json`, 'utf8')) as MapFile)]));
 /** The map in windows of 900 × 600, 1200 × 650 and 1440 × 800 */
 const SIZES = [{ width: 484, height: 444 }, { width: 619, height: 489 }, { width: 619, height: 624 }];
 
-function layout(id: string, size: { width: number; height: number }, marks: number) {
-  const { width, height } = size;
+function layout(id: string, size: { width: number; height: number }, marks: number, picked: string | null, letter: number) {
   const track = tracks[id];
   const frame = new Frame(track.stations.values());
-  frame.fit(size, edgesOf(width));
+  frame.fit(size, edgesOf(size.width));
   const { view } = frame;
-  const spots = regionOf(id).lines[0].stops.map((stop) => {
+  const stops = regionOf(id).lines[0].stops;
+  const seen = stops.map((stop) => {
     const p = track.stations.get(stop)!;
     const [x, y] = place(view, p.x, p.y);
-    // About as wide as the real letters
-    return { x, y, wide: Math.ceil(brief(regionOf(id).stations.find((s) => s.id === stop)!.name).length * 7.2) + 12 + 26 * marks, rank: 0 };
+    return { id: stop, name: regionOf(id).stations.find((s) => s.id === stop)!.name, x, y, marks };
   });
   const line: number[] = [];
   for (let s = 0; s < 1e5; s += 5 * view.m) line.push(...place(view, ...track.position(s)));
-  const corners: Box[] = [[0, 0, 186, 48], [width - 112, height - 34, width, height], [width - 34, 0, width, 38]];
-  return { spots, corners, labels: placeLabels(spots, line, corners, width, height) };
+  return { seen, labels: nameStations((text) => text.length * letter, seen, [stops[0], stops[stops.length - 1]], picked, line, corners(size), size) };
 }
 
-it.each(REGIONS.flatMap((r) => SIZES.flatMap((size) => [0, 1, 2].map((marks) => [r.id, size, marks] as const))))('has room for every name of %s on %o with %i marks', (id, size, marks) => {
-  const { spots, corners, labels } = layout(id, size, marks);
-  expect(labels.filter((l) => !l)).toEqual([]);
-  const boxes = labels.map((l, i): Box => [l!.left, l!.top, l!.left + spots[i].wide, l!.top + HIGH]);
-  boxes.forEach((a, i) => {
-    expect(a[0] >= 0 && a[1] >= 0 && a[2] <= size.width && a[3] <= size.height, spots[i].toString()).toBe(true);
-    for (const b of [...corners, ...boxes.slice(i + 1)]) expect(a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]).toBe(false);
-    for (const { x, y } of spots) expect(x > a[0] && x < a[2] && y > a[1] && y < a[3]).toBe(false);
-  });
+it.each(REGIONS.flatMap((r) => SIZES.flatMap((size) => [0, 1, 2].map((marks) => [r.id, size, marks] as const))))('has room for every name of %s on %o with %i marks, whichever is picked', (id, size, marks) => {
+  // Letters about as wide as the real ones, and a little less or more
+  for (const letter of [6.8, 7.2, 7.5]) {
+    const first = layout(id, size, marks, null, letter);
+    for (const picked of [null, ...regionOf(id).lines[0].stops]) {
+      const { seen, labels } = picked === null ? first : layout(id, size, marks, picked, letter);
+      expect(labels.filter((l) => !l.at), `${picked}, ${letter}`).toEqual([]);
+      // Names stay where they were.
+      expect(labels).toEqual(first.labels);
+      if (picked !== null) continue;
+      const boxes = labels.map(({ at, wide }): Box => [at!.left, at!.top, at!.left + wide, at!.top + HIGH]);
+      boxes.forEach((a, i) => {
+        expect(a[0] >= 0 && a[1] >= 0 && a[2] <= size.width && a[3] <= size.height).toBe(true);
+        for (const b of [...corners(size), ...boxes.slice(i + 1)]) expect(a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]).toBe(false);
+        for (const { x, y } of seen) expect(x > a[0] && x < a[2] && y > a[1] && y < a[3]).toBe(false);
+      });
+    }
+  }
+});
+
+it('names the picked station where there is not room for all', () => {
+  const seen = [0, 1, 2, 3].map((i) => ({ id: `${i}`, name: 'Somewhere', x: 60 + i, y: 20, marks: 0 }));
+  for (const { id } of seen) {
+    const labels = nameStations((t) => t.length * 7, seen, ['0', '3'], id, [], [], { width: 170, height: 50 });
+    expect(labels.some((l) => !l.at)).toBe(true);
+    expect(labels[Number(id)].at).not.toBeNull();
+  }
 });
 
 it('says where no room is left', () => {

@@ -25,6 +25,8 @@ export class CareerPage {
   private region: Region;
   private page: Page = 'map';
   private station: string | null = null;
+  /** Whether the list of trips is of the present line. It is made only when somebody looks. */
+  private listed = false;
   private shown: Pick<Side, 'region' | 'runs' | 'results'> | null = null;
   /** Read on opening and after an import only, not on each click */
   private saved: Look;
@@ -93,6 +95,7 @@ export class CareerPage {
     this.page = page;
     this.body.dataset.shows = page;
     for (const b of this.tabs) b.setAttribute('aria-pressed', String(b.dataset.careerPage === page));
+    this.list();
   }
 
   /** Everything about the region, from what is saved */
@@ -103,7 +106,8 @@ export class CareerPage {
     this.map.show({ region, results: this.shown.results, driven: drivenOf(region, runs) });
     this.map.mark(this.station);
     this.beside();
-    this.list(runs);
+    this.listed = false;
+    this.list();
   }
 
   private pick(station: string | null) {
@@ -124,7 +128,10 @@ export class CareerPage {
   }
 
   /** Every trip in the region, the latest first */
-  private list(runs: readonly Run[]) {
+  private list() {
+    if (this.page !== 'trips' || !this.shown || this.listed) return;
+    this.listed = true;
+    const { runs } = this.shown;
     if (!runs.length) {
       this.trips.replaceChildren(make('p', 'No trips on this line yet. Each trip you finish is listed here with its score.'));
       return;

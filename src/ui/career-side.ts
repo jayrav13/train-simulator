@@ -1,6 +1,6 @@
 /** What stands beside the map in Career: the line as a whole, or the station picked. */
 import { between, choices, stationOf, type Journey, type Network } from '../network';
-import type { Run } from './career';
+import { isPast, secondsOf, type Run } from './career';
 import { make, press } from './make';
 import type { StationResult, Visit } from './station-results';
 import { bestOff, gradeOf, mark, shape, svg, WAYS } from './stop-marks';
@@ -86,6 +86,7 @@ export function stationSide(side: Side, id: string): HTMLElement[] {
   const ways = WAYS.flatMap(({ way, title: going }) => {
     const journey = wayTo(region, id, way);
     const { visits } = result[way];
+    const recent = visits.filter((v) => isPast(v.run));
     if (!journey && !visits.length) return [];
     const part = make('section', '', 'way');
     const top = make('div', '', 'top');
@@ -96,15 +97,16 @@ export function stationSide(side: Side, id: string): HTMLElement[] {
     else {
       const best = make('p', 'Best ', 'nums');
       best.append(make('b', off === undefined ? '–' : metresOf(off)));
-      const last = visits.slice(-5);
+      const last = recent.slice(-5);
       const five = make('p', last.length === 5 ? 'Last five' : `Last ${last.length}`, 'nums five');
       five.append(...last.map(({ stop }) => mark(gradeOf(stop.off), `${gradeOf(stop.off).name}, ${beside(stop.off).toLowerCase()}`)));
-      words.append(best, five);
+      words.append(best);
+      if (last.length) words.append(five);
     }
     top.append(words);
     if (journey) top.append(driveButton(side, journey, 'Drive here', wayNote(side, journey)));
     part.append(top);
-    if (visits.length) part.append(graph(visits.slice(-DRAWN), going));
+    if (recent.length) part.append(graph(recent.slice(-DRAWN), going));
     return [part];
   });
   const calls = [...result.north.visits, ...result.south.visits].sort((a, b) => Date.parse(b.run.at) - Date.parse(a.run.at));
@@ -159,7 +161,7 @@ export function lineSide(side: Side): HTMLElement[] {
     return [title, big, p, ...warning(side),
       driveButton(side, first.journey, `Drive ${nameOf(region, first.journey.from)} to ${nameOf(region, first.id)}`, m === null ? 'One stop' : `${distance(m)}, one stop`), make('h3', 'Or pick any station on the map')];
   }
-  const hours = runs.reduce((sum, r) => sum + r.result.seconds, 0) / 3600;
+  const hours = runs.reduce((sum, r) => sum + secondsOf(r), 0) / 3600;
   number(runs.length.toLocaleString('en'), runs.length === 1 ? 'trip' : 'trips');
   number(`${hours < 10 ? hours.toFixed(1) : Math.round(hours).toLocaleString('en')} h`, 'driving');
   const bar = make('div', '', 'bar');
@@ -184,7 +186,7 @@ export function lineSide(side: Side): HTMLElement[] {
   const open = all.filter((a) => !a.driven);
   const two = poor.slice(0, open.length ? 2 : 3);
   const latest = make('table', '', 'runs');
-  for (const r of runs.slice(-4).reverse()) {
+  for (const r of runs.filter(isPast).slice(-4).reverse()) {
     const row = latest.insertRow();
     for (const part of [dayOf(r.at), `${nameOf(region, r.from)} to ${nameOf(region, r.to)}`, make('b', String(r.result.total))]) row.insertCell().append(part);
   }

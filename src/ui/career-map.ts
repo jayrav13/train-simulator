@@ -5,20 +5,15 @@ import { make, press } from './make';
 import { artOf, Brush, pathOf, type Art } from './map/brush';
 import { loadMap, type Way } from './map/data';
 import { edgesOf, Frame, Track } from './map/frame';
-import { HIGH, placeLabels, type Box } from './map/labels';
-import { brief, FONT } from './map/names';
+import { corners, HASTY, HIGH, nameStations, type Box, type Named, type Placed } from './map/labels';
 import { place, type Size, type View } from './map/view';
 import type { StationResult } from './station-results';
 import { bestOff, GRADES, gradeOf, mark, svg, WAYS } from './stop-marks';
 
 /** Each press of a zoom button or key */
 const STEP = 1.8;
-const NAME = `600 13px ${FONT}`;
-/** Beside the name in a label: its padding and border, and an arrow with a mark for each way */
-const PADDING = 12;
-const MARK = 26;
-/** The zoom buttons in the upper left corner, the scale in the lower right one, and north above that */
-const CORNERS = ({ width, height }: Size): Box[] => [[0, 0, 186, 48], [width - 112, height - 34, width, height], [width - 34, 0, width, 38]];
+/** The map rests once the wheel has not turned for this long, ms */
+const REST = 200;
 
 /** What is known of the region on the map */
 export interface Shown {
@@ -52,6 +47,9 @@ class Chart extends Brush {
 
   station(x: number, y: number, picked: boolean, called: boolean) { this.dot(x, y, picked ? 'here' : called ? 'stop' : 'past'); }
 
+  /** Empty, and without the memory it took */
+  clear() { Object.assign(this.canvas, { width: 0, height: 0 }); }
+
   corners({ width, height }: Size, m: number) {
     this.scale(width - 10, height - 9, m);
     this.north(width - 18, 24, 0);
@@ -80,6 +78,10 @@ export class CareerMap {
   private stations: { info: StationInfo; button: HTMLButtonElement; marks: number }[] = [];
   private picked: string | null = null;
   private due = false;
+  /** Being dragged or zoomed with the wheel */
+  private moving = false;
+  /** Where the names stand from their dots, by station, and at how many metres in a pixel */
+  private kept = { m: 0, labels: new Map<string, Placed & { x: number; y: number }>() };
 
   constructor(private readonly pick: (station: string | null) => void, /** The map has arrived */ private readonly ready: () => void) {
     const on = (id: string, act: () => void) => this.pane.querySelector(id)!.addEventListener('click', act);
@@ -100,20 +102,34 @@ export class CareerMap {
       e.preventDefault();
       const { left, top } = this.canvas.getBoundingClientRect();
       this.frame?.scale(Math.exp(-clamp(e.deltaY, -120, 120) * 0.004), [e.clientX - left, e.clientY - top]);
+      this.moving = true;
+      clearTimeout(resting);
+      resting = setTimeout(() => { if (!drag) this.rest(); }, REST);
       this.draw();
     }, { passive: false });
-    let from: [number, number] | null = null;
+    let resting: ReturnType<typeof setTimeout> | undefined;
+    let drag: { id: number; x: number; y: number } | null = null;
+    const drop = () => {
+      if (!drag) return;
+      drag = null;
+      this.rest();
+    };
     this.canvas.addEventListener('pointerdown', (e) => {
-      from = [e.clientX, e.clientY];
+      // One finger, or the main button of a mouse
+      if (!e.isPrimary || e.button !== 0) return;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
       this.canvas.setPointerCapture(e.pointerId);
     });
     this.canvas.addEventListener('pointermove', (e) => {
-      if (!from) return;
-      this.frame?.move(e.clientX - from[0], e.clientY - from[1]);
-      from = [e.clientX, e.clientY];
+      if (e.pointerId !== drag?.id) return;
+      // Let go of where the page was not told, as over a menu of the browser
+      if (!(e.buttons & 1)) return drop();
+      this.frame?.move(e.clientX - drag.x, e.clientY - drag.y);
+      Object.assign(drag, { x: e.clientX, y: e.clientY });
+      this.moving = true;
       this.draw();
     });
-    for (const type of ['pointerup', 'pointercancel'] as const) this.canvas.addEventListener(type, () => { from = null; });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) this.canvas.addEventListener(type, (e) => { if (e.pointerId === drag?.id) drop(); });
     this.names.addEventListener('keydown', (e) => {
       const at = this.stations.findIndex((s) => s.button === e.target);
       const to = { ArrowUp: at + 1, ArrowDown: at - 1, Home: 0, End: this.stations.length - 1 }[e.key];
@@ -133,11 +149,10 @@ export class CareerMap {
     const other = this.shown?.region !== shown.region;
     this.shown = shown;
     if (other) {
+      this.empty();
       this.art = this.track = this.frame = this.line = null;
       this.picked = null;
       this.note.textContent = '';
-      this.names.replaceChildren();
-      this.stations = [];
       const { region } = shown;
       loadMap(region.id).then((file) => {
         if (this.shown?.region !== region) return;
@@ -159,8 +174,21 @@ export class CareerMap {
   /** Let go of everything, as nobody looks. */
   leave() {
     this.shown = this.art = this.track = this.frame = this.line = this.driven = null;
+    this.empty();
+  }
+
+  /** Nothing of the last region stays to be seen. */
+  private empty() {
+    this.chart.clear();
     this.stations = [];
     this.names.replaceChildren();
+    this.kept.labels.clear();
+    this.moving = false;
+  }
+
+  private rest() {
+    this.moving = false;
+    this.draw();
   }
 
   /** How far apart two stations are along the line, m, or null while the map is loading */
@@ -178,11 +206,15 @@ export class CareerMap {
   }
 
   zoom(by: number) {
-    const p = this.picked === null ? undefined : this.track?.stations.get(this.picked);
-    if (p && by > 1 && this.frame?.zoom === 1) {
-      this.frame.scale(by);
-      this.frame.show(p);
-    } else this.frame?.scale(by);
+    const { frame, track } = this;
+    if (!frame || !track) return;
+    // The station with the keyboard on it, or else the one picked, stays in sight.
+    const id = this.stations.find((s) => s.button === document.activeElement)?.info.id ?? this.picked;
+    const p = id === null ? undefined : track.stations.get(id);
+    const whole = frame.zoom === 1;
+    const seen = p && frame.sees(p);
+    frame.scale(by);
+    if (seen && by > 1 && (whole || !frame.sees(p))) frame.show(p);
     this.draw();
   }
 
@@ -243,42 +275,55 @@ export class CareerMap {
     const seen = stations.flatMap((s) => {
       const p = track.stations.get(s.info.id)!;
       const [x, y] = place(view, p.x, p.y);
-      const inside = frame.sees(p);
-      s.button.hidden = !inside;
-      return inside ? [{ ...s, x, y, s: p.s }] : [];
+      return frame.sees(p) ? [{ ...s, id: s.info.id, name: s.info.name, x, y }] : [];
     });
     // One of them can be reached with Tab, and the others from there with the arrow keys.
     const first = seen.find((s) => s.info.id === picked) ?? seen[0];
     for (const { button } of stations) button.tabIndex = button === first?.button ? 0 : -1;
+    // The keyboard would be lost with a station that leaves the map.
+    const had = stations.find((s) => s.button === document.activeElement);
+    for (const { button } of seen) button.hidden = false;
+    if (had && !seen.some((s) => s.button === had.button)) (first?.button ?? this.whole).focus({ preventScroll: true });
+    for (const { button } of stations) button.hidden = !seen.some((s) => s.button === button);
 
     const points: number[] = [];
     for (let s = 0, end = Math.max(...[...track.stations.values()].map((p) => p.s)); s <= end; s += Math.max(5 * view.m, 60)) {
       const [x, y] = place(view, ...track.position(s));
       if (x > -20 && x < width + 20 && y > -20 && y < height + 20) points.push(x, y);
     }
-    // The picked one is placed first, then the ends, then those with the least room around them.
-    const ends = [stations[0].info.id, stations[stations.length - 1].info.id];
-    const layout = (name: (text: string) => string) => {
-      const labels = seen.map(({ info, marks, x, y }, i) => ({
-        x, y, text: name(info.name), wide: Math.ceil(chart.measure(name(info.name), NAME)) + PADDING + marks * MARK,
-        rank: info.id === picked ? -2 : ends.includes(info.id) ? -1 : Math.min(999, ...seen.map((o, k) => (k === i ? 999 : Math.hypot(o.x - x, o.y - y)))),
-      }));
-      return { labels, places: placeLabels(labels, points, CORNERS(size), width, height) };
-    };
-    let { labels, places } = layout((t) => t);
-    if (places.includes(null)) ({ labels, places } = layout(brief));
+    const places = this.label(seen, points, view.m);
     seen.forEach(({ button, x, y }, i) => {
-      const at = places[i];
+      const { at, text, wide } = places[i];
       // Without room for its name there is still the dot to press, which has the name as a tip.
       button.classList.toggle('spot', !at);
       button.setAttribute('aria-pressed', String(stations.find((s) => s.button === button)!.info.id === picked));
-      button.firstElementChild!.textContent = labels[i].text;
-      const [left, top, wide] = at ? [at.left, at.top, labels[i].wide] : [x - HIGH / 2, y - HIGH / 2, HIGH];
-      Object.assign(button.style, { left: `${left.toFixed(1)}px`, top: `${top.toFixed(1)}px`, width: `${wide}px` });
+      button.firstElementChild!.textContent = text;
+      const [left, top, across] = at ? [at.left, at.top, wide] : [x - HIGH / 2, y - HIGH / 2, HIGH];
+      Object.assign(button.style, { left: `${left.toFixed(1)}px`, top: `${top.toFixed(1)}px`, width: `${across}px` });
       if (at && Math.hypot(at.near - x, at.top + HIGH / 2 - y) > 13) chart.pointer(x, y, at.near, at.top + HIGH / 2);
     });
     for (const { x, y, info, marks } of seen) chart.station(x, y, info.id === picked, marks > 0);
     chart.corners(size, view.m);
     this.whole.setAttribute('aria-pressed', String(frame.zoom === 1));
+  }
+
+  /** While the map is dragged, names go along with their dots, and only new ones are placed. All are placed well once it rests. */
+  private label(seen: Named[], line: number[], m: number): Placed[] {
+    const { size, stations, kept, moving } = this;
+    const [ends, free] = [[stations[0].info.id, stations[stations.length - 1].info.id], corners(size)];
+    const place = (some: Named[], taken: Box[]) => nameStations(this.chart.measure, some, ends, this.picked, line, taken, size, moving ? HASTY : undefined);
+    if (!moving || kept.m !== m) kept.labels.clear();
+    kept.m = m;
+    const shift = ({ x, y, at, ...rest }: Placed & { x: number; y: number }, s: Named): Placed =>
+      ({ ...rest, at: at && { left: at.left + s.x - x, top: at.top + s.y - y, near: at.near + s.x - x } });
+    const old = new Map(seen.flatMap((s) => {
+      const was = kept.labels.get(s.id);
+      return was?.at ? [[s.id, shift(was, s)] as const] : [];
+    }));
+    const fresh = seen.filter((s) => !old.has(s.id));
+    const found = fresh.length ? place(fresh, [...free, ...[...old.values()].map(({ at, wide }): Box => [at!.left, at!.top, at!.left + wide, at!.top + HIGH])]) : [];
+    fresh.forEach((s, i) => old.set(s.id, found[i]));
+    for (const { id, x, y } of seen) kept.labels.set(id, { ...old.get(id)!, x, y });
+    return seen.map((s) => old.get(s.id)!);
   }
 }

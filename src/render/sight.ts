@@ -232,6 +232,8 @@ export class Sight {
         const part = Math.min(1, Math.max(height, focus[2]) + 1.6 - z, top - focus[2]);
         // Nor can it ask for more than it counts.
         if (part <= Math.max(most, 0) || (over && height > top + 1)) continue;
+        // What is so far off that it could not add to what is there already is passed over before the arithmetic.
+        if (!s.open && most > 0 && !near(s, focus[0], focus[1], far + ASIDE + ramp * (1 - most / part))) continue;
         const span = s.open ? through?.(s.b.p) : undefined;
         if (s.open && !span) continue;
         if (span) {
@@ -387,6 +389,18 @@ export function orbitPlace(focus: Place, behind: [number, number], { yaw, pitch,
 /** Room kept between the chase camera and a wall beside it, m */
 const ROOM = 3;
 
+/** Whether a view shows the whole locomotive, now and once the train is `ahead` metres further, with some room beside it. */
+export function shows(sight: Sight, focus: Place, behind: [number, number], o: Orbit, ahead = 0, bridges = false, room = ROOM): boolean {
+  const camera = orbitPlace(focus, behind, o);
+  const [x, y] = [camera[0] - focus[0], camera[1] - focus[1]];
+  const flat = Math.hypot(x, y) || 1;
+  return [0, ahead].every((on) => [-8, 0, 8].every((d) => [-room, 0, room].every((side) => {
+    const [u, v] = [behind[0] * -on, behind[1] * -on];
+    const from: Place = [focus[0] + u + behind[0] * d, focus[1] + v + behind[1] * d, focus[2]];
+    return sight.clear(from, [camera[0] + u - (y / flat) * side, camera[1] + v + (x / flat) * side, camera[2]], bridges);
+  })));
+}
+
 /**
  * The wanted view if nothing is in the way, otherwise the most similar one that shows the whole locomotive.
  * With `ahead`, it must also do so once the train is that many metres further, so the view moves away in time.
@@ -394,16 +408,7 @@ const ROOM = 3;
  */
 export function clearOrbit(sight: Sight, focus: Place, behind: [number, number], wanted: Orbit, bridges = true, ahead = 0, kept?: Orbit): Orbit {
   const beside = sight.around(focus, wanted.distance + Math.abs(ahead) + 20, bridges);
-  const good = (o: Orbit, far: number, room: number) => {
-    const camera = orbitPlace(focus, behind, o);
-    const [x, y] = [camera[0] - focus[0], camera[1] - focus[1]];
-    const flat = Math.hypot(x, y) || 1;
-    return [0, far].every((on) => [-8, 0, 8].every((d) => [-room, 0, room].every((side) => {
-      const [u, v] = [behind[0] * -on, behind[1] * -on];
-      const from: Place = [focus[0] + u + behind[0] * d, focus[1] + v + behind[1] * d, focus[2]];
-      return beside.clear(from, [camera[0] + u - (y / flat) * side, camera[1] + v + (x / flat) * side, camera[2]], bridges);
-    })));
-  };
+  const good = (o: Orbit, far: number, room: number) => shows(beside, focus, behind, o, far, bridges, room);
   // Where there is no room to spare, a view that is clear for now will do.
   for (const [far, room] of [[ahead, ROOM], [0, 0]]) {
     if (good(wanted, far, room)) return wanted;

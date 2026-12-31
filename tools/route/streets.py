@@ -2,7 +2,7 @@
 on them. Coordinates as in build.py."""
 
 import numpy as np
-from shapely import LineString, Point, STRtree, box, points, polygons, unary_union
+from shapely import LineString, Point, STRtree, box, get_num_coordinates, intersects, points, polygons, prepare, unary_union
 
 LANE = 3.4
 ROAD, SERVICE, PATH = 0, 1, 2  # with kerbs, without, and for walking
@@ -108,7 +108,11 @@ def bays(ways, geometry, near, solid, trees):
     """Rows of parking bays along the driving lanes of car parks, which are what the map has of most of them. Each is
     a line through the middle of its bays, with the lane on its left. `near` is where they are wanted, `solid` what
     they keep clear of, and a tree stands on an island between bays."""
-    lanes, others = [], list(solid)
+    # The few shapes that follow the whole line are slow to compare one by one, so they are prepared for it.
+    whole = [g for g in solid if get_num_coordinates(g) > 500]
+    for g in [near, *whole]:
+        prepare(g)
+    lanes, others = [], [g for g in solid if get_num_coordinates(g) <= 500]
     for w in ways:
         if w["type"] != "way" or not (s := shape(w["tags"])) or len(w["geometry"]) < 2:
             continue
@@ -139,7 +143,9 @@ def bays(ways, geometry, near, solid, trees):
     right = np.column_stack([along[:, 1], -along[:, 0]])
     corners = np.stack([middle + along * u * (BAY / 2 - 0.1) + right * v * (DEEP / 2 - 0.1) for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))], 1)
     outlines = polygons(corners)
-    good = np.array([o.intersects(near) for o in outlines])
+    good = intersects(near, outlines)
+    for g in whole:
+        good &= ~intersects(g, outlines)
     good[np.unique(STRtree(others).query(outlines, predicate="intersects")[0])] = False
     if len(trees):
         good[np.unique(STRtree(points(trees)).query(outlines, predicate="dwithin", distance=0.5)[0])] = False

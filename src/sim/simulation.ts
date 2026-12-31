@@ -4,7 +4,7 @@ import { trainOf, type Trip } from './plan';
 import type { Route, Station } from './route';
 import { Safety } from './safety';
 import { Score } from './score';
-import { Signals } from './signals';
+import { Signals, shortOf } from './signals';
 import { DT, Train } from './train';
 
 /** Signals and the safety system run at this multiple of DT. */
@@ -106,6 +106,13 @@ export class Simulation {
     this.tick++;
     this.autopilot?.update();
     this.train.step();
+    // Buffers at the end of the track
+    const over = this.train.front - this.route.length;
+    if (over > 0) for (const u of this.train.vehicles) {
+      u.s -= over;
+      u.v = Math.min(u.v, 0);
+      u.rim.fill(Math.min(u.rim[0], 0));
+    }
     if (this.traffic) {
       this.trafficDriver!.update();
       this.traffic.step();
@@ -155,7 +162,9 @@ export class Simulation {
 
     if (traffic) {
       this.leadOn(time);
-      if (traffic.rear > this.route.length) this.traffic = null;
+      // Where the track ends at the last station, it is put away on another one.
+      const parked = this.end.s > this.route.length && this.trafficNext >= this.calls.length;
+      if (parked || traffic.rear > this.route.length) this.traffic = null;
     }
     signals.update(this.traffic ? [this.traffic] : []);
     this.moved ||= train.speed > 1;
@@ -183,8 +192,7 @@ export class Simulation {
       this.assisted = true;
       autopilot.stop = this.ahead;
       autopilot.cabLimit = safety.cab.mph;
-      const stop = signals.nextStop(train.front);
-      autopilot.stopSignal = stop ? stop.s - 40 : Infinity;
+      autopilot.stopSignal = shortOf(signals.nextStop(train.front), this.route.length);
       safety.acknowledge();
     }
   }

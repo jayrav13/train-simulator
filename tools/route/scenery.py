@@ -1,9 +1,12 @@
 """Things that stand beside, over and under the line: bridges, overhead line supports,
 fences, trees and platform details. Coordinates as in build.py; heights are absolute."""
 
+from collections import Counter
+
 import numpy as np
 from PIL import Image
 from scipy.ndimage import distance_transform_edt, gaussian_filter
+from scipy.spatial import cKDTree
 from shapely import LineString, Point, Polygon, STRtree, box, points, unary_union
 from shapely.affinity import rotate, translate
 from shapely.ops import substring
@@ -16,7 +19,10 @@ RAIL_DEPTH = 1.3
 DECK = 0.85  # rail bridge deck below the rail top
 SPAN = 24.0  # longest road span wanted between supports
 RAMP = 0.07  # steepest approach added where a deck had to be raised
+FOOT = {"footway", "path", "cycleway", "steps", "pedestrian"}
 LANE = 3.5
+CROWN = 7.2  # top of a tunnel above the rails
+WALL = 2.7  # from the middle of a track to the wall of a tunnel
 SUPPORT = 80.0  # overhead line support spacing
 TREE_REACH = 350.0
 TREE_CLEAR = 13.5  # no trunks closer to a track than this
@@ -162,7 +168,7 @@ def onward(node, start, out, length, ways, geometry):
     return np.vstack([q[:1], gaussian_filter(q, (1, 0), mode="nearest")[1:]]), width
 
 
-def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses, ways):
+def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses, ways, bored):
     grounded = {}
     for w in ways:
         if w["type"] == "way" and (s := streets.shape(w["tags"])) and s[0] != streets.PATH:
@@ -198,6 +204,10 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses, way
         ends = [max(dem(*(xy[k] + out[k][None] * reach[:, None]).T)) for k in (0, -1)]
         tops = [max(e, need) for e in ends]
         z = np.interp(at, [0, at[-1]], tops)
+        # A long bridge can run along above the line, whose height changes below it.
+        for k, below in enumerate(tree.query_ball_point(xy, width / 2 + 3)):
+            short = max([0, *(rail_z[below] + clear + ROAD_DEPTH - z[k])])
+            z[k] += short if short > 0.1 else 0
         kind = "foot" if t["highway"] in foot else "road"
         decks.append(slab(xy, z, width / 2, kind, ROAD_DEPTH, lanes=lanes, oneway=t.get("oneway") == "yes"))
         taken.append(line)
@@ -233,7 +243,10 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses, way
                 along = left(d)
             top = np.interp(v, at, z) - ROAD_DEPTH + 0.05
             ground = float(dem(*p[:, None])[0])
-            b = [*block(*p, left(along), (width - 1) / max(abs(turn(d, along)), 0.45), 1.0, ground - 1.5, top), 1]
+            low = ground - 1.5
+            if len(bored) and (near := np.hypot(*(bored[:, :2] - p).T) < width).any():
+                low = max(low, bored[near, 2].max() + CROWN + 0.3)  # it stands on the roof of a tunnel
+            b = [*block(*p, left(along), (width - 1) / max(abs(turn(d, along)), 0.45), 1.0, low, top), 1]
             if top - ground > 2.5 and footprint(b).distance(tracks) > 2.7:
                 choice = (v, b)
             if v - last >= SPAN and choice and choice[0] > last + 6:
@@ -248,12 +261,14 @@ GATE_CLEAR = 4.5  # from the middle of any track to the nearest part of a gate
 LONG_ARM = 11.0  # wider openings are closed from both sides
 
 
-def crossings(osm, geometry, mains, lines, tree, rail_z, ground):
+def crossings(osm, geometry, mains, lines, tree, rail_z, ground, ways):
     """Roads and paths that cross the rails on the level. Each is a strip that follows the road, at rail
     height over all the tracks and then down to the ground on each side. Gates are [x, y, angle, length,
     height]: where the post stands, and which way and how far its arm reaches over the road. `tracks` are the
     pieces of track that lie in it."""
-    points_at = {e["id"] for e in osm if e["type"] == "node" and "crossing" in e["tags"].get("railway", "")}
+    points_at = {e["id"]: e["tags"] for e in osm if e["type"] == "node" and "crossing" in e["tags"].get("railway", "")}
+    # How many roads for cars meet at each point of the map
+    joins = Counter(n for w in ways if w["tags"]["highway"] not in FOOT for n in set(w.get("nodes", [])))
     tracks, everything = unary_union(mains), unary_union(lines)
     found = []
     for w in osm:
@@ -261,7 +276,7 @@ def crossings(osm, geometry, mains, lines, tree, rail_z, ground):
         if w["type"] != "way" or "highway" not in t or t.get("bridge", "no") != "no" or t.get("tunnel", "no") != "no":
             continue
         line = LineString(geometry(w))
-        if not points_at & set(w["nodes"]) or not line.intersects(tracks):
+        if not points_at.keys() & set(w["nodes"]) or not line.intersects(tracks):
             continue
         # The crossing nearest the middle of them all, as a winding path can cross in two places.
         met = line.intersection(tracks)
@@ -271,17 +286,24 @@ def crossings(osm, geometry, mains, lines, tree, rail_z, ground):
         middle = np.array(min(met, key=unary_union(met).centroid.distance).coords[0])
         if any(np.hypot(*(np.array(x.coords[k]) - middle)) < 40 for x in mains for k in (0, -1)):
             continue  # where the modelled tracks begin or end
-        foot = t["highway"] in {"footway", "path", "cycleway", "steps", "pedestrian"}
+        foot = t["highway"] in FOOT
         width, lanes = road_width(t)
+        if t["highway"] == "service":
+            width, lanes = streets.NARROW.get(t.get("service"), 5.5), 0
+        # Ways for staff only, as at the ends of platforms, have no gates unless they are mapped.
+        barred = any(points_at.get(n, {}).get("crossing:barrier", "no") != "no" for n in w["nodes"])
+        gated = not foot and (barred or t["highway"] != "service" or t.get("access") not in ("private", "no"))
         # The road by distance from the middle, straight on where the mapped piece ends, and without sharp corners.
         g = np.array(line.coords)
         g = np.vstack([g[0] + unit(g[0] - g[1]) * 110, g, g[-1] + unit(g[-1] - g[-2]) * 110])
         long = LineString(g)
         at = np.arange(-90, 90.5, 1.0)
         v = long.project(Point(middle))
+        # Where it meets no other road it stops, not running on into nothing.
+        stops = [110 - v if joins[w["nodes"][0]] < 2 else -np.inf, long.length - 110 - v if joins[w["nodes"][-1]] < 2 else np.inf]
         path = np.array([long.interpolate(np.clip(v + k, 0, long.length)).coords[0] for k in at])
         path = np.column_stack([gaussian_filter(path[:, k], 3, mode="nearest") for k in (0, 1)])
-        found.append({"road": not foot, "width": width, "lanes": lanes, "at": at, "path": path, "t": t,
+        found.append({"road": not foot, "width": width, "lanes": lanes, "at": at, "path": path, "t": t, "gated": gated, "stops": stops if not foot else [-np.inf, np.inf],
                       "middle": middle, "d": unit(path[93] - path[87]), "oneway": t.get("oneway") == "yes"})
     found.sort(key=lambda f: (-f["road"], -f["width"]))
 
@@ -332,7 +354,7 @@ def crossings(osm, geometry, mains, lines, tree, rail_z, ground):
 
         # Traffic keeps right, so an arm closes the right half of the road, or all of a one-way road, where cars arrive.
         gates = []
-        for way in ([-1] if f["oneway"] else [-1, 1]) if f["road"] else []:
+        for way in ([-1] if f["oneway"] else [-1, 1]) if f["gated"] else []:
             near = -way * (half + 0.8)  # to the right of those arriving
             arms = [(near, 0.0)] if not f["oneway"] else \
                 [(near, 0.0), (-near, 0.0)] if 2 * half > LONG_ARM else [(near, -near + 0.8 * np.sign(near))]
@@ -345,12 +367,14 @@ def crossings(osm, geometry, mains, lines, tree, rail_z, ground):
                 gates.append((u, p, np.arctan2(*(e - p)[::-1]), np.hypot(*(e - p))))
         low = min([a - 14, *(g[0] - 5 for g in gates)])
         high = max([b + 14, *(g[0] + 5 for g in gates)])
+        if not gates:
+            low, high = max(low, min(f["stops"][0], a - 4)), min(high, max(f["stops"][1], b + 4))
         along = np.concatenate([np.linspace(low, a, max(int((a - low) / 2), 1), endpoint=False),
                                 np.linspace(a, b, max(int((b - a) / 3), 1) + 1),
                                 np.linspace(b, high, max(int((high - b) / 2), 1) + 1)[1:]])
         xy = np.array([spot(u) for u in along])
         rail = rail_z[tree.query(xy)[1]] - 0.025
-        off = np.clip(np.maximum(a - along, along - b) / 14, 0, 1)
+        off = np.clip(np.maximum((a - along) / min(a - low, 14), (along - b) / min(high - b, 14)), 0, 1)
         # Over the highest ground across its width, so that none pokes through.
         land = np.max([ground(*np.array([spot(u, side) for u in along]).T) for side in (-half, -half / 2, 0, half / 2, half)], axis=0) + 0.06
         z = np.where(off > 0, np.maximum(rail * (1 - off) + land * off, land), rail)
@@ -369,9 +393,53 @@ def crossings(osm, geometry, mains, lines, tree, rail_z, ground):
     return out
 
 
-def supports(ref, tracks, structures, solid, platforms, lines, step, reach):
+def tunnels(ref, others, ground, step, piece=20):
+    """Tunnels around all main tracks: cross-sections every step as left x, y, right x, y at the walls and rail height.
+    They come in short pieces. `mouths` has the height of the wall around the opening at each end, or 0 for no opening."""
+    found, spans = [], []
+    inside = np.concatenate([[False], ref["tunnel"], [False]]).astype(int)
+    for a, b in zip(np.flatnonzero(np.diff(inside) == 1), np.flatnonzero(np.diff(inside) == -1)):
+        # The ground changes from the bed of the track to the hill halfway between two points of the track.
+        at = np.concatenate([[a - 0.5], np.arange(a, b), [b - 0.5]])
+        q = np.column_stack([np.interp(at, np.arange(len(ref["q"])), ref["q"][:, k]) for k in (0, 1)])
+        z = np.interp(at, np.arange(len(ref["q"])), ref["z"])
+        n = left(unit(np.gradient(q, axis=0)))
+        side = [np.zeros(len(q))]
+        for t in others:
+            near = t["q"][cKDTree(t["q"]).query(q)[1]]
+            side.append(((near - q) * n).sum(1))
+        lo, hi = np.min(side, 0) - WALL, np.max(side, 0) + WALL
+        sections = np.column_stack([q + n * hi[:, None], q + n * lo[:, None], z])
+
+        def mouth(k, inward):
+            into = unit(q[k + inward] - q[k])
+            some = [q[k] + into * d + n[k] * o for d in (1, 3, 5) for o in np.linspace(lo[k] - 2, hi[k] + 2, 7)]
+            return round(float(np.clip(ground(*np.array(some).T).max() + 0.8 - z[k], CROWN + 1.5, 16)), 2)
+        ends = mouth(0, 1), mouth(-1, -1)
+        for i in range(0, len(at) - 1, piece):
+            j = min(i + piece, len(at) - 1)
+            found.append({"sections": sections[i:j + 1].round(2).tolist(), "at": round(float(at[i] * step), 1),
+                          "mouths": [ends[0] if i == 0 else 0, ends[1] if j == len(at) - 1 else 0]})
+        spans.append([round(float(at[0] * step), 1), round(float(at[-1] * step), 1)])
+    return found, spans
+
+
+def low_over(roads, tree, rail_z, room):
+    """The parts of road bridges less than this far above the rails, below which no pole fits."""
+    out = []
+    for road in roads:
+        for a, b in zip(road["sections"], road["sections"][1:]):
+            middle = (np.array(a[:2]) + a[2:4]) / 2
+            if a[4] - road["depth"] - rail_z[tree.query(middle)[1]] < room:
+                out.append(Polygon([a[:2], a[2:4], b[2:4], b[:2]]).buffer(0.1))
+    return out
+
+
+def supports(ref, tracks, structures, solid, platforms, lines, step, reach, roads):
     """Places for overhead line supports: [s, x, y, dx, dy, z, right pole, left pole, track offsets...].
-    Offsets are metres to the left of the player track."""
+    Offsets are metres to the left of the player track. Also those without poles: [s, height of what they hang from]."""
+    hung = []
+    low = np.array([[(a + c) / 2, (b + d) / 2, top - road["depth"]] for road in roads for a, b, c, d, top in road["sections"]])
     q, z = ref["q"], ref["z"]
     d = unit(np.gradient(q, axis=0))
     clear, tight = STRtree([*solid, *platforms]), STRtree(solid)
@@ -390,6 +458,11 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach):
                 rel = t["q"][max(0, i - 25):i + 25] - q[i]
                 k = np.abs(rel @ d[i]).argmin()
                 offsets.append(float(rel[k] @ n))
+            if ref["tunnel"][i]:
+                # The arms are fixed to the walls.
+                best = [i * step, *q[i], *d[i], z[i], min(offsets) - WALL, max(offsets) + WALL, *offsets]
+                hung.append([round(i * step, 1), 0])
+                break
             poles = []
             for side, edge in ((-1, min(offsets)), (1, max(offsets))):
                 for out in np.arange(3.6, reach, 0.4):
@@ -405,12 +478,20 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach):
                 continue
             best = [i * step, *q[i], *d[i], z[i], *poles, *offsets]
             break
+        if best is None and len(low):
+            # Below a long road bridge they hang from it.
+            i = int(s / step)
+            far = np.hypot(*(low[:, :2] - q[i]).T)
+            if Point(q[i]).distance(structures) < 10 and far.min() < 30:
+                offsets = [float((t["q"][np.hypot(*(t["q"] - q[i]).T).argmin()] - q[i]) @ left(d[i])) for t in tracks.values()]
+                best = [i * step, *q[i], *d[i], z[i], min(offsets) - WALL, max(offsets) + WALL, *offsets]
+                hung.append([round(i * step, 1), round(float(low[far.argmin(), 2] - z[i]), 2)])
         if best is None:
             print(f"no room for an overhead line support near {s:.0f} m")
             continue
         last = best[0]
         rows.append([round(float(v), 3) for v in best])
-    return rows
+    return rows, hung
 
 
 def under(ref, structures, step):
@@ -432,8 +513,9 @@ def under(ref, structures, step):
 def fences(lines, solid, bridges, ground):
     edge = unary_union([x.buffer(FENCE) for x in lines]).simplify(0.3)
     ends = unary_union([Point(x.coords[i]).buffer(30) for x in lines for i in (0, -1)])
-    path = edge.exterior.difference(unary_union([*[s.buffer(1.5) for s in solid if s.distance(edge.exterior) < 2],
-                                                 *[b.buffer(3) for b in bridges], ends]))
+    rim = unary_union([g.exterior for g in getattr(edge, "geoms", [edge])])
+    path = rim.difference(unary_union([*[s.buffer(1.5) for s in solid if s.distance(rim) < 2],
+                                       *[b.buffer(3) for b in bridges], ends]))
     out = []
     for g in getattr(path, "geoms", [path]):
         if g.length < 12:

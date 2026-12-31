@@ -13,6 +13,7 @@ _BY_ID = {s["id"]: s for s in _NETWORK["stations"]}
 # The stations of the region's line, in order: {name: place}, and the id of each name
 _STOPS = [_BY_ID[i] for i in _NETWORK["lines"][0]["stops"]]
 CONF["stations"] = {s["name"]: s["at"] for s in _STOPS}
+COACHES = _NETWORK["coaches"]
 IDS = {s["name"]: s["id"] for s in _STOPS}
 CACHE = ROOT / ".cache" / "route" / REGION
 OUT = ROOT / "public" / "route" / REGION

@@ -1,3 +1,4 @@
+import { SAFETY } from './config';
 import type { Route, SignalSite } from './route';
 
 export interface CabAspect {
@@ -35,6 +36,9 @@ export interface Outlook {
 }
 
 export interface Occupant { front: number; rear: number }
+
+/** Where a careful driver stops for a signal. The track ends at the buffers of a terminal, so there it is close to the stop point. */
+export const shortOf = (site: SignalSite | undefined, length: number) => (site ? site.s - (site.s > length ? SAFETY.stopMargin + 9 : 40) : Infinity);
 
 /** Automatic block signalling for one direction of the player's track. Block i starts at signal i. */
 export class Signals {

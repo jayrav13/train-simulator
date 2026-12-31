@@ -56,8 +56,12 @@ export interface LineFile {
   /** Overhead line supports: chainage, x, y, direction x and y, rail height, then offsets to the left of
    *  the northbound track: right pole, left pole, and each track */
   supports: number[][];
+  /** Supports without poles, by chainage: fixed to a tunnel, or hung from a road bridge this high above the rails */
+  hung: [number, number][];
   /** Stretches of the northbound track with something overhead */
   under: [number, number][];
+  /** Tunnels, from and to, along the northbound track */
+  tunnels: [number, number][];
 }
 /** What stands in one square of the world. Heights and trees follow as packed numbers. */
 export interface SquareFile {
@@ -80,6 +84,9 @@ export interface SquareFile {
   rows: [number, number, number, number][];
   /** Lines along streets that cars stand on, in the direction they face, as above */
   kerbs: number[][];
+  /** Pieces of tunnel around the tracks: left x, y, right x, y at the walls and rail height, every few metres. `at` is the
+   *  northbound chainage of the first, and `mouths` the height of the wall around an opening at either end, or 0 */
+  tunnels: Tunnel[];
   /** Ground points along each fence */
   fences: [number, number, number][][];
   /** Chunk x, chunk y and first height of each terrain chunk */
@@ -110,6 +117,7 @@ export interface Platform {
   top: [number, number, number][][];
   strip: [number, number, number][][];
 }
+export interface Tunnel { sections: [number, number, number, number, number][]; at: number; mouths: [number, number] }
 export interface Deck {
   kind: 'road' | 'foot' | 'ramp' | 'rail';
   depth: number;

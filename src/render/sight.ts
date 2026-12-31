@@ -1,4 +1,4 @@
-import type { Building, Deck } from '../route-file';
+import type { Building, Deck, Tunnel } from '../route-file';
 import type { Route } from '../sim/route';
 import type { Square } from './world-file';
 
@@ -9,10 +9,12 @@ type Solid = Pick<Building, 'p' | 'z' | 'top'>;
 
 /** Height of the walls and fences along a bridge, m */
 const PARAPET = 1.5;
+/** A view this far above a tunnel sees the hill from outside, m */
+const HILL = 40;
 
-interface Obstacles { buildings: Solid[]; decks: (Pick<Deck, 'depth' | 'sections'> & { kind?: Deck['kind'] })[]; blocks: Square['blocks'] }
+interface Obstacles { buildings: Solid[]; decks: (Pick<Deck, 'depth' | 'sections'> & { kind?: Deck['kind'] })[]; blocks: Square['blocks']; tunnels?: Tunnel[] }
 
-type Box = { b: Solid; x0: number; x1: number; y0: number; y1: number; bridge: boolean };
+type Box = { b: Solid; x0: number; x1: number; y0: number; y1: number; bridge: boolean; bore?: Tunnel['sections'][number] };
 
 /** Finds whether buildings or bridges stand between two places. */
 export class Sight {
@@ -21,7 +23,7 @@ export class Sight {
   remove(square: Obstacles) { this.solids.delete(square); }
 
   add(square: Obstacles) {
-    const { buildings, decks, blocks } = square;
+    const { buildings, decks, blocks, tunnels = [] } = square;
     const spans = (some: Obstacles['decks']) => some.flatMap(({ depth, sections }) => sections.slice(1).map((b, i): Solid => {
       const a = sections[i];
       return {
@@ -41,10 +43,18 @@ export class Sight {
       const [x, y] = [b.p.map((q) => q[0]), b.p.map((q) => q[1])];
       return { b, x0: Math.min(...x), x1: Math.max(...x), y0: Math.min(...y), y1: Math.max(...y), bridge };
     };
+    // The hill over a tunnel and to both sides of it.
+    const hills = tunnels.flatMap(({ sections }) => sections.slice(1).flatMap((b, i): (Solid & { bore?: Tunnel['sections'][number] })[] => {
+      const a = sections[i];
+      const out = ([lx, ly, rx, ry]: typeof a, u: number): [number, number] => [lx + (rx - lx) * u, ly + (ry - ly) * u];
+      const part = (u: number, v: number, z: number) => ({ p: [out(a, u), out(a, v), out(b, v), out(b, u)], z: a[4] + z, top: a[4] + HILL });
+      return [{ ...part(0, 1, 6.9), bore: a }, part(-1.5, 0, -2), part(1, 2.5, -2)];
+    }));
     // A rail bridge carries the tracks, so the chase camera is never under one.
     this.solids.set(square, [
       ...[...buildings, ...spans(decks.filter((d) => d.kind === 'rail'))].map(box(false)),
       ...[...spans(decks.filter((d) => d.kind !== 'rail')), ...piers].map(box(true)),
+      ...hills.map((h) => ({ ...box(true)(h), bore: h.bore })),
     ]);
   }
 
@@ -66,6 +76,15 @@ export class Sight {
       }
     }
     return true;
+  }
+
+  /** The middle of the tunnel that a place is in, east and north. */
+  bore([x, y]: Place): [number, number] | null {
+    for (const solids of this.solids.values()) {
+      const s = solids.find((o) => o.bore && o.x0 <= x && o.x1 >= x && o.y0 <= y && o.y1 >= y);
+      if (s) return [(s.bore![0] + s.bore![2]) / 2, (s.bore![1] + s.bore![3]) / 2];
+    }
+    return null;
   }
 
   /** Whether a place is straight above or below part of a bridge. */
@@ -218,6 +237,8 @@ export function clearOrbit(sight: Sight, focus: Place, behind: [number, number],
 
 /** Height of the trackside camera above the rails, m */
 const STAND = 3;
+/** And in a tunnel, from the middle of the track, m */
+const TIGHT = 2.35;
 /** Distance of the trackside camera from the player's track, and the least from any track, m */
 const [BESIDE, CLEAR] = [11, 5];
 
@@ -231,6 +252,20 @@ export interface Spot { s: number; place: Place; seen: number }
 export function trackside(sight: Sight, route: Route, near: number, masts: number[], toTrack: (x: number, y: number) => number): Spot {
   const first = Math.min(Math.max(masts.findIndex((m) => m > near), 1), masts.length - 1);
   let best: Spot | null = null;
+  const here = route.position(near);
+  if (sight.bore([here.x, here.y, 0])) {
+    // In a tunnel there is only room against the wall.
+    const on = route.position(near + 5);
+    const l = Math.hypot(on.x - here.x, on.y - here.y);
+    const [spot] = [1, -1].map((side): Place => [here.x + ((on.y - here.y) / l) * side * TIGHT, here.y - ((on.x - here.x) / l) * side * TIGHT, here.z + STAND])
+      .sort((a, b) => toTrack(b[0], b[1]) - toTrack(a[0], a[1]));
+    let seen = 0;
+    for (let ds = -80; ds <= 80; ds += 10) {
+      const t = route.position(near + ds);
+      if (sight.clear(spot, [t.x, t.y, t.z + 2.5])) seen++;
+    }
+    return { s: near, place: spot, seen: seen / 17 };
+  }
   for (const step of [0, 1, -1, 2, 3]) {
     const i = first + step;
     if (i < 1 || i >= masts.length) continue;

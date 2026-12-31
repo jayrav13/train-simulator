@@ -4,7 +4,7 @@ import { REGIONS } from '../src/regions';
 import { readRegion } from './world';
 
 describe.each(REGIONS)('$name', ({ id }) => {
-  const { file, squares } = readRegion(id);
+  const { file, squares, buried: below } = readRegion(id);
   const { chunk, cells, keys } = file.terrain;
   const drawn = new Map(squares.flatMap((s) => s.ground.map((g) => [g.key, g.heights])));
   const slot = new Map(keys.map((k, i) => [k.join('_'), { cell: cells[i], n: chunk / cells[i] + 1, heights: drawn.get(k.join('_'))! }]));
@@ -28,6 +28,7 @@ describe.each(REGIONS)('$name', ({ id }) => {
     const buried: string[] = [];
     for (const [ref, t] of Object.entries(file.tracks)) {
       for (let i = 1; i < t.x.length; i++) {
+        if (below(t.x[i], t.y[i])) continue;
         const [dx, dy] = [(t.x[i] - t.x[i - 1]) / file.step, (t.y[i] - t.y[i - 1]) / file.step];
         for (const o of [-1.7, 0, 1.7]) {
           for (const w of [0, 0.5]) {

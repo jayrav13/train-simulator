@@ -12,12 +12,13 @@ it('walks a line in even steps, with the direction at each', () => {
 });
 
 describe.each(REGIONS.map((r) => r.id))('streets of %s', (id) => {
-  const { file, line, squares } = readRegion(id);
+  const { file, line, squares, buried } = readRegion(id);
   const { square: size } = file.world;
   const all = file.world.squares.map(([kx, ky], i) => ({ at: [kx, ky] as [number, number], square: squares[i] }));
   /** Points of the tracks by 20 m square */
   const rails = new Map<string, [number, number][]>();
   for (const t of [...Object.values(file.tracks), ...line.sides]) t.x.forEach((x, i) => {
+    if (buried(x, t.y[i])) return;
     const key = `${Math.floor(x / 20)},${Math.floor(t.y[i] / 20)}`;
     rails.set(key, [...rails.get(key) ?? [], [x, t.y[i]]]);
   });

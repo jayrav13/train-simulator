@@ -6,6 +6,7 @@ import { prepare, regionOf } from '../src/regions';
 import { directionOf, type Direction, type RouteFile } from '../src/route-file';
 import { PLAN } from '../src/sim/config';
 import { Driver } from '../src/sim/driver';
+import { shortOf } from '../src/sim/signals';
 import { Simulation } from '../src/sim/simulation';
 import { DT } from '../src/sim/train';
 import { openToDrive } from './sample';
@@ -15,6 +16,8 @@ export function driveOpen(id: string, way: Direction) {
   const file: RouteFile = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
   const region = regionOf(id);
   const runs = openToDrive(region, (j) => directionOf(file, j) === way);
+  /** The track ends at the last station, so there is no way on from it. */
+  const terminal = prepare(file, runs[0]).route.data.signals.at(-1)!.s > prepare(file, runs[0]).route.length;
   const ids = choices(region).map((s) => s.id);
   if (way === 'south') ids.reverse();
   /** Longest a run may take behind a train that stops everywhere, s */
@@ -46,8 +49,7 @@ export function driveOpen(id: string, way: Direction) {
     return () => {
       driver.stop = calls.includes(sim.next.id) ? sim.next : { mark: Infinity };
       driver.cabLimit = sim.safety.cab.mph;
-      const stop = sim.signals.nextStop(sim.train.front);
-      driver.stopSignal = stop ? stop.s - 40 : Infinity;
+      driver.stopSignal = shortOf(sim.signals.nextStop(sim.train.front), sim.route.length);
       sim.safety.acknowledge();
       driver.update();
     };
@@ -60,7 +62,7 @@ export function driveOpen(id: string, way: Direction) {
       expect(sim.signals.held.size).toBe(0);
       expect(sim.traffic).not.toBeNull();
       expect(sim.calls.map((c) => c.id)).toEqual(ahead);
-      expect(sim.signals.nextStop(sim.train.front)?.s ?? Infinity).toBeGreaterThan(sim.train.front + 1500);
+      expect(sim.signals.nextStop(sim.train.front)?.s ?? Infinity).toBeGreaterThan(sim.train.front + (sim.route.limitAt(sim.train.front) < 20 ? 700 : 1500));
       expect([sim.atEnd, sim.doors]).toEqual([false, null]);
     });
 
@@ -74,6 +76,11 @@ export function driveOpen(id: string, way: Direction) {
         run(1);
         expect(sim.atEnd).toBe(i === ahead.length - 1);
         expect(run(PLAN.doors + 1, () => sim.doors === null)).toBe(true);
+      }
+      if (terminal) {
+        run(120);
+        expect(sim.atEnd).toBe(true);
+        return;
       }
       // Drive on from there.
       expect(sim.next.id).toBe('end');
@@ -90,10 +97,10 @@ export function driveOpen(id: string, way: Direction) {
       expect(run(patience, () => {
         steer();
         if (met.at(-1) !== sim.next.id) met.push(sim.next.id);
-        if (sim.doors !== null) throw new Error('doors opened');
+        if (sim.doors !== null && !(terminal && sim.next.id === ahead.at(-1))) throw new Error('doors opened');
         return sim.atEnd;
       })).toBe(true);
-      expect(met).toEqual([...ahead, 'end']);
+      expect(met).toEqual(terminal ? ahead : [...ahead, 'end']);
       expect(sim.atEnd).toBe(true);
     }, 120_000);
 
@@ -145,7 +152,11 @@ export function driveOpen(id: string, way: Direction) {
       Object.assign(sim.train.controls, { brake: 0, throttle: 0.5 });
       run(30, () => false, true);
     }
-    expect(sim.atEnd).toBe(true);
+    if (terminal) {
+      // It stands before the buffers, wherever the last of its stops was.
+      expect(sim.train.front).toBeLessThan(sim.route.length + 0.1);
+      expect(sim.route.length - sim.train.front).toBeLessThan(400);
+    } else expect(sim.atEnd).toBe(true);
     expect(last - from).toBeGreaterThan(0);
   }, 120_000);
 

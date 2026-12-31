@@ -13,6 +13,7 @@ describe.each(REGIONS)('signals in $name', ({ id }) => {
     const route = routeFor(file, way);
     let hanging = 0;
     for (const { s } of route.data.signals) {
+      if (s > route.length) continue; // behind buffers, where nothing is drawn
       const { head, post } = placeSignal(route, rails, s);
       expect(toTracks(rails, ...beside(route, s, post)), `post at ${s}`).toBeGreaterThanOrEqual(CLEAR);
       // The longest reaches over the yard at South San Francisco.

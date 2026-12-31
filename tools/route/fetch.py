@@ -9,11 +9,13 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import tifffile
+from PIL import Image
+from scipy.ndimage import binary_dilation, label
 
 from config import BBOX_LL, CACHE, COARSE_BOUNDS, COARSE_RES, CONF, CRS, DEM_URL, OVERPASS_URL, PHOTO_URL
 
 QUERY = """[out:json][timeout:90];
-way["railway"="rail"]["name"="{line}"]({b})->.t;
+way["railway"="rail"]{line}({b})->.t;
 (.t; node(w.t)["railway"]; way["railway"="platform"]({b});
  way(around.t:400)["building"]; way(around.t:80)["highway"]["bridge"];{more});
 out body geom;"""
@@ -21,6 +23,8 @@ out body geom;"""
 
 # For lines with side tracks and road crossings. The other region has neither, and keeps its cached download.
 MORE = """ way(around.t:60)["railway"="rail"]; node(w.t)["railway"~"crossing"]->.x; way(bn.x)["highway"];"""
+# The ways of the line, by name. Where some have other names, as at a terminal, `names` in region.json is a pattern for all.
+LINE = f'["name"~"{CONF["names"]}"]' if "names" in CONF else f'["name"="{CONF["line"]}"]'
 SR = CRS.split(":")[1]
 
 
@@ -72,19 +76,47 @@ def photo(name: str, bounds: tuple[float, float, float, float], size: tuple[int,
     return save(name, f"{PHOTO_URL}?{q}", magic=(b"\xff\xd8\xff",))
 
 
+def fetch_far() -> str:
+    """One coarse photo of the whole area, in pieces, as the server leaves most of a single large one black."""
+    name, res, piece = "photo_far.jpg", CONF["photoRes"], 800
+    if (CACHE / name).exists():
+        return f"cached {name}"
+    x0, y0, x1, y1 = COARSE_BOUNDS
+    whole = Image.new("RGB", (round((x1 - x0) / res), round((y1 - y0) / res)))
+
+    def one(at: tuple[int, int]) -> None:
+        i, j = at
+        w, h = min(piece, whole.width - i), min(piece, whole.height - j)
+        part = f"photo_far_{x0 + i * res:.0f}_{y1 - j * res:.0f}.jpg"
+        print(photo(part, (x0 + i * res, y1 - (j + h) * res, x0 + (i + w) * res, y1 - j * res), (w, h)), flush=True)
+        whole.paste(Image.open(CACHE / part), (i, j))
+    with ThreadPoolExecutor(4) as ex:
+        list(ex.map(one, [(i, j) for j in range(0, whole.height, piece) for i in range(0, whole.width, piece)]))
+    # Some open water was never photographed. It gets the color of the water around it.
+    a = np.array(whole)
+    areas, n = label(a.max(2) < 12)
+    for k in range(1, n + 1):
+        gap = areas == k
+        if gap.sum() > 2000:
+            gap = binary_dilation(gap, iterations=4)
+            a[gap] = np.median(a[binary_dilation(gap, iterations=20) & ~gap], axis=0)
+    black = (a.max(2) < 12).mean()
+    if black > 0.05:
+        raise RuntimeError(f"{name}: {black:.0%} is black")
+    Image.fromarray(a).save(CACHE / name, quality=92)
+    return f"joined {name}"
+
+
 def fetch_photos(blocks: list[tuple[int, int]], origin: tuple[float, float]) -> None:
     """1 km blocks at 0.25 m, named by their south-west corner in km from the local origin,
     the same in infrared, red and green at 1 m, and one coarse picture of the whole area."""
-    x0, y0, x1, y1 = COARSE_BOUNDS
-    res = CONF["photoRes"]
-
     def one(b: tuple[int, int]) -> str:
         x, y = origin[0] + b[0] * 1000, origin[1] + b[1] * 1000
         area = (x, y, x + 1000, y + 1000)
         return "\n".join([photo(f"photo_{b[0]}_{b[1]}.jpg", area, (4000, 4000)),
                           photo(f"nir_{b[0]}_{b[1]}.jpg", area, (1000, 1000), "3,0,1")])
     with ThreadPoolExecutor(6) as ex:
-        far = ex.submit(photo, "photo_far.jpg", COARSE_BOUNDS, (round((x1 - x0) / res), round((y1 - y0) / res)))
+        far = ex.submit(fetch_far)
         for line in ex.map(one, blocks):
             print(line)
         print(far.result())
@@ -93,13 +125,13 @@ def fetch_photos(blocks: list[tuple[int, int]], origin: tuple[float, float]) -> 
 def fetch_osm() -> str:
     b = ",".join(map(str, BBOX_LL))
     return save("osm.json", OVERPASS_URL,
-                urllib.parse.urlencode({"data": QUERY.format(b=b, line=CONF["line"], more=MORE if CONF.get("sides") else "")}).encode(), (b"{",))
+                urllib.parse.urlencode({"data": QUERY.format(b=b, line=LINE, more=MORE if CONF.get("sides") else "")}).encode(), (b"{",))
 
 
 def fetch_streets() -> str:
     """Streets and paths beside the line."""
     q = f"""[out:json][timeout:120];
-way["railway"="rail"]["name"="{CONF["line"]}"]({",".join(map(str, BBOX_LL))})->.t;way(around.t:300)["highway"];out body geom;"""
+way["railway"="rail"]{LINE}({",".join(map(str, BBOX_LL))})->.t;way(around.t:300)["highway"];out body geom;"""
     return save("streets.json", OVERPASS_URL, urllib.parse.urlencode({"data": q}).encode(), (b"{",))
 
 

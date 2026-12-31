@@ -4,6 +4,7 @@ import { addressOf, type WorldData } from './load';
 import { share } from './free';
 import { toScene, type Making } from './geometry';
 import { EDGE, paint } from './streets';
+import { HOLE, mouthsOf } from './tunnels';
 import type { Square } from './world-file';
 
 /** Sharp photos load within this distance of the camera, and unload beyond the second, m. */
@@ -232,6 +233,7 @@ export class Ground {
   private readonly detail = grain();
   private readonly none = nothing();
   private readonly file: RouteFile;
+  private readonly mouths: ReturnType<typeof mouthsOf>;
   private busy = 0;
   private closed = false;
   /** Whether every chunk near the camera has its sharp photo */
@@ -250,9 +252,10 @@ export class Ground {
     return new Ground(data, coarse, anisotropy);
   }
 
-  private constructor({ region, file, far }: WorldData, private readonly coarse: THREE.Texture, private readonly anisotropy: number) {
+  private constructor({ region, file, line, far }: WorldData, private readonly coarse: THREE.Texture, private readonly anisotropy: number) {
     this.region = region;
     this.file = file;
+    this.mouths = mouthsOf({ file, line });
     const { chunk, keys, cells, photo, far: f } = file.terrain;
     this.size = chunk;
     // The part of the coarse photo that covers a rectangle. Copies share one image on the GPU.
@@ -315,11 +318,31 @@ export class Ground {
     index.needsUpdate = true;
   }
 
+  /** The land rises from the track to the hill at the mouth of a tunnel. That step is left out, for the train to go in. */
+  private opened(g: THREE.BufferGeometry, x0: number, y0: number) {
+    const near = this.mouths.filter(({ x, y }) => x > x0 - 20 && x < x0 + this.size + 20 && y > y0 - 20 && y < y0 + this.size + 20);
+    if (!near.length) return g;
+    const [index, pos] = [g.getIndex()!.array, g.getAttribute('position')];
+    const kept: number[] = [];
+    for (let i = 0; i < index.length; i += 3) {
+      const three = [index[i], index[i + 1], index[i + 2]];
+      const h = three.map((k) => pos.getY(k));
+      const [x, y] = [0, 1].map((a) => three.reduce((t, k) => t + (a ? y0 - pos.getZ(k) : x0 + pos.getX(k)) / 3, 0));
+      const gone = Math.max(...h) - Math.min(...h) > 1.5 && near.some((m) => {
+        const [u, v] = [(x - m.x) * m.dx + (y - m.y) * m.dy, (y - m.y) * m.dx - (x - m.x) * m.dy];
+        return Math.abs(u) < HOLE && Math.abs(v) < m.half + 1.5;
+      });
+      if (!gone) kept.push(...three);
+    }
+    return g.setIndex(kept);
+  }
+
   *make(square: Square, at: [number, number]): Making {
     for (const { key, heights } of square.ground) {
       const c = this.byKey.get(key)!;
       const n = this.size / c.cell + 1;
-      const mesh = new THREE.Mesh(grid(this.layouts, n, n, c.cell, heights), c.material);
+      const [x0, y0] = [c.centre.x - this.size / 2, -c.centre.z - this.size / 2];
+      const mesh = new THREE.Mesh(this.opened(grid(this.layouts, n, n, c.cell, heights), x0, y0), c.material);
       mesh.position.set(c.centre.x - this.size / 2, 0, c.centre.z + this.size / 2);
       mesh.receiveShadow = true;
       this.fill(key, false);

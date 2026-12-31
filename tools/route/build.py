@@ -9,12 +9,14 @@ import hashlib
 import heapq
 import inspect
 import json
+import re
 import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
+import shapely
 import tifffile
 from PIL import Image
 from pyproj import Transformer
@@ -27,7 +29,7 @@ import fetch
 import pack
 import scenery
 import streets
-from config import CACHE, COARSE_BOUNDS, COARSE_RES, CONF, CRS, IDS, OUT, REGIONS
+from config import CACHE, COACHES, COARSE_BOUNDS, COARSE_RES, CONF, CRS, IDS, OUT, REGIONS
 
 STEP = 5.0  # track sample spacing
 MAX_GRADE = 0.025
@@ -41,6 +43,7 @@ FINE_CELL = 2.5  # grid spacing in chunks the line passes through
 FINE_REACH = 60.0  # chunks this close to a track are fine
 TURNOUT = 60  # length of the turning side of a switch, to where the tracks run side by side again, m; estimated
 PARKED = 300  # parking bays and cars along streets are drawn this close to the line, m
+BUFFERS = 10  # between a train and the end of the track
 OVERPASS = 6.6  # underside of structures over the track, above the rail
 NEAR = 400.0  # near terrain extends this far from the track
 # Levels of the aerial photos (red, green, blue) that become black and white
@@ -99,7 +102,7 @@ def follow(ways, line, wanted):
     """A main track as a path through the rail network, for lines where track numbers change on the
     way. `wanted` lists the track number to follow up to each latitude, south to north."""
     def numbered(w, ref):
-        return w["tags"].get("railway:track_ref") == ref and w["tags"].get("name") == line
+        return w["tags"].get("railway:track_ref") == ref and re.search(CONF.get("names", f"^{re.escape(line)}$"), w["tags"].get("name", ""))
 
     def cost(w):
         lat = np.mean([p["lat"] for p in w["geometry"]])
@@ -342,14 +345,8 @@ def side_tracks(ways, mains, dem, main_z):
 
 def nearest_s(p, points):
     """Chainage and distance of the closest point on polyline p."""
-    s, a, d = chainage(p), p[:-1], np.diff(p, axis=0)
-    out = []
-    for q in np.atleast_2d(points):
-        t = np.clip(((q - a) * d).sum(1) / (d * d).sum(1), 0, 1)
-        dist = np.hypot(*(a + d * t[:, None] - q).T)
-        i = dist.argmin()
-        out.append((s[i] + t[i] * (s[i + 1] - s[i]), dist[i]))
-    return np.array(out)
+    line, points = LineString(p), shapely.points(np.atleast_2d(points))
+    return np.column_stack([shapely.line_locate_point(line, points), shapely.distance(line, points)])
 
 
 def smooth_plan(p):
@@ -369,8 +366,8 @@ def smooth_plan(p):
 
 def read_grid(name):
     a = tifffile.imread(CACHE / name).astype(float)
-    a[(a < -100) | (a > 1000)] = np.nan
-    return a
+    a[(a < -1000) | (a > 1000)] = np.nan
+    return np.maximum(a, -5)  # the floor of the sea is measured too, but water is flat
 
 
 class Dem:
@@ -396,17 +393,29 @@ class Dem:
         return z
 
 
-def profile(q, bridge, dem):
-    """Rail height: bare-earth DEM, bridged across spans where it drops away, then smoothed."""
+def approaches(q, tunnel, dem, reach=120):
+    """Tunnels with the track before each mouth from where the ground is lowest. Mouths are mapped up to 100 m
+    too far in, and the ground climbs to the hill before them, which the rails do not."""
+    z, out, n = dem(q[:, 0], q[:, 1]), tunnel.copy(), int(reach / STEP)
+    for i in np.flatnonzero(np.diff(tunnel.astype(int)) == 1):
+        first = max(i + 1 - n, 0)
+        out[first + int(np.nanargmin(z[first:i + 1])) + 1:i + 1] = True
+    for i in np.flatnonzero(np.diff(tunnel.astype(int)) == -1):
+        out[i + 1:i + 1 + int(np.nanargmin(z[i + 1:i + 1 + n]))] = True
+    return out
+
+
+def profile(q, away, dem):
+    """Rail height: bare-earth DEM, carried across bridges and through tunnels, where the ground is not at the rails, then smoothed."""
     s = np.arange(len(q)) * STEP
     z = dem(q[:, 0], q[:, 1])
-    ok = ~bridge & ~np.isnan(z)
+    ok = ~away & ~np.isnan(z)
     z = np.interp(s, s[ok], z[ok])
     spline = make_smoothing_spline(s, z, lam=3e6)
     return spline(s), spline.derivative()(s), z
 
 
-def signals(osm, tagged, north, q, conf):
+def signals(osm, tagged, north, q, hidden, conf):
     """Signals facing a train that follows q along a track: real ones from OSM, gaps filled by rule."""
     found = {}
     for e in osm:
@@ -423,12 +432,17 @@ def signals(osm, tagged, north, q, conf):
             here = project([e["lat"]], [e["lon"]])
             name = e["tags"].get("ref") or next((k for k, v in conf.get("homes", {}).items() if np.hypot(*(project([v[0]], [v[1]]) - here)[0]) < 90), None)
             found[round(float(s), 1)] = {"name": name or "", "kind": "home" if name else "block", "source": "osm"}
-    end = (len(q) - 1) * STEP - conf["endSignalMargin"]
+    margin = conf["endSignalMargin"]
+    end = (len(q) - 1) * STEP - (margin["north" if north else "south"] if isinstance(margin, dict) else margin)
     real = [0, *sorted(found), end]
     for a, b in zip(real, real[1:]):
         n = max(round((b - a) / conf["blockLength"]), 1)
         for k in range(1, n):
-            found[round(a + (b - a) * k / n, 1)] = {"name": "", "kind": "block", "source": "rule"}
+            at = a + (b - a) * k / n
+            # Not in a tunnel, but before it.
+            while hidden[int(at / STEP)]:
+                at -= STEP
+            found[round(at, 1)] = {"name": "", "kind": "block", "source": "rule"}
     found[end] = {"name": "End of route", "kind": "end", "source": "rule"}
     return [{"s": s, **found[s]} for s in sorted(found)]
 
@@ -442,7 +456,7 @@ def direction(name, track, north, stops, stop_xy, mileposts, platforms, osm, ref
     if not north:
         ends = [v["s"] for v in limits[1:]] + [length]
         limits = [{"s": round(length - e, 1), "mph": v["mph"]} for v, e in zip(limits, ends)][::-1]
-    sites = signals(osm, track["ways"], north, q, conf)
+    sites = signals(osm, track["ways"], north, q, track["tunnel"][::flip], conf)
     stations = []
     for stop, (s, _) in list(zip(stops, nearest_s(q, stop_xy)))[::flip]:
         spans = []
@@ -458,6 +472,10 @@ def direction(name, track, north, stops, stop_xy, mileposts, platforms, osm, ref
         a, b = spans[0]
         # A platform much shorter than the train is used to its end.
         mark = min([b, *(v["s"] for v in sites if (a + b) / 2 < v["s"] < b + 20)]) - (20 if b - a > 175 else 5)
+        # At the end of the track they stop short of the buffers, and start with the whole train in front of them.
+        if b > length - 30:
+            mark = length - BUFFERS
+        mark = max(mark, 20.7 + 26 * COACHES + BUFFERS)
         stations.append({"id": IDS[stop], "name": stop, "s": round(float(s), 1), "platform": r([a, b], 1), "mark": round(float(mark), 1)})
     print(f"{name}: track {ref}, limits {limits}")
     print("  stations", stations)
@@ -613,20 +631,22 @@ def main():
         mine = {id(t) for _, _, t in tags}
         rs = chainage(raw)
         at = nearest_s(raw, stop_xy)[:, 0]
-        lo, hi = at[0] - conf["marginBefore"], at[-1] + conf["marginAfter"]
+        lo, hi = at[0] - conf["marginBefore"], min(at[-1] + conf["marginAfter"], rs[-1] - 0.5)  # some lines end at buffers
         ends = np.column_stack([np.interp([lo, hi], rs, raw[:, k]) for k in (0, 1)])
         clip = np.vstack([ends[:1], raw[(rs > lo) & (rs < hi)], ends[1:]])
         q, curv = smooth_plan(clip)
         s = np.arange(len(q)) * STEP
         shift = nearest_s(clip, q[::4])[:, 1].max()
 
-        bridge = np.zeros(len(q), bool)
+        bridge, tunnel = np.zeros(len(q), bool), np.zeros(len(q), bool)
         limits, last, spans = [], None, []
         for a, b, t in tags:
             sa, sb = (max(v - lo, 0) for v in (rs[a], rs[b]))
             if t.get("bridge", "no") != "no":
                 bridge |= (s > sa - 15) & (s < sb + 15)
                 spans.append((sa, sb))
+            if t.get("tunnel") == "yes":
+                tunnel |= (s >= sa) & (s <= sb)
             crossing = paths[ref]["crossoverMph"] if ref in paths and t.get("service") == "crossover" else None
             limit = mph(t.get("maxspeed")) or crossing or last
             if sb > 0 and sa < s[-1] and limit and (limit != last or not limits):
@@ -636,7 +656,7 @@ def main():
         for a, b, limit in turnouts(osm, rails, raw, edges):
             if a - lo > 0 and b - lo < s[-1]:
                 limits = lowered(limits, a - lo, b - lo, limit)
-        tracks[ref] = {"q": q, "curv": curv, "bridge": bridge, "limits": limits, "spans": join_spans(spans), "edges": edges,
+        tracks[ref] = {"q": q, "curv": curv, "bridge": bridge, "tunnel": tunnel, "limits": limits, "spans": join_spans(spans), "edges": edges,
                        "ways": [w for w in rails if id(w["tags"]) in mine]}
         radius = 1 / np.abs(curv).max()
         print(f"track {ref}: {s[-1]:.0f} m, min radius {radius:.0f} m, max shift {shift:.2f} m, limits {limits}")
@@ -657,7 +677,7 @@ def main():
 
     # The four tracks share one formation, so they share the profile of the northbound one.
     ref = tracks[conf["directions"]["north"]]
-    zref, gref, zraw = profile(ref["q"], ref["bridge"], dem)
+    zref, gref, zraw = profile(ref["q"], ref["bridge"] | approaches(ref["q"], ref["tunnel"], dem), dem)
     ref_tree = cKDTree(ref["q"])
     for t in [*tracks.values(), *paths.values()]:
         i = ref_tree.query(t["q"])[1]
@@ -683,6 +703,13 @@ def main():
     laid = {**tracks, **{f"side {i}": t for i, t in enumerate(sides)}}
     every = np.vstack([t["q"] for t in laid.values()])
     tree = cKDTree(every)
+    inside = np.concatenate([t.get("tunnel", np.zeros(len(t["q"]), bool)) for t in laid.values()])
+    # What stands on the land only minds the tracks that are not in a tunnel below it.
+    open_tree = cKDTree(every[~inside])
+
+    def in_the_open(t):
+        hidden = np.concatenate([[True], t.get("tunnel", np.zeros(len(t["q"]), bool)), [True]]).astype(int)
+        return [LineString(t["q"][a:b]) for a, b in zip(np.flatnonzero(np.diff(hidden) == -1), np.flatnonzero(np.diff(hidden) == 1)) if b - a > 1]
 
     q = ref["q"]
     stations = [{"name": n, "s": round(float(v[0]), 1)} for n, v in zip(stops, nearest_s(q, stop_xy))]
@@ -741,7 +768,9 @@ def main():
         w = np.clip((14 - d) / 8, 0, 1)
         level = all_z[i] - 0.75
         level = np.where(all_bridge[i], np.minimum(z, level), level)
-        return z * (1 - w) + level * w
+        z = z * (1 - np.where(inside[i], 0, w)) + level * np.where(inside[i], 0, w)
+        # The land stays above a tunnel, where it is thin near the ends.
+        return np.where(inside[i] & (d < 9), np.maximum(z, all_z[i] + scenery.CROWN + 0.8), z)
 
     # Near terrain, in chunks of 500 m.
     around = np.array([[a, b] for a in (-NEAR, 0, NEAR) for b in (-NEAR, 0, NEAR)])
@@ -769,7 +798,7 @@ def main():
 
     dense = np.vstack([
         np.column_stack([np.interp(np.arange(0, len(t["q"]) - 1, 0.04), np.arange(len(t["q"])), t["q"][:, i]) for i in (0, 1)])
-        [~np.repeat(t["bridge"][:-1], 25)] for t in laid.values()])
+        [~np.repeat((t["bridge"] | t.get("tunnel", False))[:-1], 25)] for t in laid.values()])
     photos(tmp, keys, fine, dense)
 
     fx0, fy0 = np.ceil((np.array(COARSE_BOUNDS[:2]) + 50 - [OX, OY]) / FAR_CELL) * FAR_CELL
@@ -780,9 +809,9 @@ def main():
     (tmp / "far.bin").write_bytes(pack.bundle({"first": first}, [data]))
 
     buildings, slabs, overpasses = [], [], []
-    lines = [LineString(t["q"]) for t in tracks.values()]
+    lines = [line for t in tracks.values() for line in in_the_open(t)]
     clearance = unary_union([line.buffer(2.2) for line in lines])
-    main_lines, lines = lines, [LineString(t["q"]) for t in laid.values()]
+    main_lines, lines = lines, [line for t in laid.values() for line in in_the_open(t)]
     # Tracks plus platforms: structures crossing the line are open underneath here.
     corridor = unary_union([line.buffer(11) for line in lines])
     areas = scenery.platform_areas([geometry(e) for e in osm if e["type"] == "way" and e["tags"].get("railway") == "platform"], main_lines)
@@ -850,20 +879,24 @@ def main():
     over = unary_union(overpasses)
     rail_decks, rail_blocks = scenery.rail_bridges(laid, dem, STEP, conf["directions"])
     ways = json.loads((CACHE / "streets.json").read_text())["elements"]
-    road_decks, road_blocks = scenery.road_bridges(osm, geometry, lines, tree, all_z, dem, OVERPASS, over, ways)
+    road_decks, road_blocks = scenery.road_bridges(osm, geometry, lines, tree, all_z, dem, OVERPASS, over, ways, np.column_stack([every, all_z])[inside])
     decks = [scenery.outline(d) for d in road_decks]
-    crossings = scenery.crossings(osm, geometry, main_lines, lines, tree, all_z, ground) if sides else []
+    crossings = scenery.crossings(osm, geometry, main_lines, lines, tree, all_z, ground, ways) if sides else []
     crossed = [scenery.outline(c) for c in crossings]
+    bores, dark = scenery.tunnels(ref, [t for t in tracks.values() if t is not ref], ground, STEP)
+    print(f"tunnels {dark}")
     footprints = [Polygon(b["p"]).buffer(0) for b in buildings]
     wider = corridor.buffer(30)
     near_line = [p for p in footprints if p.intersects(wider)]
     piers = [scenery.footprint(b) for b in road_blocks]
     structures = unary_union([over, *decks])
-    masts = scenery.supports(ref, tracks, structures, [*near_line, *piers, *crossed], shapes, lines, STEP, conf.get("wireReach", 15))
+    # Plain poles also fit below a high bridge.
+    low = unary_union([over, *scenery.low_over(road_decks, tree, all_z, 10.5)]) if conf["look"].get("wires") == "modern" else structures
+    masts, hung = scenery.supports(ref, tracks, low, [*near_line, *piers, *crossed], shapes, lines, STEP, conf.get("wireReach", 15), road_decks)
     fences = scenery.fences(lines, [*near_line, *shapes, *decks, *crossed], [scenery.outline(d) for d in rail_decks], ground)
     painted, marks, walks = streets.streets(ways, geometry, lines, [scenery.outline(d) for d in rail_decks], shapes, crossed)
     print(f"{sum(p.length for *_, p in painted) / 1000:.0f} km of streets and paths, {len(marks)} marked stretches, {len(walks)} crosswalks")
-    plants = scenery.trees(sorted({(k[0] // 2, k[1] // 2) for k in keys}), tone, tree, ground,
+    plants = scenery.trees(sorted({(k[0] // 2, k[1] // 2) for k in keys}), tone, open_tree, ground,
                            [*footprints, *decks, *shapes, *crossed, *streets.ground(painted)])
     # Cars may stand under a roof on posts.
     solid = [p for p, b in zip(footprints, buildings) if b["kind"] != "roof"]
@@ -893,7 +926,7 @@ def main():
     for shape in shapes:
         if min(line.distance(shape) for line in lines) < scenery.PLATFORM_GAP - 0.02:
             raise SystemExit(f"ROUTE INVALID\na platform blocks the track near {shape.centroid.coords[0]}")
-    if len(plants) and tree.query(plants[:, :2])[0].min() < scenery.TREE_CLEAR - 0.01:
+    if len(plants) and open_tree.query(plants[:, :2])[0].min() < scenery.TREE_CLEAR - 0.01:
         raise SystemExit("ROUTE INVALID\na tree stands too close to the track")
 
     print(f"{len(plants)} trees, {len(masts)} overhead line supports, {len(fences)} fences, "
@@ -916,6 +949,8 @@ def main():
         put("platforms", p, p["p"])
     for d in rail_decks + road_decks:
         put("decks", d, edges(d))
+    for b in bores:
+        put("tunnels", b, edges(b))
     for c in crossings:
         put("crossings", c, edges(c))
     for b in rail_blocks + road_blocks:
@@ -940,7 +975,7 @@ def main():
         spots, counts = np.unique(spot, axis=0, return_counts=True)
         low, data = pack.trees(mine, k[0] * SQUARE, k[1] * SQUARE)
         body = pack.bundle({
-            **{n: squares.get(k, {}).get(n, []) for n in ("buildings", "platforms", "decks", "blocks", "crossings", "fences")},
+            **{n: squares.get(k, {}).get(n, []) for n in ("buildings", "platforms", "decks", "blocks", "crossings", "fences", "tunnels")},
             **paved.get(k, {"streets": [], "marks": [], "walks": [], "rows": [], "kerbs": []}),
             "ground": [[*c, first] for c, (first, _) in zip(own, stored)],
             "trees": {"low": low, "chunks": [[*c, n] for c, n in zip(spots.tolist(), counts.tolist())]},
@@ -964,7 +999,7 @@ def main():
 
     (tmp / "line.json").write_text(json.dumps({
         "sides": [{"x": r(t["q"][:, 0]), "y": r(t["q"][:, 1]), "z": r(t["z"])} for t in sides],
-        "supports": masts, "under": scenery.under(ref, structures, STEP),
+        "supports": masts, "hung": hung, "under": sorted(scenery.under(ref, structures, STEP) + dark), "tunnels": dark,
     }, separators=(",", ":")))
 
     (tmp / "route.json").write_text(json.dumps({

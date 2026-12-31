@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buffers } from './buffers';
 import { bridges, fences } from './bridges';
 import { buildings } from './buildings';
 import { cars } from './cars';
@@ -10,6 +11,7 @@ import { loadSquare, type WorldData } from './load';
 import { platforms } from './platforms';
 import { Sections, type Part } from './sections';
 import { Sight } from './sight';
+import { depth, tunnels } from './tunnels';
 import { markings } from './streets';
 import { track } from './track';
 import { Trees } from './trees';
@@ -50,19 +52,23 @@ export class World {
 
   readonly resize: (height: number) => void;
 
+  /** How deep in a tunnel a place is, from 0 to 1 */
+  readonly depth: (eye: THREE.Vector3) => number;
+
   private constructor({ region, file, line }: WorldData, private readonly ground: Ground, private readonly trees: Trees) {
     this.group.add(ground.far, trees.group);
     this.prepare(this.group);
     for (const m of [...ground.materials, ...trees.materials]) this.materials.add(m);
     const wires = catenary({ file, line });
     this.resize = wires.resize;
+    this.depth = depth({ file, line });
 
     const { square: size, squares } = file.world;
     const makers = [
-      (s: Square, at: [number, number]) => ground.make(s, at), markings(file), cars(file), bridges(), platforms(file), fences, buildings(ground), (s: Square) => trees.make(s),
+      (s: Square, at: [number, number]) => ground.make(s, at), markings(file), cars(file), bridges(), tunnels(line.tunnels), platforms(file), fences, buildings(ground), (s: Square) => trees.make(s),
     ];
     this.sections = new Sections([
-      ...[...track({ file, line }), ...wires.stretches].map(({ centre, make }) => this.part(
+      ...[...track({ file, line }), ...wires.stretches, ...buffers({ file, line })].map(({ centre, make }) => this.part(
         LINE_REACH, (x, z) => Math.hypot(centre.x - x, centre.z - z), make)),
       ...squares.map((entry): Part => {
         const [kx, ky] = entry;

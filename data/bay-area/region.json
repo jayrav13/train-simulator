@@ -1,18 +1,19 @@
 {
-  "name": "Peninsula Corridor: San Jose to Bayshore",
+  "name": "Peninsula Corridor: San Jose to San Francisco",
   "line": "Caltrain Peninsula Subdivision",
+  "names": "^(Caltrain Peninsula Subdivision|Peninsula Subdivision .4th & King.*|4th & King Track.*)$",
   "crs": "EPSG:26910",
-  "bbox": [37.305, -122.44, 37.722, -121.885],
-  "coarse": [546000, 4129000, 600400, 4180000],
-  "photoRes": 14,
+  "bbox": [37.300, -122.44, 37.785, -121.87],
+  "coarse": [546000, 4129000, 600400, 4192000],
+  "photoRes": 16,
   "haze": true,
   "levels": [[24, 46, 52], [236, 240, 250]],
   "passing": {
     "Stanford": [37.4383017, -122.1561814]
   },
   "tracks": {
-    "1": [[37.3259, "1"], [37.3595, "2"], [37.3704, "1"], [37.3754, "3"], [37.5993, "1"], [37.60085, "4"], [37.68291, "1"], [37.7087, "3"], [90, "1"]],
-    "2": [[37.3258, "2"], [37.3595, "3"], [37.3704, "2"], [37.3754, "4"], [37.59925, "2"], [37.60083, "5"], [37.68291, "2"], [37.7087, "4"], [90, "2"]]
+    "1": [[37.3259, "1"], [37.3595, "2"], [37.3704, "1"], [37.3754, "3"], [37.5993, "1"], [37.60085, "4"], [37.68291, "1"], [37.7087, "3"], [37.7734, "1"], [90, "6"]],
+    "2": [[37.3258, "2"], [37.3595, "3"], [37.3704, "2"], [37.3754, "4"], [37.59925, "2"], [37.60083, "5"], [37.68291, "2"], [37.7087, "4"], [37.7734, "2"], [90, "5"]]
   },
   "directions": { "north": "1", "south": "2" },
   "sides": true,
@@ -25,10 +26,10 @@
   ],
   "homes": { "Diridon": [37.3318, -121.9033], "Coast": [37.3595, -121.9504] },
   "marginBefore": 900,
-  "marginAfter": 440,
+  "marginAfter": 150,
   "blockLength": 1830,
-  "endSignalMargin": 200,
-  "minRadius": 150,
+  "endSignalMargin": { "north": -14, "south": 200 },
+  "minRadius": 135,
   "wireReach": 60,
   "look": { "wires": "modern", "platformHeight": 0.2, "canopyWidth": 4.6 }
 }

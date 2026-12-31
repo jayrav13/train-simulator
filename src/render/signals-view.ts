@@ -34,11 +34,14 @@ export class SignalsView {
   constructor(route: Route, rails: Rails[], private readonly signals: Signals) {
     for (const site of signals.sites) {
       const g = new THREE.Group();
-      const place = placeSignal(route, rails, site.s);
+      const behind = site.s > route.length;
+      const place = behind ? { post: 0, head: 0 } : placeSignal(route, rails, site.s);
       const hanging = place.post !== place.head;
       const p = at(route, site.s);
       const d = at(route, site.s + 5).sub(p).setY(0).normalize();
       g.position.copy(p).add(new THREE.Vector3(-d.z, 0, d.x).multiplyScalar(place.head));
+      // One behind the buffers only holds the train; the buffers have their own lamps.
+      g.visible = !behind;
       // Face back down the line, towards the approaching train.
       g.lookAt(g.position.clone().sub(d));
       const h = new THREE.Mesh(head, steel);

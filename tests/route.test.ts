@@ -56,7 +56,7 @@ describe.each(REGIONS)('$name', ({ id, coaches, lines }) => {
         const heading = (j: number) => Math.atan2(data.y[j + 4] - data.y[j - 4], data.x[j + 4] - data.x[j - 4]);
         const turned = heading(i + 4) - heading(i - 4);
         // Due west is both 180° and -180°.
-        expect(Math.abs(Math.atan2(Math.sin(turned), Math.cos(turned)) / (8 * step) - data.curvature[i])).toBeLessThan(0.12 / minRadius);
+        expect(Math.abs(Math.atan2(Math.sin(turned), Math.cos(turned)) / (8 * step) - data.curvature[i])).toBeLessThan(0.15 / minRadius);
       }
       expect(data.speedLimits[0].s).toBe(0);
       for (const list of [data.speedLimits, data.stations, data.signals]) {

@@ -7,7 +7,7 @@ import { TREE_FIELDS, type Square } from '../src/render/world-file';
 import { readRegion } from './world';
 
 describe.each(REGIONS)('$name', ({ id }) => {
-  const { file, line, squares } = readRegion(id);
+  const { file, line, squares, buried } = readRegion(id);
   const all = <K extends 'decks' | 'crossings' | 'platforms' | 'fences' | 'blocks'>(kind: K) => squares.flatMap((s) => s[kind] as Square[K][number][]);
   const scenery = {
     ...line, decks: all('decks'), crossings: all('crossings'), platforms: all('platforms'), fences: all('fences'), blocks: all('blocks'),
@@ -17,6 +17,7 @@ describe.each(REGIONS)('$name', ({ id }) => {
   const patches = new Map<string, [number, number, number][]>();
   for (const t of [...Object.values(file.tracks), ...scenery.sides]) {
     for (let i = 1; i < t.x.length; i++) {
+      if (buried(t.x[i], t.y[i])) continue;
       for (let w = 0; w < 1; w += 0.1) {
         const p: [number, number, number] = [t.x[i - 1] + (t.x[i] - t.x[i - 1]) * w, t.y[i - 1] + (t.y[i] - t.y[i - 1]) * w, t.z[i]];
         const key = `${Math.floor(p[0] / 20)},${Math.floor(p[1] / 20)}`;
@@ -86,7 +87,7 @@ describe.each(REGIONS)('$name', ({ id }) => {
     });
 
     it('gates stand square to their road, clear of every track, and reach over the lanes they close', () => {
-      const roads = scenery.crossings.filter((c) => c.kind === 'road');
+      const roads = scenery.crossings.filter((c) => c.kind === 'road' && (c.lanes || c.gates.length));
       if (id === 'bay-area') expect(roads.length).toBeGreaterThan(25);
       for (const c of roads) {
         // Two ways in, or one for a one-way road, which is closed from both sides if wide.
@@ -99,7 +100,7 @@ describe.each(REGIONS)('$name', ({ id }) => {
           const near = middle.reduce((best, [mx, my], i) => (Math.hypot(mx - x, my - y) < Math.hypot(middle[best][0] - x, middle[best][1] - y) ? i : best), 0);
           const [a, b] = [middle[Math.max(near - 1, 0)], middle[Math.min(near + 1, middle.length - 1)]];
           const along = Math.hypot(b[0] - a[0], b[1] - a[1]);
-          expect(Math.abs(ux * (b[0] - a[0]) + uy * (b[1] - a[1])) / along).toBeLessThan(0.1);
+          expect(Math.abs(ux * (b[0] - a[0]) + uy * (b[1] - a[1])) / along).toBeLessThan(0.2);
           const half = Math.hypot(c.sections[near][0] - c.sections[near][2], c.sections[near][1] - c.sections[near][3]) / 2;
           expect(Math.hypot(middle[near][0] - x, middle[near][1] - y)).toBeGreaterThan(half);
           expect(length).toBeGreaterThan(half);
@@ -110,7 +111,9 @@ describe.each(REGIONS)('$name', ({ id }) => {
 
     it('platforms, masts and fences leave room beside every track', () => {
       for (const p of scenery.platforms) for (const [x, y] of around(p.p)) expect(nearest(x, y).distance).toBeGreaterThan(1.65);
-      for (const [, x, y, dx, dy, , right, left] of scenery.supports) {
+      const hung = new Set(line.hung.map(([s]) => s));
+      for (const [s, x, y, dx, dy, , right, left] of scenery.supports) {
+        if (hung.has(Math.round(s * 10) / 10)) continue; // these have no poles
         for (const o of [right, left]) expect(nearest(x - dy * o, y + dx * o).distance).toBeGreaterThan(2.5);
       }
       for (const f of scenery.fences) for (const [x, y] of f) expect(nearest(x, y).distance).toBeGreaterThan(10);

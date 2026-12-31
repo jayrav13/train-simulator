@@ -35,6 +35,7 @@ export class Cameras {
   /** How far down the view is for a bridge (less than 0: not known), where it goes then, and whether it passes over */
   private low = -1;
   private lowAhead = -BEHIND;
+  private lowSide = 0;
   private over = false;
   private spot: { s: number; position: THREE.Vector3 } | null = null;
   private readonly focus = new THREE.Vector3();
@@ -93,7 +94,11 @@ export class Cameras {
     // Over the track itself, as on a curve straight back from the nose would stray into the supports.
     const rail = train.route.position(train.front - MIDDLE + this.lowAhead);
     const astray = (rail.y - focus[1]) * fx - (rail.x - focus[0]) * fy;
-    const low: Offset = [this.lowAhead, astray + THREE.MathUtils.clamp(wanted[1], -ASIDE, ASIDE), Math.min(wanted[2], UNDER)];
+    // In a tunnel there is only room over the space between the tracks.
+    const bore = this.sight.bore([rail.x, rail.y, 0]);
+    const side = bore ? (bore[1] - rail.y) * fx - (bore[0] - rail.x) * fy : THREE.MathUtils.clamp(wanted[1], -ASIDE, ASIDE);
+    this.lowSide = anew ? side : this.lowSide + (side - this.lowSide) * (1 - Math.exp(-3 * dt));
+    const low: Offset = [this.lowAhead, astray + this.lowSide, Math.min(wanted[2], UNDER)];
     const at = ([u, v, w]: Offset): Place => [focus[0] + fx * u - fy * v, focus[1] + fy * u + fx * v, focus[2] + w];
     // Going between under and over is not begun while a bridge is straight above or below.
     const part = () => at([0, 1, 2].map((i) => wanted[i] + (low[i] - wanted[i]) * Math.max(this.low, 0)) as Offset);

@@ -10,6 +10,9 @@ import { TOP } from './platforms';
 /** Where a board is on the picture of all signs, as the corners of a face want it. */
 const uv = ([x, y, w, h]: readonly number[]): [number, number, number, number] => [x / 1024, 1 - (y + h) / 512, (x + w) / 1024, 1 - y / 512];
 
+/** The lettering of a board stands this far from its middle, m: clear of its case, or the two flicker from afar */
+const PROUD = 0.06;
+
 /** Frames at which the station's name hangs across the platforms: every fourth, and so just ahead of where a train stops either way. */
 export const NAMED = FRAMES.filter((_, k) => k % 4 === 0);
 
@@ -28,13 +31,13 @@ export function* fittings(f: Frame, look: Look): Making {
 
   /** A board across a platform, read from both ends of the hall, hung from above by two rods. */
   const across = (s: number, o: [number, number], h: [number, number], from: number, board: readonly number[]) => {
-    for (const front of [1, -1] as const) kit.cross(look.signs, s + front * 0.04, o, h, front, uv(board));
+    for (const front of [1, -1] as const) kit.cross(look.signs, s + front * PROUD, o, h, front, uv(board));
     kit.box(look.paint, [s - 0.04, s + 0.04], [o[0] - 0.03, o[1] + 0.03], [h[0] - 0.03, h[1] + 0.03], 2, 0x8a8c88);
     for (const x of [o[0] + 0.25, o[1] - 0.25]) kit.box(look.paint, [s - 0.02, s + 0.02], [x - 0.02, x + 0.02], [h[1], from], 2, 0x55574f);
   };
   /** A board along a platform, read from the trains on both sides. */
   const along = (s: [number, number], o: number, h: [number, number], from: number, board: readonly number[]) => {
-    for (const front of [1, -1] as const) kit.wall(look.signs, s, o + front * 0.04, h, front, uv(board));
+    for (const front of [1, -1] as const) kit.wall(look.signs, s, o + front * PROUD, h, front, uv(board));
     kit.box(look.paint, [s[0] - 0.03, s[1] + 0.03], [o - 0.04, o + 0.04], [h[0] - 0.03, h[1] + 0.03], 2, 0x8a8c88);
     for (const x of [s[0] + 0.3, s[1] - 0.3]) kit.box(look.paint, [x - 0.02, x + 0.02], [o - 0.02, o + 0.02], [h[1], from], 2, 0x55574f);
   };

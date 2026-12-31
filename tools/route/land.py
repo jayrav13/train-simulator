@@ -5,7 +5,7 @@ import numpy as np
 import shapely
 from scipy.ndimage import gaussian_filter1d, grey_opening
 from scipy.spatial import cKDTree
-from shapely import LineString, STRtree, box, prepare, unary_union
+from shapely import LineString, Polygon, STRtree, box, prepare, unary_union
 from shapely.affinity import translate
 
 import streets
@@ -22,6 +22,10 @@ HUMP = 36.0  # what is narrower than this across a street is not part of it, but
 SAMPLE = 2.0
 TRENCH = 2.4  # from the middle of a track to the wall between it and a higher one, at most, m
 CLOSE = 7.0  # tracks this far apart have a wall between them rather than a bank
+BANK = 14.0  # from the middle of a track to where the land is as the survey has it, m
+HALF = 2.3  # a little less than half the way between two points of a track, m
+WING = 20.0  # from the middle of a track to where the wall at the end of a bridge ends, m
+ABUTMENT = 3.0  # a bridge that ends this much above the land gets a wall there, m
 STEP = 0.05  # lower walls are left out, m
 
 
@@ -108,6 +112,60 @@ class Beside:
         return out
 
 
+class Abutments:
+    """The land at the ends of bridges, where the bank would otherwise end within one square of the ground: what is left low,
+    so that a wall stands around it. The bank ends where the survey has it end, or halfway between two points of the track."""
+
+    def __init__(self, laid, bridge, dem, skip):
+        self.dem, self.parts = dem, []
+        q = np.vstack([t["q"] for t in laid.values()])
+        low, high, lines, ends, start = [], [], [], [], 0
+        for t in laid.values():
+            n = len(t["q"])
+            on, shut = bridge[start:start + n], t.get("tunnel", np.zeros(n, bool))
+            for k in np.flatnonzero(np.diff(on.astype(int))):
+                last, first = (k, k + 1) if on[k + 1] else (k + 1, k)  # on land, and on the bridge
+                if shut[last] or shut[first] or skip[start + last]:
+                    continue
+                here, way = t["q"][last], unit(t["q"][first] - t["q"][last])
+                v = np.arange(HALF, 34, 0.5)
+                drop = t["z"][last] - np.nan_to_num(dem(*(here + way * v[:, None]).T), nan=1e9)
+                fall = np.flatnonzero(drop > BELOW + 1)
+                if not len(fall) or v[fall[0]] > 24 or drop[fall[0]:fall[0] + 10].max() < ABUTMENT:
+                    continue
+                at = max(v[fall[0]] - 0.75, HALF)
+                out = np.array([-way[1], way[0]]) * WING
+                a, b = here + way * at, here + way * (at + 7)
+                low.append(Polygon([a + out, b + out, b - out, a - out]))
+                lines.append(LineString([a + out, a - out]))
+                ends.append([*a, *way])
+                high.append(LineString([here, a]).buffer(HALF, cap_style="flat"))
+            start += n
+        if not low:
+            return
+        whole = unary_union(low)
+        # Each track that is still on land beside it keeps its bank, up to halfway to the bridge.
+        crossed, start = cKDTree(q[bridge]), 0
+        for t in laid.values():
+            n = len(t["q"])
+            near = np.flatnonzero(~bridge[start:start + n])
+            near = near[shapely.dwithin(whole, shapely.points(t["q"][near]), BANK)]
+            start += n
+            for k, d in zip(near, crossed.query(t["q"][near])[0] if len(near) else ()):
+                along = unit(t["q"][min(k + 1, n - 1)] - t["q"][max(k - 1, 0)]) * HALF
+                high.append(LineString([t["q"][k] - along, t["q"][k] + along]).buffer(np.clip(d / 2, HALF, BANK), cap_style="flat"))
+        left = whole.difference(unary_union(high)).buffer(-0.2).buffer(0.2).simplify(0.05)
+        self.parts = [p for p in shapely.get_parts(left) if p.geom_type == "Polygon" and p.area > 4]
+        self.ends, self.lines = np.array(ends), np.array(lines)
+        self.near = cKDTree(self.ends[:, :2])
+
+    def floor(self, p):
+        """The survey has the foot of a sheer end a little further on than its top, so near the wall the land is as high as it is there."""
+        i = self.near.query(p)[1]
+        r = np.clip(4 - 0.8 * shapely.distance(self.lines[i], shapely.points(p)), 0, 3)
+        return np.minimum(self.dem(*p.T), self.dem(*(p + self.ends[i, 2:] * r[:, None]).T))
+
+
 def unit(v):
     return v / np.hypot(*v)
 
@@ -116,10 +174,11 @@ class Streets:
     """Streets beside and below a raised line. They stay as high as they are in their middle, and where the bank of the
     line would cover them the land is cut along their edge, for a wall to stand there."""
 
-    def __init__(self, ways, geometry, lines, spans, dem, nearest, trenches):
+    def __init__(self, ways, geometry, lines, spans, dem, nearest, trenches, ends, skip):
         """`spans` are the middle of the bridges of the line, `nearest` gives for places the distance to a track in the open,
-        and the height of its rails. `trenches` are the tracks beside higher ones, whose walls are made here too."""
-        self.nearest, self.trenches = nearest, trenches
+        and the height of its rails. `trenches` are the tracks beside higher ones, whose walls are made here too,
+        as are those at the `ends` of bridges. `skip` tells which places lie at a station made by hand."""
+        self.nearest, self.trenches, self.ends = nearest, trenches, ends
         near = unary_union([line.buffer(REACH) for line in lines])
         wider = near.buffer(HUMP)
         for g in (near, wider):
@@ -141,7 +200,7 @@ class Streets:
                 heights.append(gaussian_filter1d(z, 2, mode="nearest"))
                 heights.append(gaussian_filter1d(z, 2, mode="nearest")[own])
             areas.append(line.intersection(near).buffer(s[1] / 2 + VERGE, cap_style="round" if s[0] == streets.ROAD else "flat"))
-        self.parts, self.walled = np.array([*trenches.parts]), []
+        self.parts, self.walled = np.array([*trenches.parts, *self.abut([])]), []
         self.middle = None
         self.carried = unary_union([s.buffer(ROOM + 1.5, cap_style="flat") for s in spans])
         self.tree = STRtree(self.parts)
@@ -152,8 +211,16 @@ class Streets:
         # Strips between a street and its sidewalk go with them.
         whole = unary_union(areas).buffer(1.5).buffer(-1.5).intersection(near).difference(unary_union([keep, *trenches.parts])).simplify(0.15)
         own = [p for p in shapely.get_parts(whole) if p.geom_type == "Polygon" and p.area > 4]
-        self.parts = np.array([*trenches.parts, *own])
+        self.parts = np.array([*trenches.parts, *own, *self.abut(own)])
         self.tree = STRtree(self.parts)
+
+    def abut(self, streets):
+        """What is left low at the ends of bridges, beside the streets and trenches there."""
+        left = unary_union(self.ends.parts).difference(unary_union([*self.trenches.parts, *streets]))
+        parts = [p for p in shapely.get_parts(left) if p.geom_type == "Polygon" and p.area > 1]
+        self.open = unary_union(parts).buffer(0.02)
+        prepare(self.open)
+        return parts
 
     def inside(self, p):
         out = np.zeros(len(p), bool)
@@ -164,12 +231,16 @@ class Streets:
     def low(self, p, bank):
         """Height of a street, or of the floor of a trench, at places where the bank is this high."""
         bank = self.trenches.trench(p, bank)
+        at_end = shapely.contains_xy(self.open, *p.T)
+        if at_end.any():
+            bank = bank.copy()
+            bank[at_end] = np.minimum(bank[at_end], self.ends.floor(p[at_end]))
         if self.middle is None:
             return bank
         d, rail = self.nearest(p)
         own = self.level[self.middle.query(p)[1]]
         part = np.clip(rail - own - 0.5, 0, 1) * np.clip((REACH - d) / FADE, 0, 1)
-        deep = np.where(shapely.contains_xy(self.trenches.area, *p.T), 0, np.maximum(part * (bank - own), 0))
+        deep = np.where(at_end | shapely.contains_xy(self.trenches.area, *p.T), 0, np.maximum(part * (bank - own), 0))
         # Not for every unevenness beside a street.
         return bank - deep * np.clip((deep - 0.3) / 0.3, 0, 1)
 

@@ -1220,7 +1220,8 @@ def main():
     def nearest_open(p):
         d, i = open_tree.query(p)
         return np.where(in_tunnel(p), np.inf, d), all_z[~inside][i]
-    low_streets = land.Streets(ways, geometry, lines, carried, dem, nearest_open, levels)
+    at_hand = lambda p: by_hand(q, ref_tree.query(p)[1] * STEP)
+    low_streets = land.Streets(ways, geometry, lines, carried, dem, nearest_open, levels, land.Abutments(laid, all_bridge, dem, at_hand(every)), at_hand)
     with ThreadPoolExecutor() as ex:
         heights = dict(zip(keys, ex.map(chunk, keys)))
         parted = dict(zip(keys, ex.map(lambda k: low_streets.cuts(k, CHUNK, FINE_CELL, bank) if k in fine else ([], []), keys)))

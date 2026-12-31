@@ -5,7 +5,7 @@ import { sheet } from './sheet';
 
 /** Colours of things without a picture. The steel of the station is a dark red-brown, everything of wood is white. */
 export const HUE = {
-  post: 0x51262a, band: 0x7a4246, white: 0xe6e3da, black: 0x1b1c1f, concrete: 0xa9a398, cap: 0xb4ada0, dark: 0x1d1b19, wood: 0x8d8474,
+  post: 0x51262a, band: 0x7a4246, white: 0xe6e3da, black: 0x1b1c1f, concrete: 0xa9a398, cap: 0xb4ada0, dark: 0x34302b, wood: 0x8d8474,
   steel: 0x596063, orange: 0xd5651c, grille: 0x2c2d2f, tar: 0x77736b,
 };
 

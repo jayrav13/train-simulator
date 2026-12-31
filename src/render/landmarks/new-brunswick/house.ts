@@ -5,6 +5,9 @@ import { ANNEX, HOUSE, LIFT, TOP } from './plan';
 import { uv, type Piece } from './sheet';
 import { copies, Kit, place, type Flat, type Site } from './site';
 
+/** The brick is a little greyer than its picture, from the soot of the trains */
+const BUFF = 0xe6dcd4;
+
 /** A roof of four slopes over a rectangle. `ridge` is how far its top edge runs either way from the middle, along u. */
 function hipped(kit: Kit, m: THREE.Material, u: Flat, o: Flat, low: number, high: number, tint?: number) {
   const [w, d] = [(u[1] - u[0]) / 2, (o[1] - o[0]) / 2];
@@ -38,7 +41,7 @@ export function* house(site: Site, look: Look): Making {
   const kit = new Kit(site.level(HOUSE.middle));
   const { half: w, track, street, foot, walls, eaves, ridge, over } = HOUSE;
   const { brick, plain, slate, ribs } = look;
-  kit.ring(brick, [[-w, street], [w, street], [w, track], [-w, track]], [foot, walls], 0xffffff, { tile: 2.4 });
+  kit.ring(brick, [[-w, street], [w, street], [w, track], [-w, track]], [foot, walls], BUFF, { tile: 2.4 });
   // Granite foot, belts of stone, and corners a little proud of the walls.
   const belt = (h: Flat, out: number, tint: number) => kit.box(plain, [-w - out, w + out], [street - out, track + out], h, tint);
   belt([foot, -6.95], 0.1, 0x8f8c86);
@@ -76,14 +79,14 @@ export function* house(site: Site, look: Look): Making {
       const x = a + e * half;
       const [p, q, r]: [number, number, number][] = [[x, front, base - 0.05], [x, front, top], [x, back(top), top]];
       // Which way round a side runs depends on where it is.
-      if ((e > 0) === (way > 0)) kit.tri(slate, p, r, q, 0xb8b8b4); else kit.tri(slate, p, q, r, 0xb8b8b4);
+      if ((e > 0) !== (way > 0)) kit.tri(slate, p, r, q, 0xb8b8b4); else kit.tri(slate, p, q, r, 0xb8b8b4);
       kit.box(plain, [x - 0.1, x + 0.1], way > 0 ? [front - 0.1, front + 0.06] : [front - 0.06, front + 0.1], [base - 0.05, top], HUE.white);
       // Its own small roof, one slope either side of its ridge, standing out in front.
       const [lip, out, drop] = [front + way * 0.35, half + 0.3, 0.3 * 0.62];
       const low: [number, number, number] = [a + e * out, lip, top - drop];
       const rear: [number, number, number] = [a + e * out, back(top - drop), top - drop];
       const [r0, r1]: [number, number, number][] = [[a, lip, peak], [a, back(peak), peak]];
-      if ((e > 0) === (way > 0)) { kit.quad(slate, low, rear, r1, r0); kit.quad(plain, rear, low, r0, r1, HUE.white); } else { kit.quad(slate, rear, low, r0, r1); kit.quad(plain, low, rear, r1, r0, HUE.white); }
+      if ((e > 0) !== (way > 0)) { kit.quad(slate, low, rear, r1, r0); kit.quad(plain, rear, low, r0, r1, HUE.white); } else { kit.quad(slate, rear, low, r0, r1); kit.quad(plain, low, rear, r1, r0, HUE.white); }
       kit.bar(plain, [a + e * out, lip, top - drop + 0.03], [a, lip, peak + 0.03], 0.14, HUE.white, 0.2);
     }
     const [l, r]: [number, number, number][] = [[a - half, front + way * 0.02, top], [a + half, front + way * 0.02, top]];
@@ -155,7 +158,7 @@ function* lifts(site: Site, look: Look, kit: Kit): Making {
     kit.space = site.level(middle);
     const u: Flat = [box.u[0] - middle, box.u[1] - middle];
     const o = box.o;
-    kit.ring(look.brick, [[u[0], o[0]], [u[1], o[0]], [u[1], o[1]], [u[0], o[1]]], [foot, box.walls], 0xffffff, { tile: 2.4 });
+    kit.ring(look.brick, [[u[0], o[0]], [u[1], o[0]], [u[1], o[1]], [u[0], o[1]]], [foot, box.walls], BUFF, { tile: 2.4 });
     kit.box(look.plain, [u[0] - 0.35, u[1] + 0.35], [o[0] - 0.35, o[1] + 0.35], [box.walls, box.walls + 0.28], HUE.white);
     kit.box(look.plain, [u[0] - 0.07, u[1] + 0.07], [o[0] - 0.07, o[1] + 0.07], [TOP - 0.3, TOP - 0.05], HUE.cap);
     hipped(kit, look.slate, [u[0] - 0.42, u[1] + 0.42], [o[0] - 0.42, o[1] + 0.42], box.walls + 0.28, box.ridge + 0.6);

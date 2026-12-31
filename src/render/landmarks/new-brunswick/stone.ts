@@ -5,7 +5,7 @@ import { uv } from './sheet';
 import { Kit, type Flat, type Site } from './site';
 
 /** French Street passes at a slant below decks that the map gives; stone fronts with one low arch stand before them: where, and the face on either side */
-const FRENCH = [{ u: [-268.5, -210.5] as Flat, o: FOUR + 2.75, way: 1 as const, foot: -7.2 }, { u: [-241.5, -182] as Flat, o: -2.75, way: -1 as const, foot: -8.4 }];
+const FRENCH = [{ u: [-268.5, -210.5] as Flat, o: FOUR + 3.05, way: 1 as const, foot: -7.2 }, { u: [-241.5, -182] as Flat, o: -3.05, way: -1 as const, foot: -8.4 }];
 /** George Street below its girders, for the outer tracks */
 const GEORGE = [{ u: [110.3, 136.3] as Flat, o: FOUR + 2.45, way: 1 as const }, { u: [100.4, 127.8] as Flat, o: -2.45, way: -1 as const }];
 

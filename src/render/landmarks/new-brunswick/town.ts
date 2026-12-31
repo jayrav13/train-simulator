@@ -16,7 +16,7 @@ export function* church(site: Site, look: Look): Making {
   const kit = new Kit(space);
   const { foot, half, long, eaves, ridge, tower } = c;
   const { stone, slate, plain } = look;
-  const box = (x: Flat, y: Flat, h: Flat, tint = 0xffffff) => kit.box(stone, x, y, h, tint, 4);
+  const box = (x: Flat, y: Flat, h: Flat, tint = 0xffffff) => kit.box(stone, x, y, h, tint, 2.8);
   // `lancets` on a wall along the nave, or across it.
   const lancet = (x: number, y: number, h: Flat, wide: number, way: 1 | -1, piece: 'lancet' | 'belfry' | 'portal' = 'lancet') => kit.wall(look.sheet, [x - wide / 2, x + wide / 2], y + way * 0.03, h, way, 0xffffff, uv(piece));
   const gable = (y: number, x: number, h: Flat, wide: number, way: 1 | -1, piece: 'lancet' | 'belfry' | 'portal' = 'lancet') => kit.cross(look.sheet, x + way * 0.03, [y - wide / 2, y + wide / 2], h, way, 0xffffff, uv(piece));
@@ -31,7 +31,7 @@ export function* church(site: Site, look: Look): Making {
   roof([0.3, long + 0.2], half + 0.35, eaves - 0.15, ridge);
   for (const [x, way] of [[0.6, -1], [long, 1]] as const) {
     const [p, q]: [number, number, number][] = [[x, -half, eaves], [x, half, eaves]];
-    if (way > 0) kit.tri(stone, p, q, [x, 0, ridge + 0.1], 0xffffff, [0, 0, 4.4, 0, 2.2, 2]); else kit.tri(stone, q, p, [x, 0, ridge + 0.1], 0xffffff, [0, 0, 4.4, 0, 2.2, 2]);
+    if (way > 0) kit.tri(stone, p, q, [x, 0, ridge + 0.1], 0xffffff, [0, 0, 6.3, 0, 3.15, 2.9]); else kit.tri(stone, q, p, [x, 0, ridge + 0.1], 0xffffff, [0, 0, 6.3, 0, 3.15, 2.9]);
   }
   for (let k = 0; k <= 7; k++) {
     const x = 1.6 + k * 5.35;

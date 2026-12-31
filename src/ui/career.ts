@@ -97,12 +97,15 @@ export class Career {
     }
   }
 
-  /** Oldest first, without any whose stations are unknown here. Those of a region that has become part of another are listed there. */
+  /**
+   * By when they finished, oldest first, without any whose stations are unknown here. Those of a region that has
+   * become part of another are listed there. What is saved stays as it was driven or imported: only the reading adapts.
+   */
   get runs(): Run[] {
     return this.read().filter(isRun).flatMap((r) => {
       const n = findRegion(this.regions, r.region);
-      return n && stationOf(n, r.from) && stationOf(n, r.to) ? [{ ...r, region: n.id }] : [];
-    });
+      return n && stationOf(n, r.from) && stationOf(n, r.to) ? [{ ...r, ...tidy(n, r), pattern: tidy(n, r).pattern as Pattern }] : [];
+    }).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   }
 
   on(journey: Journey): Run[] { return this.runs.filter((r) => same(r, journey)); }
@@ -138,10 +141,7 @@ export class Career {
     const have = this.read();
     const ids = new Set(have.map(idOf));
     const readable = file.runs.filter(isRun);
-    const fresh = readable.filter((r) => !ids.has(r.id) && ids.add(r.id)).map((r) => {
-      const n = findRegion(this.regions, r.region);
-      return n ? { ...r, ...tidy(n, r), pattern: tidy(n, r).pattern as Pattern } : r;
-    });
+    const fresh = readable.filter((r) => !ids.has(r.id) && ids.add(r.id));
     if (fresh.length) this.write([...have, ...fresh]);
     return { added: fresh.length, known: readable.length - fresh.length, unreadable: file.runs.length - readable.length };
   }

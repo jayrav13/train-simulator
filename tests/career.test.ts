@@ -134,3 +134,35 @@ it('keeps the trips of a region that became part of another', () => {
   expect(joined.on(north).map((r) => r.result.total)).toEqual([88]);
   expect(joined.best(north)).toBe(88);
 });
+
+it('shows trips imported under an old id of their region, and saves them as they were in the file', () => {
+  for (const n of REGIONS) for (const region of n.formerly) {
+    const [from, to] = n.lines[0].stops;
+    // Neighbours: a local between them is the same trip as an express.
+    const r = { id: 'x', ...run({ region: n.id, from, to, pattern: 'express' }, 88), region, pattern: 'local', more: 'from a file' };
+    const store = memory();
+    const career = open(store);
+    const text = JSON.stringify({ version: 2, runs: [r] });
+    expect(career.import(text)).toEqual({ added: 1, known: 0, unreadable: 0 });
+    const journey: Journey = { region: n.id, from, to, pattern: 'express' };
+    expect(career.on(journey).map((x) => x.id)).toEqual(['x']);
+    expect(career.best(journey)).toBe(88);
+    expect(JSON.parse(store.m.get(V2)!).runs).toEqual([r]);
+    expect(career.import(text)).toEqual({ added: 0, known: 1, unreadable: 0 });
+  }
+});
+
+it('lists trips by when they were driven, not by when they came in', () => {
+  const [store, there] = [memory(), open(memory())];
+  const here = open(store);
+  const at = (day: number, more = '') => ({ at: `2026-12-${day}T12:00:00${more || '.000Z'}` });
+  here.add(run(north, 70, at(20)));
+  // The same moment as 11:00 in UTC, though it reads as later
+  there.add(run(north, 90, at(20, '+01:00')));
+  there.add(run(north, 80, at(10)));
+  here.import(there.export());
+  here.add(run(north, 60, at(20)));
+  expect(here.on(north).map((r) => r.result.total)).toEqual([80, 90, 70, 60]);
+  // What is saved keeps its order.
+  expect(JSON.parse(store.m.get(V2)!).runs.map((r: Run) => r.result.total)).toEqual([70, 90, 80, 60]);
+});

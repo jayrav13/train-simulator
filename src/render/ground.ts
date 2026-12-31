@@ -328,7 +328,10 @@ export class Ground {
     const url = URL.createObjectURL(data.photo);
     const coarse = await load(url, anisotropy);
     URL.revokeObjectURL(url);
-    return new Ground(data, coarse, anisotropy, (t) => renderer.initTexture(t));
+    const ground = new Ground(data, coarse, anisotropy, (t) => renderer.initTexture(t));
+    // Not before: each copy of it that is made asks for the picture to be sent once more.
+    ground.give(coarse);
+    return ground;
   }
 
   private constructor({ region, file, line, far }: WorldData, private readonly coarse: THREE.Texture, private readonly anisotropy: number, private readonly send: (t: THREE.Texture) => void = () => {}) {
@@ -467,8 +470,16 @@ export class Ground {
       if (c.photo) this.unload(c.photo);
     }
     this.none.dispose();
-    this.coarse.dispose();
-    (this.coarse.image as ImageBitmap).close();
+    this.unload(this.coarse);
+  }
+
+  /**
+   * Put a photo on the graphics card and let go of the one in the page, which takes as much memory again. It cannot be
+   * sent a second time: afterwards nothing may ask for that, as `needsUpdate`, `clone` and other filters or edges do.
+   */
+  private give(photo: THREE.Texture) {
+    this.send(photo);
+    (photo.image as ImageBitmap).close();
   }
 
   private unload(t: THREE.Texture) {
@@ -570,7 +581,7 @@ export class Ground {
     try {
       const small = await load(addressOf(this.region, `photo/${c.key}.small.webp`), this.anisotropy);
       if (this.closed) { this.unload(small); return; }
-      this.send(small);
+      this.give(small);
       c.small = small;
       if (!c.photo) c.material.map = small;
       c.fetching = false;
@@ -587,7 +598,7 @@ export class Ground {
     try {
       const photo = await load(addressOf(this.region, `photo/${c.key}.webp`), this.anisotropy);
       if (this.closed) { this.unload(photo); return; }
-      this.send(photo);
+      this.give(photo);
       c.photo = photo;
       c.material.map = c.photo;
       c.loading = false;

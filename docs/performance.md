@@ -8,7 +8,7 @@ Numbers are from one strong computer (Apple M5 Max, headless Chrome, 1440 × 800
 
 - The game runs evenly. A picture takes 10 to 14 ms, of which our own JavaScript is 2 to 2.6 ms. The rest is the graphics card, about 2.2 ms for each million pixels on top of some 7 ms.
 - **What a player feels are single slow frames**, each with a cause: a long step while something is built, a lot sent to the graphics card at once, or a shader program made in the middle of a trip.
-- **What can still be saved is memory** (#187) and download (#188).
+- **What can still be saved is download** (#188), and with it memory: the far photo in tiles would take about 64 MB of the card instead of 456 (c).
 - Triangles and draw calls are hardly felt here: hiding 4.4 million triangles gained nothing.
 
 ## How to measure
@@ -34,7 +34,7 @@ Numbers are from one strong computer (Apple M5 Max, headless Chrome, 1440 × 800
 | Land | `src/render/ground.ts`, `streets.ts` | the largest part of memory | Photos are 21 MB each on the card, the far photo of New Jersey 456 MB |
 | Trees, cars, buildings, track | `trees.ts`, `cars.ts`, `buildings.ts`, `track.ts` | short steps, few bytes | Small detail built far beyond where it is seen |
 | Stations by hand | `src/render/landmarks` | 60 to 80 draw calls each; pictures 36 MB Secaucus, 20 Newark, 12 New York (c) | All pictures drawn in one step |
-| Finished picture | `src/render/picture.ts`, `sky.ts` | 60 bytes for each pixel (c); shadow map 268 MB, half of it unused (#187) | A new target or attachment nobody reads |
+| Finished picture | `src/render/picture.ts`, `sky.ts` | 60 bytes for each pixel (c); shadow map 168 MB, 34 of it unused but needed by three.js | A new target or attachment nobody reads |
 | Dials and menus | `src/ui` | one or two texts change a frame | Reading a layout back inside the loop |
 | Cameras | `src/render/cameras.ts`, `sight.ts` | 0.1 ms, 0.2 at 99 % | A search over solids that does not narrow them first with `sight.around`; the frame in which camera 3 picks a new place |
 | Maps | `src/ui/map`, `src/ui/career-map.ts` | drawn only on a change | `LineMap.update` runs in every frame and must not allocate unless it draws. Placing names is the dear part: few tries while moving, all at rest. Career lets go of everything when closed |
@@ -65,8 +65,9 @@ Numbers are from one strong computer (Apple M5 Max, headless Chrome, 1440 × 800
 
 **Memory**
 - A picture takes width × height × 4 × 1.33 bytes on the card. Ask who frees it, and when the page lets go of its own copy: never before the upload, and not much later.
+- Aerial photos are sent once and then closed in the page (`give` in `ground.ts`): afterwards nothing may ask for them again, as `needsUpdate`, `clone` and other filters do. That took the page from about 606 to 67 MB of decoded pictures. What is left are those of the train.
 - Large photos are never marked as sRGB: 29 ms instead of 3 to send. The shader converts them.
-- Nothing new is held at 4 km that shows only within 600 m. `userData.reach` hides a thing, it does not free it. Old cases are left: the pictures of streets wait in the page that far out, and small detail of the track (#187).
+- Nothing new is held at 4 km that shows only within 600 m. `userData.reach` hides a thing, it does not free it. Old cases are left: the pictures of streets wait in the page that far out, and small detail of the track.
 - To compare with, New Jersey standing at a station: about 1,170 MB of pictures and 240 MB of shapes on the card.
 - A new region: the far photo takes width × height × 5.3 bytes on the card. Above about 100 MB, ask for tiles.
 

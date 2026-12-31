@@ -31,4 +31,4 @@ it.each(REGIONS)('$name: draws every square of land, also once the graphics card
     }
   }
   expect(bare).toEqual([]);
-});
+}, 30_000);

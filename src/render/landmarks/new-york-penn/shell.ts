@@ -8,6 +8,8 @@ import { Site, type P } from './site';
 
 /** The tunnels from New Jersey, as tunnels.ts makes them: half their width, where the arch springs, and its top, m */
 const [TUBE, SPRING, CROWN] = [2.7, 3.9, 7.2];
+/** The opening in the wall where they end is this much smaller, and its collar reaches this far into them, m */
+const [LIP, COLLAR] = [0.1, 2];
 /** The tunnel between them and the fan is a box, this high */
 const ROOF = 7.3;
 /** The tunnels to Long Island behind the east wall: how high, and how far they are made */
@@ -71,26 +73,33 @@ export function* box(kit: Kit): Making {
   const u = site.start;
   const [lo, hi] = room(site, u);
   const tubes = [lo + BOX, hi - BOX];
+  const inner = room(site, u - COLLAR);
+  const deeper = [inner[0] - lo, inner[1] - hi];
   const face = (a: [number, number], b: [number, number], c: [number, number], d: [number, number]) => {
     const q = ([v, h]: [number, number]): P => [u, v, h];
     // Seen from the east
-    fine.quad(q(b), q(a), q(d), q(c), strip(kit.band.wall, b[0], a[0], 0.2, 0.9), [0.7, 0.7, 0.7]);
+    fine.quad(q(a), q(b), q(c), q(d), strip(kit.band.wall, a[0], b[0], 0.2, 0.9), [0.7, 0.7, 0.7]);
   };
-  face([lo, H.floor], [tubes[0] - TUBE, H.floor], [tubes[0] - TUBE, ROOF], [lo, ROOF]);
-  face([tubes[0] + TUBE, H.floor], [tubes[1] - TUBE, H.floor], [tubes[1] - TUBE, ROOF], [tubes[0] + TUBE, ROOF]);
-  face([tubes[1] + TUBE, H.floor], [hi, H.floor], [hi, ROOF], [tubes[1] + TUBE, ROOF]);
-  for (const t of tubes) {
-    let last: [number, number] = [t - TUBE, 1.6];
-    face([t - TUBE, 1.6], [t - TUBE + 0.001, 1.6], [t - TUBE + 0.001, SPRING], [t - TUBE, SPRING]);
-    for (let k = 0; k <= 12; k++) {
+  const open = TUBE - LIP;
+  face([lo, H.floor], [tubes[0] - open, H.floor], [tubes[0] - open, ROOF], [lo, ROOF]);
+  face([tubes[0] + open, H.floor], [tubes[1] - open, H.floor], [tubes[1] - open, ROOF], [tubes[0] + open, ROOF]);
+  face([tubes[1] + open, H.floor], [hi, H.floor], [hi, ROOF], [tubes[1] + open, ROOF]);
+  tubes.forEach((t, n) => {
+    const arch = Array.from({ length: 13 }, (_, k): [number, number] => {
       const a = Math.PI * (1 - k / 12);
-      const here: [number, number] = [t + Math.cos(a) * TUBE, SPRING + (CROWN - SPRING) * Math.sin(a)];
-      if (k) face(last, here, [here[0], ROOF], [last[0], ROOF]);
-      last = here;
+      return [t + Math.cos(a) * open, SPRING + (CROWN - LIP - SPRING) * Math.sin(a)];
+    });
+    for (let k = 1; k < arch.length; k++) face(arch[k - 1], arch[k], [arch[k][0], ROOF], [arch[k - 1][0], ROOF]);
+    // The tubes end square to their own tracks and this wall does not, so a collar reaches into them and closes the gap.
+    const edge: [number, number][] = [[t - open, H.floor], ...arch, [t + open, H.floor]];
+    for (let k = 1; k < edge.length; k++) {
+      const [[v0, h0], [v1, h1]] = [edge[k - 1], edge[k]];
+      const [a, b, c, d]: P[] = [[u, v0, h0], [u, v1, h1], [u - COLLAR, v1 + deeper[n], h1], [u - COLLAR, v0 + deeper[n], h0]];
+      fine.both(a, b, c, d, strip(kit.band.wall, 0, COLLAR, 0.4, 0.6), [0.7, 0.7, 0.7]);
     }
-  }
+  });
   yield rough.mesh(kit.rough, true);
-  yield fine.mesh(kit.fine);
+  yield fine.mesh(kit.fine, true);
 }
 
 /** The yard between Tenth and Ninth Avenues, where two tracks become more than twenty, under the decks of the buildings above. */

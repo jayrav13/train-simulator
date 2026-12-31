@@ -429,7 +429,8 @@ export class Ground {
       const mesh = new THREE.Mesh(this.opened(cut ? walled(whole, n, c.cell, cut[2]) : whole, n, x0, y0), c.material);
       mesh.position.set(c.centre.x - this.size / 2, 0, c.centre.z + this.size / 2);
       mesh.receiveShadow = true;
-      this.fill(key, false);
+      // Only once it is in the scene, as it may wait outside for its programs: there would be a hole until then.
+      mesh.addEventListener('added', () => { this.fill(key, false); });
       yield mesh;
     }
     for (const done of paint(square, at, this.file)) {

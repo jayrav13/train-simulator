@@ -130,7 +130,7 @@ async function main() {
       models ?? loadModels(),
     ]);
     models = trains;
-    const world = await World.create(data, renderer);
+    const world = await World.create(data, renderer, (o) => picture.compile(o, scene, camera));
     scene.add(world.group);
     world.resize(renderer.domElement.height);
     const { supports, sides, under } = data.line;
@@ -494,7 +494,7 @@ async function main() {
     const { world } = place;
     attempt('stop marker', () => marker.update(sim, camera.position));
     attempt('sky', () => sky.update(train.rail, camera.position, train.time, world.depth(camera.position)));
-    world.update(camera.position, cameras.subject, sim, attempt);
+    world.update(camera.position, cameras.subject, loading.open, sim, attempt);
     const horn = running && keyboard.holding('KeyF');
     hud.update(sim, fps, { horn, bell: run.listener.bell, rate: clock.rate });
     if (running) log.watch(hud.shown, real);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { RouteFile } from '../route-file';
 import { addressOf, type WorldData } from './load';
-import { share } from './free';
+import { keepOnCard, share } from './free';
 import { toScene, type Making } from './geometry';
 import { corners, EDGE, paint, PLACE, split } from './streets';
 import { HOLE, mouthsOf } from './tunnels';
@@ -314,18 +314,20 @@ export class Ground {
   private readonly size: number;
   private readonly byKey = new Map<string, Chunk>();
   private readonly layouts: Layouts = new Map();
-  /** For each chunk, the triangles of the coarse land that it replaces, and where they are in its index */
+  /** For each chunk, the triangles of the coarse land that it replaces, and where they are in the index of `gaps` */
   private readonly stopgaps = new Map<string, { at: number; index: number[] }>();
+  /** The part of the coarse land where chunks come and go. It is apart from the rest, as each change sends its whole list of triangles to the graphics card again. */
+  private readonly gaps: THREE.Mesh;
 
   static async create(data: WorldData, renderer: THREE.WebGLRenderer) {
     const anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
     const url = URL.createObjectURL(data.photo);
     const coarse = await load(url, anisotropy);
     URL.revokeObjectURL(url);
-    return new Ground(data, coarse, anisotropy);
+    return new Ground(data, coarse, anisotropy, (t) => renderer.initTexture(t));
   }
 
-  private constructor({ region, file, line, far }: WorldData, private readonly coarse: THREE.Texture, private readonly anisotropy: number) {
+  private constructor({ region, file, line, far }: WorldData, private readonly coarse: THREE.Texture, private readonly anisotropy: number, private readonly send: (t: THREE.Texture) => void = () => {}) {
     this.region = region;
     this.file = file;
     this.mouths = mouthsOf({ file, line });
@@ -349,32 +351,38 @@ export class Ground {
       this.byKey.set(entry.key, entry);
     });
 
-    const g = grid(this.layouts, f.nx, f.ny, f.cell, far);
-    const all = g.getIndex()!.array;
-    const always: number[] = [];
-    const under = new Map<string, number[]>();
+    // Nothing else has a grid of this size to share.
+    const g = grid(new Map(), f.nx, f.ny, f.cell, far);
+    const all = g.getIndex()!.array as Uint32Array;
+    let always = 0;
+    let at = 0;
     for (let i = 0; i < all.length; i += 6) {
       const [k, j] = [all[i] % f.nx, Math.floor(all[i] / f.nx)];
       const key = `${Math.floor((f.x0 + (k + 0.5) * f.cell) / chunk)}_${Math.floor((f.y0 + (j + 0.5) * f.cell) / chunk)}`;
-      let list = always;
-      if (this.byKey.has(key)) {
-        if (!under.has(key)) under.set(key, []);
-        list = under.get(key)!;
+      if (!this.byKey.has(key)) {
+        all.copyWithin(always, i, i + 6);
+        always += 6;
+        continue;
       }
-      for (let a = 0; a < 6; a++) list.push(all[i + a]);
+      if (!this.stopgaps.has(key)) this.stopgaps.set(key, { at: 0, index: [] });
+      this.stopgaps.get(key)!.index.push(...all.subarray(i, i + 6));
     }
-    let at = always.length;
-    for (const [key, index] of under) {
-      this.stopgaps.set(key, { at, index });
-      at += index.length;
+    for (const s of this.stopgaps.values()) {
+      s.at = at;
+      at += s.index.length;
     }
     const index = new Uint32Array(at);
-    index.set(always);
     for (const s of this.stopgaps.values()) index.set(s.index, s.at);
-    g.setIndex(new THREE.BufferAttribute(index, 1));
+    g.setIndex(new THREE.BufferAttribute(all.slice(0, always), 1));
     this.far = new THREE.Mesh(g, material(part(f.x0, f.y0, (f.nx - 1) * f.cell, (f.ny - 1) * f.cell), this.detail, { value: this.none }, chunk));
     // Slightly low, so small mismatches along the seam stay hidden.
     this.far.position.copy(toScene(f.x0, f.y0, -0.3));
+    const between = new THREE.BufferGeometry();
+    for (const [name, a] of Object.entries(g.attributes)) between.setAttribute(name, a);
+    between.setIndex(new THREE.BufferAttribute(index, 1).setUsage(THREE.DynamicDrawUsage));
+    this.gaps = new THREE.Mesh(between, this.far.material);
+    this.far.add(this.gaps);
+    keepOnCard(this.far);
   }
 
   /** Every material, whether in use now or not */
@@ -384,7 +392,7 @@ export class Ground {
   private fill(key: string, on: boolean) {
     const s = this.stopgaps.get(key);
     if (!s) return;
-    const index = this.far.geometry.getIndex()!;
+    const index = this.gaps.geometry.getIndex()!;
     if (on) (index.array as Uint32Array).set(s.index, s.at);
     else index.array.fill(0, s.at, s.at + s.index.length);
     index.addUpdateRange(s.at, s.index.length);
@@ -425,7 +433,10 @@ export class Ground {
       yield mesh;
     }
     for (const done of paint(square, at, this.file)) {
-      if (done) this.byKey.get(done.key)!.streets.value = done.texture;
+      if (done) {
+        this.byKey.get(done.key)!.streets.value = done.texture;
+        this.send(done.texture);
+      }
       yield;
     }
   }
@@ -539,6 +550,7 @@ export class Ground {
     try {
       const small = await load(addressOf(this.region, `photo/${c.key}.small.webp`), this.anisotropy);
       if (this.closed) { this.unload(small); return; }
+      this.send(small);
       c.small = small;
       if (!c.photo) c.material.map = small;
       c.fetching = false;
@@ -555,6 +567,7 @@ export class Ground {
     try {
       const photo = await load(addressOf(this.region, `photo/${c.key}.webp`), this.anisotropy);
       if (this.closed) { this.unload(photo); return; }
+      this.send(photo);
       c.photo = photo;
       c.material.map = c.photo;
       c.loading = false;

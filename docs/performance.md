@@ -26,7 +26,7 @@ Numbers are from one strong computer (Apple M5 Max, headless Chrome, 1440 × 800
 
 | Part | Files | What it costs today | Where it goes wrong |
 |---|---|---|---|
-| Every picture | `frame` in `src/main.ts` | 0.3 to 0.6 ms before drawing | An error before `picture.render` stops the picture. Searches over the whole line |
+| Every picture | `frame` in `src/main.ts` | 0.3 to 0.6 ms before drawing. While paused or covered about one picture a second (`still.ts`) | An error before `picture.render` stops the picture. Searches over the whole line |
 | Simulation | `src/sim` | 0.007 ms a frame, 0.015 at 2x | `step` runs 480 times a second for each of two trains. What motion does not need belongs in `slow` |
 | World coming and going | `src/render/sections.ts`, `world.ts` | 2 ms a frame | A single step can take as long as it likes: the limit is only looked at between steps |
 | To the graphics card | `src/render/card.ts`, `send` in `ground.ts` | shapes: 2 MB a frame, 16 while loading | **Pictures are not counted in that:** an aerial photo is 21 MB, and goes whole when it arrives. What `userData.reach` hides, and pictures of stations, go in the frame that first shows them |

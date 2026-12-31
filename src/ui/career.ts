@@ -160,9 +160,11 @@ export class Career {
 
   look() { return new Look(this.runs, this.regions); }
 
-  add(run: Omit<Run, 'id'>) {
+  /** Returns its id. */
+  add(run: Omit<Run, 'id'>): string {
     const id = `${Date.parse(run.at).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     this.write([...this.read(), { id, ...run }]);
+    return id;
   }
 
   /** Everything saved, as the text of a file. */

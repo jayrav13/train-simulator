@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { Train } from '../sim/train';
-import { clearOrbit, orbitPlace, runsThrough, trackside, type Offset, type Orbit, type Place, type Room, type Sight } from './sight';
 import { EYE, SIGHT } from './cab/plan';
 import { place as inCab } from './cab/shape';
+import { clearOrbit, orbitPlace, runsThrough, shows, trackside, type Offset, type Orbit, type Place, type Room, type Sight } from './sight';
 import type { TrainView } from './train-view';
 
 /** Beyond this the chase view is an overview, and is left where the player put it, m. */
@@ -19,21 +19,33 @@ const MIDDLE = 10;
 /** A view this far above the focus, and looking down steeply or from beyond FAR, passes over instead, m */
 const HIGH = 17.5;
 
-/** The chase view moves away from a building this long before it would get in the way, s */
-const FORESEEN = 1.5;
+/** The chase view moves away from a building this long before it would get in the way, once that has lasted for so
+ *  long, and goes back when its own has been free for longer, so that it does not change at every gap, s */
+const [FORESEEN, LASTS, BACK] = [2, 0.5, 3];
+/** How far up a view may be, rad, and how far away, m */
+const [PITCH, DISTANCE]: [number, number][] = [[0.03, 1.5], [12, 600]];
+/** The most of a turn around the train it makes for at once, which keeps a turn to the other side slow, rad */
+const WIDE = 0.8;
 
-/** Air wanted between the low camera and a column or girder beside it, and how much more the other side must have to go there, m */
-const [AIR, BETTER] = [0.6, 0.9];
-/** It returns only once its own side is free for this much further, either way, so that it does not change at every gap, m */
-const LASTING = 40;
-/** How quickly it changes sides, per second, and how long before it has to be there it sets off, s */
+/** Air wanted between the low camera and a column or girder beside it, m */
+const AIR = 0.6;
+/** How far on it looks for the better side of the train, m */
+const VISTA = 150;
+/** What having to come in towards the track by a metre costs at once, against 1 for each further `BEND` of track; how
+ *  much better the other side must be to change; and at how little its own counts as free, to go back to */
+const [NOW, CHANGE, FREE] = [4, 9, 0.1];
+/** How quickly it changes sides or turns to another view, per second, and how long before it has to be there it sets off, s */
 const [SWING, SOON] = [3, 2.5];
+/** How quickly it comes down for a bridge and goes up again, per second, and how much of `SOON` ahead it looks for one */
+const [DIP, LEAD] = [4, 0.4];
 /** How far apart the places are at which the bend of the track is looked up, m */
 const BEND = 10;
 
 /** One step towards a target that sets off and arrives gently, from a value and how fast it changes. */
-function ease(value: number, speed: number, target: number, dt: number): [value: number, speed: number] {
-  const next = speed + ((target - value) * SWING - 2 * speed) * SWING * dt;
+function ease(value: number, speed: number, target: number, dt: number, rate = SWING): [value: number, speed: number] {
+  // Long steps, at a low frame rate or when the trip runs faster, would overshoot.
+  if (dt > 0.05) return ease(...ease(value, speed, target, dt / 2, rate), target, dt / 2, rate);
+  const next = speed + ((target - value) * rate - 2 * speed) * rate * dt;
   return [value + next * dt, next];
 }
 
@@ -50,21 +62,30 @@ export class Cameras {
   private readonly wanted: Orbit = { yaw: 0.35, pitch: 0.22, distance: 38 };
   private target = this.wanted;
   private shown = { ...this.wanted };
+  /** How fast the drawn view changes, per second */
+  private readonly turning: Orbit = { yaw: 0, pitch: 0, distance: 0 };
   private changeAt = Infinity;
   private last = 0;
   /** Take the first view of a trip at once */
   private fresh = true;
-  /** How far down the view is for a bridge (less than 0: not known), where it goes then, and whether it passes over */
-  private low = -1;
+  /** How far down the view is for a bridge, where it goes then, and whether it passes over */
+  private low = 0;
   private lowAhead = -BEHIND;
   private lowSide = 0;
   /** How fast that changes, m/s, and which side of the train it is on: 1 for left, -1 for right */
   private drift = 0;
   private way = 1;
+  /** The side the player chose */
+  private own = 1;
+  /** The room on both sides further on, which way that is, and where it was looked up */
+  private vista: { at: number; on: number; rooms: Room[] } = { at: 0, on: 1, rooms: [] };
   /** How fast its height changes, m/s */
   private rise = 0;
   private lowUp = UNDER;
   private over = false;
+  /** How fast it goes down, per second, and past the train, m/s */
+  private sink = 0;
+  private stride = 0;
   private spot: { s: number; position: THREE.Vector3 } | null = null;
   private readonly focus = new THREE.Vector3();
 
@@ -79,69 +100,107 @@ export class Cameras {
     el.addEventListener('pointerdown', (e) => el.setPointerCapture(e.pointerId));
     el.addEventListener('pointermove', (e) => {
       if (!e.buttons) return;
-      this.turn({ yaw: this.wanted.yaw - e.movementX * 0.005, pitch: THREE.MathUtils.clamp(this.wanted.pitch + e.movementY * 0.005, 0.03, 1.5) });
+      this.turn({ yaw: this.wanted.yaw - e.movementX * 0.005, pitch: THREE.MathUtils.clamp(this.wanted.pitch + e.movementY * 0.005, ...PITCH) });
     });
     el.addEventListener('wheel', (e) => {
       e.preventDefault();
-      this.turn({ distance: THREE.MathUtils.clamp(this.wanted.distance * Math.exp(e.deltaY * 0.001), 12, 600) });
+      this.turn({ distance: THREE.MathUtils.clamp(this.wanted.distance * Math.exp(e.deltaY * 0.001), ...DISTANCE) });
     }, { passive: false });
   }
 
   /** The player moved the view: follow at once, unless it is being held clear of something. */
   private turn(change: Partial<Orbit>) {
+    const { yaw, pitch, distance } = this.wanted;
     Object.assign(this.wanted, change);
-    if (this.target === this.wanted) Object.assign(this.shown, change);
-    else this.changeAt = 0;
+    if (this.target === this.wanted) {
+      // By as much as the hand moved, as the view may still be on its way back.
+      this.shown.yaw += this.wanted.yaw - yaw;
+      this.shown.pitch += this.wanted.pitch - pitch;
+      this.shown.distance *= this.wanted.distance / distance;
+      this.hold();
+    } else this.changeAt = 0;
+  }
+
+  /** The drawn view has the limits of the player's own, also on its way from one to another: not in the train, nor over the top. */
+  private hold() {
+    this.shown.pitch = THREE.MathUtils.clamp(this.shown.pitch, ...PITCH);
+    this.shown.distance = THREE.MathUtils.clamp(this.shown.distance, ...DISTANCE);
   }
 
   /** Keep the locomotive in sight. Waits a moment, so passing under something at speed does not jolt the view. */
   private chase(focus: Place, behind: [number, number], ahead: number, dt: number, now: number): Orbit {
-    const best = this.wanted.distance > FAR || !this.sight ? this.wanted : clearOrbit(this.sight, focus, behind, this.wanted, false, ahead);
+    const best = this.wanted.distance > FAR || !this.sight ? this.wanted : clearOrbit(this.sight, focus, behind, this.wanted, false, ahead, this.changeAt && this.target !== this.wanted ? this.target : undefined);
     const same = (Object.keys(best) as (keyof Orbit)[]).every((k) => best[k] === this.target[k]);
     if (same) this.changeAt = Infinity;
-    else if (this.changeAt === Infinity) this.changeAt = now + 0.5;
+    else {
+      // There is time to go back only while the view in use stays clear.
+      const calm = best === this.wanted && (!this.sight || shows(this.sight.around(focus, this.target.distance + Math.abs(ahead) + 20, false), focus, behind, this.target, ahead));
+      this.changeAt = Math.min(this.changeAt, now + (calm ? BACK : LASTS));
+    }
     if (now >= this.changeAt || this.fresh) {
       this.target = best;
       this.changeAt = Infinity;
     }
-    if (this.fresh) Object.assign(this.shown, this.target);
-    const share = 1 - Math.exp(-4 * dt);
-    for (const k of ['yaw', 'pitch', 'distance'] as const) this.shown[k] += (this.target[k] - this.shown[k]) * share;
+    if (this.fresh) { Object.assign(this.shown, this.target); Object.assign(this.turning, { yaw: 0, pitch: 0, distance: 0 }); }
+    for (const k of ['yaw', 'pitch', 'distance'] as const) {
+      let far = this.target[k] - this.shown[k];
+      // The short way round
+      if (k === 'yaw') far = THREE.MathUtils.clamp(Math.atan2(Math.sin(far), Math.cos(far)), -WIDE, WIDE);
+      [this.shown[k], this.turning[k]] = ease(this.shown[k], this.turning[k], this.shown[k] + far, dt);
+    }
+    this.hold();
     return this.shown;
   }
 
   /**
-   * Where to be beside the track while low, in metres to its left: on the side the player chose, or on the other
-   * if a column or the like stands too close there. Where both sides are tight it comes in towards the track.
+   * Where to be beside the track while low, in metres to its left: on the side the player chose. Where a column or the
+   * like stands close there it comes in towards the track, and where they go on for long it takes the other side, if
+   * that is better all in all.
    */
   private beside(sight: Sight, focus: Place, [fx, fy]: [number, number], wish: number, train: Train, soon: number, anew: boolean): number {
     const own = wish < 0 ? -1 : 1;
+    const here = train.front - MIDDLE;
     // All that the camera and what it looks past will come by in that time, whichever way the train runs
-    const [from, to] = [Math.min(this.lowAhead, 0) - 4 + Math.min(soon, 0), Math.max(this.lowAhead, 0) + 8 + Math.max(soon, 0)];
-    // How far left of straight ahead the track lies, at even steps
-    const start = from - LASTING;
-    const bends: number[] = [];
-    for (let u = start; u < to + LASTING + BEND; u += BEND) {
-      const p = train.route.position(train.front - MIDDLE + u);
-      bends.push((p.y - focus[1]) * fx - (p.x - focus[0]) * fy);
-    }
-    const track = (u: number) => {
-      const i = Math.min(Math.max((u - start) / BEND, 0), bends.length - 1.001);
-      const k = Math.floor(i);
-      return bends[k] + (bends[k + 1] - bends[k]) * (i - k);
+    const [from, to] = [Math.min(this.lowAhead, 0) - 4 + Math.min(soon, 0), Math.max(this.lowAhead, 0) + 8 + Math.max(Math.min(soon, train.route.length - here), 0)];
+    /** The room at some stretches of track ahead of the train */
+    const look = (stretches: [number, number][]) => {
+      // How far left of straight ahead the track lies, at even steps
+      const start = Math.min(...stretches.map(([a]) => a));
+      const bends: number[] = [];
+      for (let u = start; u < Math.max(...stretches.map(([, b]) => b)) + BEND; u += BEND) {
+        const p = train.route.position(here + u);
+        bends.push((p.y - focus[1]) * fx - (p.x - focus[0]) * fy);
+      }
+      return sight.room(focus, [fx, fy], stretches, this.lowUp, (u) => {
+        const i = Math.min(Math.max((u - start) / BEND, 0), bends.length - 1.001);
+        const k = Math.floor(i);
+        return bends[k] + (bends[k + 1] - bends[k]) * (i - k);
+      });
     };
-    const [now, later] = sight.room(focus, [fx, fy], [[from, to], [start, to + LASTING]], this.lowUp, track);
+    const [now] = look([[from, to]]);
+    const on = soon < 0 ? -1 : 1;
+    // Further on it is looked up piece by piece, and not in every picture.
+    if (anew || on !== this.vista.on || Math.abs(here - this.vista.at) > BEND / 2) {
+      const pieces = Array.from({ length: VISTA / BEND }, (_, i): [number, number] => (on > 0 ? [to + i * BEND, to + (i + 1) * BEND] : [from - (i + 1) * BEND, from - i * BEND]));
+      // The train does not go past the end of the line.
+      const rest = pieces.filter(([a, b]) => here + b > 0 && here + a < train.route.length);
+      this.vista = { at: here, on, rooms: rest.length ? look(rest) : [] };
+    }
     const reach = (way: number) => (way === own ? Math.abs(wish) : ASIDE);
-    const air = (room: Room, way: number) => (way > 0 ? room.left : room.right) - reach(way);
-    if (anew) this.way = own;
-    const [mine, others] = [air(now, own), air(now, -own)];
-    if (this.way === own) {
-      if (mine < AIR && others > mine + BETTER) this.way = -own;
-    } else if (air(later, own) >= AIR || (others < AIR && mine > others + BETTER)) this.way = own;
-    return this.way * Math.max(reach(this.way) + Math.min(air(now, this.way) - AIR, 0), 0);
+    /** How far it has to come in at a stretch, m */
+    const lack = (room: Room, way: number) => Math.max(reach(way) + AIR - (way > 0 ? room.left : room.right), 0);
+    // What is there now counts for as much as several further on.
+    const cost = (way: number) => this.vista.rooms.reduce((sum, room) => sum + lack(room, way) ** 2, NOW * lack(now, way) ** 2);
+    const [mine, others] = [cost(own), cost(-own)];
+    // A new trip, or the player went round to the other side
+    if (anew || own !== this.own) this.way = mine <= others + (anew ? 0 : CHANGE) ? own : -own;
+    // Near the end of the line it stays, as there is little further on to judge by: where it is tight it comes in over the track.
+    else if (this.vista.rooms.length === VISTA / BEND && (this.way === own ? mine > others + CHANGE : mine < FREE || others > mine + CHANGE)) this.way = -this.way;
+    this.own = own;
+    return this.way * Math.max(reach(this.way) - lack(now, this.way), 0);
   }
 
-  /** Come in low behind the train while a bridge is near, so as to go under it with the train. */
+  /** Come in low behind the train while a bridge is near, so as to go under it with the train. All of it is in the time of the trip, `dt` too, so that its way past a bridge is the same however fast that runs. */
   private duck(focus: Place, behind: [number, number], orbit: Orbit, train: Train, soon: number, dt: number): Place {
     const place = orbitPlace(focus, behind, orbit);
     if (!this.sight) return place;
@@ -150,8 +209,10 @@ export class Cameras {
     const wanted: Offset = [x * fx + y * fy, y * fx - x * fy, place[2] - focus[2]];
     // A view from ahead stays ahead.
     const ahead = wanted[0] > 8 ? AHEAD : -BEHIND;
-    const anew = this.fresh || this.low < 0;
-    this.lowAhead = anew ? ahead : this.lowAhead + (ahead - this.lowAhead) * (1 - Math.exp(-4 * dt));
+    const anew = this.fresh;
+    if (anew) this.low = 0;
+    if (anew) [this.lowAhead, this.stride] = [ahead, 0];
+    else [this.lowAhead, this.stride] = ease(this.lowAhead, this.stride, ahead, dt);
     // Over the track itself, as on a curve straight back from the nose would stray into the supports.
     const rail = train.route.position(train.front - MIDDLE + this.lowAhead);
     const astray = (rail.y - focus[1]) * fx - (rail.x - focus[0]) * fy;
@@ -175,21 +236,28 @@ export class Cameras {
     else [this.lowUp, this.rise] = ease(this.lowUp, this.rise, under, dt);
     const low: Offset = [this.lowAhead, astray + this.lowSide, Math.min(wanted[2], this.lowUp)];
     // Going between under and over is not begun while a bridge is straight above or below.
-    const part = () => at([0, 1, 2].map((i) => wanted[i] + (low[i] - wanted[i]) * Math.max(this.low, 0)) as Offset);
+    const part = () => at([0, 1, 2].map((i) => wanted[i] + (low[i] - wanted[i]) * this.low) as Offset);
     const shown = part();
     if (anew || !this.sight.spanned(shown)) {
       this.over = wanted[2] > HIGH && (wanted[2] > 0.5 * Math.hypot(wanted[0], wanted[1]) || orbit.distance > FAR);
     }
     // An overview stays where the player put it: from there one looks through the bars of a steel bridge.
-    const through = orbit.distance > FAR ? undefined : (outline: [number, number][]): [number, number] | null => {
+    const through = (on: number) => orbit.distance > FAR ? undefined : (outline: [number, number][]): [number, number] | null => {
       let runs = this.runs.get(outline);
       if (runs === undefined) this.runs.set(outline, runs = runsThrough(train.route, outline));
-      const here = train.front - MIDDLE;
-      return runs && [runs[0] - here, runs[1] - here];
+      return runs && [runs[0] - here - on, runs[1] - here - on];
     };
-    const need = this.sight.duck(focus, [fx, fy], wanted, low, this.over, through);
-    // The train reaches a bridge more slowly than this; it only softens a drag, a scroll or a curve.
-    this.low = anew ? need : this.low + THREE.MathUtils.clamp(need - this.low, -2 * dt, 3 * dt);
+    // Also from where the train will be, looking the way it faces there: on a curve a bridge comes in from the side, all at once.
+    const on = THREE.MathUtils.clamp(soon * LEAD, -here, Math.max(train.route.length - 30 - here, 0));
+    const [then, beyond] = [train.route.position(here + on), train.route.position(here + on + 30)];
+    const long = Math.hypot(beyond.x - then.x, beyond.y - then.y) || 1;
+    let need = this.sight.duck(focus, [fx, fy], wanted, low, this.over, through(0));
+    if (on && need < 1) {
+      const there: Place = [then.x, then.y, focus[2] + then.z - train.route.position(here).z];
+      need = Math.max(need, this.sight.duck(there, [(beyond.x - then.x) / long, (beyond.y - then.y) / long], wanted, low, this.over, through(on)));
+    }
+    if (anew) [this.low, this.sink] = [need, 0];
+    else [this.low, this.sink] = ease(this.low, this.sink, need, dt, DIP);
     return part();
   }
 
@@ -211,8 +279,8 @@ export class Cameras {
     const heading = nose.ahead.clone().sub(nose.position).normalize();
     let fov = 50;
     this.subject = 0;
-    // Coming back from another view, take the right height at once rather than from where it was left.
-    if (this.mode !== 'chase') this.low = -1;
+    // Coming back from another view, take the best one at once rather than from where it was left.
+    if (this.mode !== 'chase') this.fresh = true;
     if (this.mode === 'front') {
       fov = 60;
       if (this.cab) {
@@ -234,7 +302,7 @@ export class Cameras {
       const dt = Math.min(now - this.last, 0.1);
       this.last = now;
       const speed = train.speed * rate;
-      const [x, y, z] = this.duck(focus, behind, this.chase(focus, behind, speed * FORESEEN, dt, now), train, speed * SOON, dt);
+      const [x, y, z] = this.duck(focus, behind, this.chase(focus, behind, speed * FORESEEN, dt, now), train, train.speed * SOON, dt * rate);
       this.fresh = false;
       camera.position.set(x, z, -y);
       camera.lookAt(this.focus);

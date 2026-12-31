@@ -7,7 +7,7 @@ import type { Part } from '../src/render/sections';
 import { World } from '../src/render/world';
 import { readRegion } from './world';
 
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it.each(REGIONS)('$name: draws every square of land, also once the graphics card has the first', ({ id }) => {
   const { file, line, squares } = readRegion(id);
@@ -157,7 +157,8 @@ it('lets go of each photo only once the graphics card has it, and never asks for
   const { file, line } = readRegion('new-jersey');
   const { nx, ny } = file.terrain.far;
   class Bitmap { open = true; close() { this.open = false; } }
-  vi.spyOn(THREE.ImageBitmapLoader.prototype, 'loadAsync').mockImplementation(() => Promise.resolve(new Bitmap() as unknown as ImageBitmap));
+  vi.stubGlobal('createImageBitmap', () => Promise.resolve(new Bitmap()));
+  vi.stubGlobal('fetch', () => Promise.resolve(new Response(new Uint8Array(1))));
   /** What three.js goes by: a picture is sent again if its source has a newer version than the one on the card. */
   const sent = new Map<THREE.Texture['source'], number>();
   const renderer = {
@@ -168,7 +169,7 @@ it('lets go of each photo only once the graphics card has it, and never asks for
       sent.set(source, source.version);
     },
   } as unknown as THREE.WebGLRenderer;
-  const ground = await Ground.create({ region: 'new-jersey', file, line, far: new Float32Array(nx * ny), photo: new Blob() } as Parameters<typeof Ground.create>[0], renderer);
+  const ground = await Ground.create({ region: 'new-jersey', file, line, far: new Float32Array(nx * ny), photo: new Uint8Array(1) } as Parameters<typeof Ground.create>[0], renderer);
   const { x, y } = Object.values(file.tracks)[0];
   for (let i = 0; i < x.length / 8; i += 40) {
     ground.update(new THREE.Vector3(x[i], 0, -y[i]));

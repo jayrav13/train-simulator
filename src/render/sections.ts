@@ -1,3 +1,5 @@
+import { Outdated } from '../files';
+
 /** What a part gives when it can only go on in a later frame, as it waits for the graphics card */
 export const WAIT = 'wait';
 
@@ -17,9 +19,11 @@ export interface Part {
 
 /** Parts stay until they are this much beyond their reach, so that small movements do not reload them, m. */
 const KEEP = 600;
-const AT_ONCE = 6;
+export const AT_ONCE = 6;
 /** Wait before asking again for something that failed to arrive, ms */
 const RETRY = 3000;
+/** What this page seems too old for may only be a publish that is not there everywhere yet: it is final after so many tries. After that, ask this seldom, ms */
+const [FINAL, RETRY_OUTDATED] = [3, 60_000];
 
 interface Entry {
   part: Part;
@@ -27,6 +31,8 @@ interface Entry {
   work: Generator<void | typeof WAIT> | null;
   distance: number;
   retryAt: number;
+  /** How often in a row this page was too old for it */
+  outdated: number;
 }
 
 /** Decides which parts to load, make and take away as the camera moves. */
@@ -39,7 +45,7 @@ export class Sections {
   private closed = false;
 
   constructor(parts: Part[], private readonly now = () => performance.now()) {
-    this.entries = parts.map((part) => ({ part, state: 'away', work: null, distance: Infinity, retryAt: 0 }));
+    this.entries = parts.map((part) => ({ part, state: 'away', work: null, distance: Infinity, retryAt: 0, outdated: 0 }));
   }
 
   /** Take away what is far, and start loading what is near, nearest first. */
@@ -94,6 +100,17 @@ export class Sections {
     return all ? here / all : 1;
   }
 
+  /** Whether something within a distance of a place cannot come any more, as this page is too old for it */
+  outdated(x: number, z: number, within = Infinity) {
+    return this.entries.some((e) => e.outdated >= FINAL && e.part.distance(x, z) < Math.min(e.part.reach, within));
+  }
+
+  /** Forget what failed before, as when a trip begins. */
+  renew() {
+    this.failures = 0;
+    for (const e of this.entries) if (e.state === 'away') [e.outdated, e.retryAt] = [0, 0];
+  }
+
   /** Take everything away for good. */
   close() {
     this.closed = true;
@@ -112,10 +129,12 @@ export class Sections {
     try {
       await e.part.load!();
       this.failures = 0;
+      e.outdated = 0;
       if (!this.closed) e.state = 'loaded';
     } catch (error) {
       e.state = 'away';
-      e.retryAt = this.now() + RETRY;
+      e.outdated = error instanceof Outdated ? e.outdated + 1 : 0;
+      e.retryAt = this.now() + (e.outdated >= FINAL ? RETRY_OUTDATED : RETRY);
       this.failures++;
       this.error = error;
       if (!this.closed) console.warn('Part of the world did not load; trying again', error);

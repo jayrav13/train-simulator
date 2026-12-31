@@ -6,7 +6,7 @@ import { Still } from '../src/render/still';
 import { World } from '../src/render/world';
 import { readRegion } from './world';
 
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const FRAME = 1000 / 60;
 
@@ -66,7 +66,8 @@ it('hears of photos that arrive or go, and of scenery that comes or goes', async
   const { id } = REGIONS.find((r) => r.id === 'new-jersey')!;
   const { file, line, squares } = readRegion(id);
   const { nx, ny } = file.terrain.far;
-  vi.spyOn(THREE.ImageBitmapLoader.prototype, 'loadAsync').mockImplementation(() => Promise.resolve({ close() {} } as ImageBitmap));
+  vi.stubGlobal('createImageBitmap', () => Promise.resolve({ close() {} }));
+  vi.stubGlobal('fetch', () => Promise.resolve(new Response(new Uint8Array(1))));
   const Made = Ground as unknown as new (d: object, coarse: THREE.Texture, anisotropy: number) => Ground;
   const ground = new Made({ region: id, file, line, far: new Float32Array(nx * ny) }, new THREE.Texture(), 1);
   const world = Object.assign(Object.create(World.prototype) as object, {

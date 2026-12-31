@@ -1,3 +1,5 @@
+import { assetOf } from '../../files';
+
 /** The small map of a region: its line, streets, side tracks and water, from data/<region>/map.json. tools/route/linemap.py writes it. */
 export interface MapFile {
   /** Of the northbound track, m. This and `stations` are there to notice a map that no longer fits its line. */
@@ -52,7 +54,7 @@ export function patches(ways: Way[]): Patch[] {
 const FILES = import.meta.glob<string>('../../../data/*/map.json', { query: '?url', import: 'default', eager: true });
 
 export async function loadMap(region: string): Promise<MapFile> {
-  const r = await fetch(FILES[`../../../data/${region}/map.json`]);
+  const r = await assetOf(FILES[`../../../data/${region}/map.json`]);
   if (!r.ok) throw new Error(`No map for ${region}`);
   return r.json() as Promise<MapFile>;
 }

@@ -1,10 +1,10 @@
 import type { Making } from '../../geometry';
 import type { Kit } from './kit';
-import { Layout, type Placed } from './layout';
+import type { Placed } from './layout';
 import type { RGB } from './lamps';
 import { plain, strip, type Painter } from './painter';
-import { BAY, H, PLATFORMS } from './plan';
-import { board, EXIT, LIFT, PLATE, SHAPE } from './signs';
+import { H } from './plan';
+import { board, EXIT, LIFT, PLATE } from './signs';
 import type { P } from './site';
 
 /** The landing at the foot of a stairway, m */
@@ -102,22 +102,17 @@ export function* ways(kit: Kit): Making {
 export function* names(kit: Kit): Making {
   const { layout, band } = kit;
   const { fine, sign } = kit.painters();
-  const [LOW, TALL] = [3.42, 0.56];
-  for (const [index, p] of PLATFORMS.entries()) {
-    for (let u = Math.ceil(-470 / (2 * BAY)) * 2 * BAY + BAY / 2; u < 70; u += 2 * BAY) {
-      const at = Layout.middle(p, u);
-      if (!at || at[1] < 2.6 || layout.placed.some((o) => o.platform === p && Math.abs(o.u - u) < o.along / 2 + 0.6)) continue;
-      const half = Math.min(TALL * SHAPE, at[1] - 0.5) / 2;
-      const tall = (2 * half) / SHAPE;
-      const [s, n] = [at[0] - half, at[0] + half];
-      // Looking east one sees its west face.
-      sign.quad([u - 0.04, n, LOW], [u - 0.04, s, LOW], [u - 0.04, s, LOW + tall], [u - 0.04, n, LOW + tall], board(index, true), SIGN, true);
-      sign.quad([u + 0.04, s, LOW], [u + 0.04, n, LOW], [u + 0.04, n, LOW + tall], [u + 0.04, s, LOW + tall], board(index, false), SIGN, true);
-      for (const v of [s + 0.3, n - 0.3]) fine.box(u, v, 0.05, 0.05, LOW + tall, H.slab, () => strip(band.white, 0, 1), [0.25, 0.25, 0.27], false);
-      fine.box(u, at[0], 0.08, 2 * half, LOW + tall, LOW + tall + 0.03, () => strip(band.white, 0, 1), [0.25, 0.25, 0.27]);
-    }
-    yield;
+  let last = 0;
+  for (const { index, u, v, half, foot, head } of layout.boards()) {
+    if (index !== last) { last = index; yield; }
+    const [s, n] = [v - half, v + half];
+    // Looking east one sees its west face.
+    sign.quad([u - 0.04, n, foot], [u - 0.04, s, foot], [u - 0.04, s, head], [u - 0.04, n, head], board(index, true), SIGN, true);
+    sign.quad([u + 0.04, s, foot], [u + 0.04, n, foot], [u + 0.04, n, head], [u + 0.04, s, head], board(index, false), SIGN, true);
+    for (const rod of [s + 0.3, n - 0.3]) fine.box(u, rod, 0.05, 0.05, head, H.slab, () => strip(band.white, 0, 1), [0.25, 0.25, 0.27], false);
+    fine.box(u, v, 0.08, 2 * half, head, head + 0.03, () => strip(band.white, 0, 1), [0.25, 0.25, 0.27]);
   }
+  yield;
   // Plates on the columns, towards the tracks on both sides
   let count = 0;
   for (const c of layout.columns) {

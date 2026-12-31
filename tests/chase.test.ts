@@ -37,7 +37,7 @@ describe.each(REGIONS)('chase camera at the bridges of $name', ({ id }) => {
     const route = routeFor(file, way);
     const at = (s: number) => { const p = route.position(s); return toScene(p.x, p.y, p.z); };
     let front = 0;
-    const train = { route, get front() { return front; }, length: 200 };
+    const train = { route, get front() { return front; }, speed: 30, length: 200 };
     const view = { nose: () => ({ position: at(front), ahead: at(front + 30) }), centre: (t: THREE.Vector3) => t.copy(at(front - 10)) };
     // Stretches around every place where a bridge is over the line.
     const windows: [number, number][] = [];
@@ -63,6 +63,7 @@ describe.each(REGIONS)('chase camera at the bridges of $name', ({ id }) => {
           cameras.update(train as never, view as never, 0);
           const place: Place = [camera.position.x, -camera.position.z, camera.position.y];
           const train3 = view.centre(new THREE.Vector3());
+          if (!place.every(Number.isFinite)) faults.push(`${name}: nowhere at ${front.toFixed()}`);
           if (inside(place)) faults.push(`${name}: inside a bridge at ${front.toFixed()}`);
           // From high above, a bridge passes between the camera and the train as the train goes under it.
           if (name !== 'high' && !bridges.clear([train3.x, -train3.z, train3.y + 2.5], place)) faults.push(`${name}: train hidden at ${front.toFixed()}`);

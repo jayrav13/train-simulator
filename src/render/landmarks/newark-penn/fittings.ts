@@ -4,7 +4,7 @@ import { random } from '../../textures';
 import { BAY, FRAMES, Kit, type Frame } from './frame';
 import type { Look } from './look';
 import { BOARDS, TRACKS } from './pictures';
-import { H, UPPER, section } from './plan';
+import { boards, H, UPPER, section } from './plan';
 import { TOP } from './platforms';
 
 /** Where a board is on the picture of all signs, as the corners of a face want it. */
@@ -12,9 +12,6 @@ const uv = ([x, y, w, h]: readonly number[]): [number, number, number, number] =
 
 /** The lettering of a board stands this far from its middle, m: clear of its case, or the two flicker from afar */
 const PROUD = 0.06;
-
-/** Frames at which the station's name hangs across the platforms: every fourth, and so just ahead of where a train stops either way. */
-export const NAMED = FRAMES.filter((_, k) => k % 4 === 0);
 
 /** The lamps, the light they throw on the floor, and the boards with the station's name and the numbers of the tracks. */
 export function* fittings(f: Frame, look: Look): Making {
@@ -41,10 +38,8 @@ export function* fittings(f: Frame, look: Look): Making {
     kit.box(look.paint, [s[0] - 0.03, s[1] + 0.03], [o - 0.04, o + 0.04], [h[0] - 0.03, h[1] + 0.03], 2, 0x8a8c88);
     for (const x of [s[0] + 0.3, s[1] - 0.3]) kit.box(look.paint, [x - 0.02, x + 0.02], [o - 0.02, o + 0.02], [h[1], from], 2, 0x55574f);
   };
-  const track = (name: string) => BOARDS.track(TRACKS.indexOf(name));
 
   for (const [k, s] of FRAMES.entries()) {
-    const c = section(f, s);
     for (const at of [s, s + BAY / 2]) {
       const m = section(f, at);
       // On the outer side of each pair of columns, over the edge of the platform.
@@ -54,28 +49,12 @@ export function* fittings(f: Frame, look: Look): Making {
       // Under Platform H the ceiling is low, and the lamps sit close to it.
       for (const o of [UPPER.east + 2.6, UPPER.west - 2.6]) lamp(at + 2, o, H.under - 0.62);
     }
-    if (k % 4 === 0) {
-      // The name, over platforms C and D beside the tracks the trains of the simulator use, and over the others further off.
-      across(s, [UPPER.columns[1] - 4.4, UPPER.columns[1] - 0.2], [3.45, 4.07], H.under, BOARDS.name);
-      across(s, [c.t[3] + 1.85, c.t[3] + 6.05], [3.75, 4.37], H.beam, BOARDS.name);
-      across(s, [c.rows.e - 0.4, c.rows.e + 3.8], [3.75, 4.37], H.beam, BOARDS.name);
-      across(s, [c.rows.b[0] - 4.3, c.rows.b[0] - 0.1], [3.75, 4.37], H.beam, BOARDS.name);
-      // And the number of each track at the edge it belongs to.
-      const plate = (o: number, name: string, from: number, h = 3.75) => across(s + 0.5, [o - 0.31, o + 0.31], [h, h + 0.62], from, track(name));
-      plate(UPPER.west + 0.55, '2', H.under, 2.75);
-      plate(c.t[3] + 2.2, '3', H.beam, 3.05);
-      plate(c.t[4] - 2.2, '4', H.beam);
-      plate(c.t[5] + 2.2, '5', H.beam);
-      plate(c.t[1] + 2.2, '1', H.beam);
-      plate(c.t.A - 2.2, 'A', H.beam);
-    }
-    if (k % 4 === 2 && s < 110) {
-      // Between them, the name again along the platform, for those who look out of a window.
-      const m = section(f, s + BAY / 2);
-      along([s + 2.1, s + 5.9], UPPER.columns[1], [3.5, 4.06], H.under - 0.5, BOARDS.name);
-      along([s + 2.1, s + 5.9], m.rows.d[0], [3.9, 4.46], H.beam, BOARDS.name);
-    }
     if (k % 8 === 7) yield;
+  }
+  for (const [i, { s, o, h, from, says }] of boards(f).entries()) {
+    const board = says === 'name' ? BOARDS.name : BOARDS.track(TRACKS.indexOf(says));
+    if (s[0] === s[1]) across(s[0], o, h, from, board); else along(s, o[0], h, from, board);
+    if (i % 30 === 29) yield;
   }
   yield* kit.meshes(() => false);
 

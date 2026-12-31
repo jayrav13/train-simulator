@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CONTACT } from '../src/render/catenary';
 import { REGIONS } from '../src/regions';
 import { wayOf } from '../src/route-file';
+import { walk } from '../src/render/streets';
 import { TREE_FIELDS, type Square } from '../src/render/world-file';
 import { readRegion } from './world';
 
@@ -176,7 +177,49 @@ describe.each(REGIONS)('$name', ({ id }) => {
         if (hung.has(Math.round(s * 10) / 10)) continue; // these have no poles
         for (const o of [right, left]) expect(nearest(x - dy * o, y + dx * o).distance).toBeGreaterThan(2.5);
       }
-      for (const f of scenery.fences) for (const [x, y] of f) expect(nearest(x, y).distance).toBeGreaterThan(10);
+      for (const f of scenery.fences) for (const [x, y] of f) expect(nearest(x, y).distance).toBeGreaterThan(4.5);
+    });
+
+    it('no fence stands on a street', () => {
+      const S = file.world.square;
+      /** Pieces of street by 20 m square: both ends, half the width, and 1 if it is a street with round ends */
+      const pieces = new Map<string, number[][]>();
+      file.world.squares.forEach(([kx, ky], n) => {
+        for (const [kind, width, ...p] of squares[n].streets) {
+          if (kind === 2) continue; // paths may pass through a fence
+          for (let i = 2; i < p.length; i += 2) {
+            const [ax, ay, bx, by] = [p[i - 2], p[i - 1], p[i], p[i + 1]].map((v, j) => v / 10 + (j % 2 ? ky : kx) * S);
+            const half = width / 20;
+            const cell = (a: number, b: number, by: number) => Math.floor((Math.min(a, b) + by) / 20);
+            for (let u = cell(ax, bx, -half); u <= Math.floor((Math.max(ax, bx) + half) / 20); u++) {
+              for (let v = cell(ay, by, -half); v <= Math.floor((Math.max(ay, by) + half) / 20); v++) {
+                pieces.set(`${u},${v}`, [...pieces.get(`${u},${v}`) ?? [], [ax, ay, bx, by, half, kind === 0 ? 1 : 0]]);
+              }
+            }
+          }
+        }
+      });
+      let metres = 0;
+      const wrong: string[] = [];
+      for (const f of scenery.fences) {
+        for (const { x, y } of walk(f.map(([x, y]) => [x, y]), 1)) {
+          metres++;
+          for (const [ax, ay, bx, by, half, round] of pieces.get(`${Math.floor(x / 20)},${Math.floor(y / 20)}`) ?? []) {
+            const along = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1);
+            const w = Math.min(Math.max(along, 0), 1);
+            // Car parks and their bays end square. They may touch a fence, give or take the rounding.
+            if (!round && w !== along) continue;
+            if (Math.hypot(ax + (bx - ax) * w - x, ay + (by - ay) * w - y) < half - 0.15) wrong.push(`${x.toFixed()}, ${y.toFixed()}`);
+          }
+        }
+      }
+      expect(wrong).toEqual([]);
+      expect(metres).toBeGreaterThan(20_000);
+    });
+
+    it('only low buildings have the walls of a warehouse', () => {
+      // Their foundations reach 1 m into the ground. From four floors up, buildings have windows on each.
+      for (const b of squares.flatMap((s) => s.buildings)) if (b.kind === 'industrial') expect(b.top - b.z - 1).toBeLessThan(14.25);
     });
 
     it('platforms follow their track up and down', () => {

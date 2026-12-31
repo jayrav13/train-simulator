@@ -122,7 +122,8 @@ export class Cameras {
     this.fresh = true;
   }
 
-  update(train: Train, view: TrainView, ahead: number) {
+  /** `rate`: how much faster than life the trip runs */
+  update(train: Train, view: TrainView, ahead: number, rate = 1) {
     const { camera } = this;
     const nose = view.nose(ahead);
     const heading = nose.ahead.clone().sub(nose.position).normalize();
@@ -143,7 +144,7 @@ export class Cameras {
       const now = performance.now() / 1000;
       const dt = Math.min(now - this.last, 0.1);
       this.last = now;
-      const [x, y, z] = this.duck(focus, behind, this.chase(focus, behind, train.speed * FORESEEN, dt, now), train, dt);
+      const [x, y, z] = this.duck(focus, behind, this.chase(focus, behind, train.speed * rate * FORESEEN, dt, now), train, dt);
       this.fresh = false;
       camera.position.set(x, z, -y);
       camera.lookAt(this.focus);

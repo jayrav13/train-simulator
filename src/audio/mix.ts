@@ -93,8 +93,8 @@ export class Listener {
     return sum / count;
   }
 
-  /** Call once for each picture while the simulation runs. */
-  next(ear: Ear, horn: boolean, crossings: Iterable<Crossing> = []): Mix {
+  /** Call once for each picture while the simulation runs. `rate`: how much faster than life; bells keep their own time. */
+  next(ear: Ear, horn: boolean, crossings: Iterable<Crossing> = [], rate = 1): Mix {
     const { train, route, time } = this.sim;
     const { brakes, controls, vehicles } = train;
     const dt = Math.max(time - this.time, 1e-3);
@@ -118,8 +118,8 @@ export class Listener {
     const closest = Math.min(...each);
     const [byLoco, byTrain] = [fade(nose.away), fade(closest)];
 
-    const rate = (nose.away - this.distance) / dt;
-    const shift = ear.still && !jumped && Math.abs(rate) < v + 5 ? SOUND / (SOUND + rate) : 1;
+    const parting = (nose.away - this.distance) / dt;
+    const shift = ear.still && !jumped && Math.abs(parting) < v + 5 ? SOUND / (SOUND + parting) : 1;
     this.pitch += (shift - this.pitch) * Math.min(dt * 10, 1);
     this.distance = nose.away;
     const { pitch } = this;
@@ -181,7 +181,7 @@ export class Listener {
         if (was >= LAST_AIR && brakes.cylinder[i] < LAST_AIR) strikes.push({ kind: 'puff', after: i * 0.05, loud: fade(each[i]), pan: side(nose.x, nose.y) });
       });
       if (this.compressor && !brakes.compressor) strikes.push({ kind: 'blowoff', after: 0, loud: byLoco, pan: 0 });
-      const beat = (rate: number, from = 0) => Math.floor(time * rate + from) !== Math.floor(this.time * rate + from);
+      const beat = (often: number, from = 0) => Math.floor((time * often) / rate + from) !== Math.floor((this.time * often) / rate + from);
       if (this.bell && beat(BELL)) strikes.push({ kind: 'bell', after: 0, loud: byLoco, pan: side(nose.x, nose.y) });
       for (const c of crossings) {
         const away = Math.hypot(c.x - ear.x, c.y - ear.y);

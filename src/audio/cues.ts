@@ -21,7 +21,7 @@ export interface Heard {
 }
 
 const TOO_FAST: (Alarm | null)[] = ['cab-speed', 'track-speed', 'curve', 'stop'];
-/** The countdown to start braking ticks only for this long, s */
+/** The countdown to start braking ticks only for this long. This and what follows is in real seconds, however fast the trip runs. */
 const TICKS = 8;
 /** Seconds between reminders to brake */
 const REMIND = 2;
@@ -32,11 +32,11 @@ const notch = (x: number) => (x <= 0 ? -1 : Math.floor(x * 10 + 1e-6));
 /** Countdowns tick every second, then twice a second at the end. */
 const beat = (left: number) => (left < 2 ? Math.ceil(left * 2) / 2 : Math.ceil(left));
 
-const look = ({ train, safety, score, doors }: Heard) => {
+const look = ({ train, safety, score, doors }: Heard, rate = 1) => {
   const { controls: c } = train;
   const advice = safety.penalty ? null : safety.advice;
-  const brakeIn = advice && advice.cause !== 'track' && advice.left !== null && advice.left <= TICKS ? advice.left : Infinity;
-  const left = Math.min(safety.pending?.left ?? Infinity, brakeIn);
+  const brakeIn = advice && advice.cause !== 'track' && advice.left !== null && advice.left / rate <= TICKS ? advice.left : Infinity;
+  const left = Math.min(safety.pending?.left ?? Infinity, brakeIn) / rate;
   return {
     levers: LEVERS.map((k) => notch(c[k])),
     emergency: c.emergency, reverser: c.reverser, rail: train.rail,
@@ -52,14 +52,14 @@ export class Cues {
 
   constructor(private readonly sim: Heard) { this.was = look(sim); }
 
-  /** Call after each picture. */
-  next(): Cue[] {
+  /** Call after each picture. `rate`: how much faster than life the trip runs. */
+  next(rate = 1): Cue[] {
     const { was, sim } = this;
-    const is = this.was = look(sim);
-    return [this.system(was, is), this.vehicle(was, is)].filter((c) => c !== null);
+    const is = this.was = look(sim, rate);
+    return [this.system(was, is, rate), this.vehicle(was, is)].filter((c) => c !== null);
   }
 
-  private system(was: typeof this.was, is: typeof this.was): Cue | null {
+  private system(was: typeof this.was, is: typeof this.was, rate: number): Cue | null {
     const { time, train: { controls: c } } = this.sim;
     // Alarms go on afterwards, for driving on.
     if (is.done && !was.done) return 'arrive';
@@ -70,7 +70,7 @@ export class Cues {
       const fresh = is.alarm !== was.alarm;
       // The others have a countdown, and a driver who is braking has understood.
       const remind = is.alarm === 'track-speed' && c.brake < SAFETY.suppression && !c.emergency;
-      if ((fresh || remind) && time - this.warned >= REMIND) {
+      if ((fresh || remind) && time - this.warned >= REMIND * rate) {
         this.warned = time;
         return 'over';
       }

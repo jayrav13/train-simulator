@@ -46,6 +46,13 @@ it('says when each message came, where, and how long it stayed', () => {
   expect(messages[2]).toContain('message gone (after 0.5 s)');
 });
 
+it('notes a change of the speed of the trip', () => {
+  const { log } = setup();
+  log.toggle();
+  for (const speed of ['1x', '1x', '2x', '2x', '1.5x', '1x']) log.watch({ 'trip speed': speed }, 0.016);
+  expect([...log.text.matchAll(/trip speed: (\S+)/g)].map((m) => m[1])).toEqual(['1x', '2x', '1.5x', '1x']);
+});
+
 it('takes a changing distance for the same message, also from miles to metres', () => {
   const { log, at } = setup();
   log.toggle();

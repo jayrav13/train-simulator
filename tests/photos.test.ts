@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Ground } from '../src/render/ground';
+import { firstFiles } from '../src/render/world';
 import { readRegion } from './world';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
@@ -13,9 +14,10 @@ it('asks again for photos that did not arrive: later each time, not for ever, an
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   let works = false;
   const asked = new Map<string, number[]>();
-  vi.spyOn(THREE.ImageBitmapLoader.prototype, 'loadAsync').mockImplementation((url) => {
+  vi.stubGlobal('createImageBitmap', () => Promise.resolve({ close() {} }));
+  vi.stubGlobal('fetch', (url: string) => {
     asked.set(url, [...(asked.get(url) ?? []), performance.now() / 1000]);
-    return works ? Promise.resolve({ close() {} } as ImageBitmap) : Promise.reject(new TypeError('Failed to fetch'));
+    return works ? Promise.resolve(new Response(new Uint8Array(1))) : Promise.reject(new TypeError('Failed to fetch'));
   });
   const { file, line } = readRegion('new-jersey');
   const { nx, ny } = file.terrain.far;
@@ -66,7 +68,7 @@ it('asks for a lost photo again when the camera comes back', async () => {
   vi.useFakeTimers({ toFake: ['performance'] }); // no time goes by
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   const asked: string[] = [];
-  vi.spyOn(THREE.ImageBitmapLoader.prototype, 'loadAsync').mockImplementation((url) => { asked.push(url); return Promise.reject(new TypeError('Failed to fetch')); });
+  vi.stubGlobal('fetch', (url: string) => { asked.push(url); return Promise.reject(new TypeError('Failed to fetch')); });
   const { file, line } = readRegion('new-jersey');
   const { nx, ny } = file.terrain.far;
   const Made = Ground as unknown as new (d: object, coarse: THREE.Texture, anisotropy: number) => Ground;
@@ -84,4 +86,30 @@ it('asks for a lost photo again when the camera comes back', async () => {
   expect((await at(0)).size).toBe(0);
   await at(1e6);
   expect(await at(0)).toEqual(first);
+});
+
+it('fetches early just what the first picture waits for, nearest first', async () => {
+  const { file, line } = readRegion('new-jersey');
+  const { x, y } = Object.values(file.tracks)[0];
+  const at = Math.round(x.length / 3);
+  const eye = new THREE.Vector3(x[at], 0, -y[at]);
+  const [squares, photos] = firstFiles('new-jersey', file, eye).map((g) => g.paths);
+  expect(squares.length).toBeGreaterThan(10);
+  const { square: size } = file.world;
+  expect(squares[0]).toBe(`route/new-jersey/world/${Math.floor(x[at] / size)}_${Math.floor(y[at] / size)}.bin`);
+
+  const asked: string[] = [];
+  vi.stubGlobal('createImageBitmap', () => Promise.resolve({ close() {} }));
+  vi.stubGlobal('fetch', (url: string) => { asked.push(url.slice(1)); return Promise.resolve(new Response(new Uint8Array(1))); });
+  const { nx, ny } = file.terrain.far;
+  const Made = Ground as unknown as new (d: object, coarse: THREE.Texture, anisotropy: number) => Ground;
+  const ground = new Made({ region: 'new-jersey', file, line, far: new Float32Array(nx * ny) }, new THREE.Texture(), 1);
+  // While the world is made, small photos further away wait.
+  for (let i = 0; i < 100; i++) {
+    ground.update(eye, true);
+    await new Promise((r) => { setImmediate(r); });
+  }
+  expect(asked).toEqual(photos);
+  ground.update(eye);
+  expect(asked.at(-1)).toContain('.small.');
 });

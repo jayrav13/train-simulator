@@ -3,10 +3,12 @@ import type { RouteFile } from '../route-file';
 import { Builder, toScene, type Making } from './geometry';
 import type { Square } from './world-file';
 
-/** Points across a chunk's street picture, about one a metre */
-const SIZE = 512;
+/** Points across a chunk's street picture, about one a metre. The first and last lie on the edges of the chunk, so that neighbours agree there. */
+export const SIZE = 512;
 /** The picture holds the distance to the nearest edge up to this many points either side. */
-const REACH = 3;
+export const REACH = 3;
+/** Points to work out before the frame gets a chance to go on, about a third of a millisecond */
+const BREATH = 20_000;
 /** Markings are drawn this close to the camera, m */
 const SEEN = 600;
 /** Points of a marking are this far apart, so that it follows the ground, m */
@@ -15,83 +17,155 @@ const LIFT = 0.03;
 const LANE = 3.4;
 
 /** Metres from the edge of a way, positive inside, for a value read from the picture. Used in the shader of the ground. */
-export const EDGE = (chunk: number) => `((v - 0.5) * ${((2 * REACH * chunk) / SIZE).toFixed(4)})`;
+export const EDGE = (chunk: number) => `((v - 0.5) * ${((2 * REACH * chunk) / (SIZE - 1)).toFixed(4)})`;
+
+/** Where to read the picture for a place in the chunk, from 0 to 1. Used in the shader of the ground. */
+export const PLACE = (at: string) => `(${at} * ${((SIZE - 1) / SIZE).toFixed(7)} + ${(0.5 / SIZE).toFixed(7)})`;
 
 export function* pairs(line: ArrayLike<number>, from: number): Generator<[number, number]> {
   for (let i = from; i < line.length; i += 2) yield [line[i] / 10, line[i + 1] / 10];
 }
 
-let canvas: HTMLCanvasElement | null = null;
+/** Where a kind of way goes in the picture: red for streets with kerbs, blue for driveways and car parks, green for paths. Walls (3) are kept apart until the end. */
+const CHANNEL = [0, 2, 1, 3];
+
+/** The end of a way that is cut straight across: where it is, and the direction from there into the way */
+type Cut = { x: number; y: number; dx: number; dy: number };
+interface Way {
+  kind: number;
+  /** Half its width, m */
+  half: number;
+  points: [number, number][];
+  first: Cut | null;
+  last: Cut | null;
+}
+
+/** The ways of a square, with where they end straight. Streets end round, and so do ways that go on in another. */
+export function waysOf(streets: number[][]): Way[] {
+  const ends = new Map<string, { cut: Cut; half: number }[]>();
+  const all = streets.flatMap((way) => {
+    const [kind, width] = way;
+    const points = [...pairs(way, 2)].filter(([x, y], i, p) => !i || x !== p[i - 1][0] || y !== p[i - 1][1]);
+    if (points.length < 2) return [];
+    const cut = ([x, y]: [number, number], [u, v]: [number, number]): Cut => {
+      const l = Math.hypot(u - x, v - y);
+      return { x, y, dx: (u - x) / l, dy: (v - y) / l };
+    };
+    const both = [cut(points[0], points[1]), cut(points[points.length - 1], points[points.length - 2])];
+    const half = width / 20;
+    for (const c of both) {
+      const key = `${kind},${c.x},${c.y}`;
+      ends.set(key, [...ends.get(key) ?? [], { cut: c, half }]);
+    }
+    return [{ kind, half, points, both }];
+  });
+  return all.map(({ kind, half, points, both }) => {
+    // Its round end is hidden in the other one, if that is as wide and does not run back beside it.
+    const goesOn = (c: Cut) => ends.get(`${kind},${c.x},${c.y}`)!.some((o) => o.half >= half && o.cut.dx * c.dx + o.cut.dy * c.dy < 0.5);
+    const [first, last] = both.map((c) => (kind === 0 || goesOn(c) ? null : c));
+    return { kind, half, points, first, last };
+  });
+}
+
+/**
+ * How far each point lies inside the ways, or outside, for one chunk whose corner is at `x0`, `y0` in its square.
+ * Worked out rather than drawn on a canvas: its soft edges are not even where a way runs at a slant, and kerbs came out wavy.
+ */
+export function* distances(ways: Way[], x0: number, y0: number, chunk: number): Generator<void, Uint8Array<ArrayBuffer> | null> {
+  const scale = (SIZE - 1) / chunk;
+  const data = new Uint8Array(SIZE * SIZE * 4);
+  let [any, walls, count] = [false, false, 0];
+  for (const way of ways) {
+    const half = way.half * scale;
+    const wall = way.kind === 3;
+    // A wall covers just its width; anything else fades out around it.
+    const reach = half + (wall ? 0.5 : REACH);
+    const p = way.points.map(([x, y]) => [(x - x0) * scale, (y - y0) * scale]);
+    const beyond = (k: 0 | 1) => p.every((q) => q[k] < -reach) || p.every((q) => q[k] > SIZE - 1 + reach);
+    if (beyond(0) || beyond(1)) continue;
+    if (wall) walls = true; else any = true;
+    const lengths = p.slice(1).map(([x, y], i) => Math.hypot(x - p[i][0], y - p[i][1]));
+    const total = lengths.reduce((a, b) => a + b, 0);
+    let done = 0;
+    for (let i = 1; i < p.length; i++) {
+      const [[ax, ay], [bx, by]] = [p[i - 1], p[i]];
+      const length = lengths[i - 1];
+      const [dx, dy] = [(bx - ax) / length, (by - ay) / length];
+      // Near an end each piece is cut there, as the round end of one after a short first piece would reach past it.
+      const first = done < reach ? way.first : null;
+      done += length;
+      const last = total - done < reach ? way.last : null;
+      const [f, l] = [p[0], p[p.length - 1]];
+      const to = Math.min(Math.floor(Math.max(ay, by) + reach), SIZE - 1);
+      for (let y = Math.max(Math.ceil(Math.min(ay, by) - reach), 0); y <= to; y++) {
+        let [from, end] = [Math.min(ax, bx) - reach, Math.max(ax, bx) + reach];
+        if (Math.abs(dy) > 1e-6) {
+          const [m, w] = [ax + ((y - ay) * dx) / dy, reach / Math.abs(dy)];
+          from = Math.max(from, m - w);
+          end = Math.min(end, m + w);
+        }
+        from = Math.max(Math.ceil(from), 0);
+        end = Math.min(Math.floor(end), SIZE - 1);
+        for (let x = from; x <= end; x++) {
+          const along = (x - ax) * dx + (y - ay) * dy;
+          const across = (x - ax) * dy - (y - ay) * dx;
+          const over = along < 0 ? along : along > length ? along - length : 0;
+          let v = half - (over ? Math.sqrt(over * over + across * across) : Math.abs(across));
+          v = wall ? v + 0.5 : (v + REACH) / (2 * REACH);
+          if (first && along < 0.5) v *= clamp((x - f[0]) * first.dx + (y - f[1]) * first.dy + 0.5);
+          if (last && along > length - 0.5) v *= clamp((x - l[0]) * last.dx + (y - l[1]) * last.dy + 0.5);
+          const byte = v >= 1 ? 255 : Math.round(v * 255);
+          const at = (y * SIZE + x) * 4 + CHANNEL[way.kind];
+          // Ways that meet become one shape.
+          if (byte > data[at]) data[at] = byte;
+        }
+        count += Math.max(end - from, 0) + 8;
+        if (count > BREATH) { count = 0; yield; }
+      }
+    }
+  }
+  if (!any) return null;
+  if (!walls) return data;
+  // On top of a wall beside the line the street ends.
+  for (let at = 0; at < data.length; at += 4) {
+    if (!data[at + 3]) continue;
+    const left = 1 - data[at + 3] / 255;
+    for (let k = 0; k < 3; k++) data[at + k] = Math.round(data[at + k] * left);
+  }
+  return data;
+}
+
+const clamp = (v: number) => Math.min(Math.max(v, 0), 1);
+
+/** Forget a picture once the graphics card has it, instead of keeping it twice, as `keepOnCard` does with shapes. */
+function forget(texture: THREE.Texture) {
+  (texture.image as { data: Uint8Array | null }).data = null;
+}
 
 /** A picture for each terrain chunk of where its streets and paths are. Nothing where there are none. */
 export function* paint(square: Square, [kx, ky]: [number, number], file: RouteFile): Generator<{ key: string; texture: THREE.DataTexture } | undefined, void> {
   const { chunk } = file.terrain;
   const size = file.world.square;
   if (!square.streets.length) return;
-  canvas ??= Object.assign(document.createElement('canvas'), { width: SIZE, height: SIZE });
-  // Not kept on the graphics card, as it is read back at once.
-  const c = canvas.getContext('2d', { willReadFrequently: true })!;
-  const scale = SIZE / chunk;
+  const ways = waysOf(square.streets);
+  yield;
   for (const { key } of square.ground) {
     const [cx, cy] = key.split('_').map(Number);
-    const [x0, y0] = [cx * chunk - kx * size, cy * chunk - ky * size];
-    // All ways of one kind and width are drawn together.
-    const same = new Map<string, Path2D>();
-    const bare = new Map<number, Path2D>();
-    for (const way of square.streets) {
-      const points = [...pairs(way, 2)].map(([x, y]) => [(x - x0) * scale, (y - y0) * scale]);
-      const margin = way[1] / 10 + REACH * 2;
-      const beyond = (k: 0 | 1) => points.every((p) => p[k] < -margin) || points.every((p) => p[k] > SIZE + margin);
-      if (beyond(0) || beyond(1)) continue;
-      const id = `${way[0]},${way[1]}`;
-      const path = (way[0] === 3 ? bare.get(way[1]) : same.get(id)) ?? new Path2D();
-      if (way[0] === 3) bare.set(way[1], path); else same.set(id, path);
-      points.forEach(([x, y], i) => { if (i) path.lineTo(x, y); else path.moveTo(x, y); });
-    }
-    if (!same.size) continue;
-    c.globalCompositeOperation = 'source-over';
-    c.globalAlpha = 1;
-    c.fillStyle = '#000';
-    c.fillRect(0, 0, SIZE, SIZE);
-    // Ever narrower and brighter strokes; the brightest one wins, so ways that meet become one shape.
-    c.globalCompositeOperation = 'lighten';
-    c.lineJoin = 'round';
-    let strokes = 0;
-    for (const [id, path] of same) {
-      const [kind, width] = id.split(',').map(Number);
-      c.lineCap = kind === 0 ? 'round' : 'butt';
-      for (let out = REACH - 0.5; out > -REACH; out--) {
-        const w = (width / 10) * scale + 2 * out;
-        if (w <= 0.2) break;
-        const v = Math.round(((REACH + 0.5 - out) / (2 * REACH)) * 255);
-        c.strokeStyle = shade(kind, v);
-        c.lineWidth = w;
-        c.stroke(path);
-        // The browser puts off drawing until something is read, and would then do all of it at once.
-        if (++strokes % 2 === 0) { c.getImageData(0, 0, 1, 1); yield; }
-      }
-    }
-    // On top of a wall beside the line the street ends.
-    c.globalCompositeOperation = 'source-over';
-    c.strokeStyle = '#000';
-    c.lineCap = 'butt';
-    for (const [width, path] of bare) { c.lineWidth = (width / 10) * scale; c.stroke(path); }
-    const data = new Uint8Array(SIZE * SIZE * 4);
-    for (let y = 0; y < SIZE; y += SIZE / 4) {
-      data.set(c.getImageData(0, y, SIZE, SIZE / 4).data, y * SIZE * 4);
-      yield;
-    }
-    const texture = new THREE.DataTexture(data, SIZE, SIZE);
+    const making = distances(ways, cx * chunk - kx * size, cy * chunk - ky * size, chunk);
+    let step = making.next();
+    for (; !step.done; step = making.next()) yield;
+    yield;
+    if (!step.value) continue;
+    const texture = new THREE.DataTexture(step.value, SIZE, SIZE);
     texture.magFilter = THREE.LinearFilter;
     texture.minFilter = THREE.LinearMipmapLinearFilter;
     texture.generateMipmaps = true;
     texture.anisotropy = 8;
+    texture.onUpdate = forget;
     texture.needsUpdate = true;
     yield { key, texture };
   }
 }
-/** Red for streets with kerbs, green for paths, blue for driveways and car parks */
-const shade = (kind: number, v: number) => `rgb(${kind === 0 ? v : 0},${kind === 2 ? v : 0},${kind === 1 ? v : 0})`;
 
 /** The corners of a piece of a cut square of the ground, x and y from the corner of the square, m */
 export const corners = (piece: number[]) => Array.from({ length: (piece.length - 2) / 3 }, (_, i) =>

@@ -20,7 +20,7 @@ const JOLT = 0.5;
 /** And of a view from further out, as a share of its distance, per second */
 const THROWN = 0.08;
 
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 /** A view as the player sets it: how far round from behind the train, how far up, and how far away, m */
 interface Look { yaw?: number; pitch?: number; distance?: number }
@@ -28,7 +28,8 @@ interface Look { yaw?: number; pitch?: number; distance?: number }
 /** Run a train along part of a route at a steady speed and say where the chase camera is in every picture, 60 a second. `turn` is where the player drags and scrolls to another view, `drag` how far the pointer moves at each picture. */
 function* ride(route: Route, sight: Sight, from: number, to: number, speed: number, first: Look = {}, turn?: { at: number; to: Look }, drag?: (front: number) => number) {
   let now = 1000;
-  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  // Not a spy, which would keep a note of every one of some million calls.
+  vi.stubGlobal('performance', { now: () => now });
   const hands = new Map<string, (e: unknown) => void>();
   const cameras = new Cameras(new THREE.PerspectiveCamera(), { addEventListener: (name: string, f: (e: unknown) => void) => hands.set(name, f) } as unknown as HTMLElement);
   let look = { yaw: 0.35, pitch: 0.22, distance: 38 };
@@ -238,6 +239,15 @@ describe('chase camera at the platforms of stations made by hand', () => {
     });
 });
 
+/** Those of many things within 60 m of a place, looked for again only when it has moved by 20 m */
+function nearby<T>(all: T[], spot: (t: T) => readonly number[]) {
+  let [at, some]: [readonly number[], T[]] = [[Infinity, Infinity], []];
+  return (x: number, y: number) => {
+    if (!(Math.hypot(at[0] - x, at[1] - y) < 20)) [at, some] = [[x, y], all.filter((t) => { const [u, v] = spot(t); return Math.hypot(u - x, v - y) < 80; })];
+    return some;
+  };
+}
+
 /** Half the opening of a tunnel this far above the rails, as a share of that at the rails, by its shape in tunnels.ts */
 const arched = (up: number) => (up > 3.9 ? Math.sqrt(Math.max(1 - ((up - 3.9) / 3.3) ** 2, 0)) : 1);
 /** The corners of the picture reach about 0.4 m to the side of the camera: nothing may come nearer, m */
@@ -260,15 +270,17 @@ describe.each(REGIONS)('low chase camera on the way through $name', ({ id }) => 
   const slim = [...(york?.sight?.close ?? []), ...(newark ? close(newark) : [])];
   const bores = squares.flatMap((s) => s.tunnels).filter((t) => !t.hall).flatMap((t) => t.sections.slice(1).map((b, i) => [t.sections[i], b]));
 
-  /** Room between a place and the nearest column or girder at its height, m */
-  const toColumn = ([x, y, z]: Place) => Math.min(Infinity, ...slim.filter((c) => Math.abs(c.from[0] - x) < 15 && Math.abs(c.from[1] - y) < 15 && c.z < z + 0.4 && c.top > z - 0.4).map((c) => {
+  const [slimNear, boresNear] = [nearby(slim, (c) => c.from), nearby(bores, ([a]) => a)];
+
+  /** Room between a place and the nearest column, girder or board at its height, m */
+  const toColumn = ([x, y, z]: Place) => Math.min(Infinity, ...slimNear(x, y).filter((c) => Math.abs(c.from[0] - x) < 15 && Math.abs(c.from[1] - y) < 15 && c.z < z + 0.4 && c.top > z - 0.4).map((c) => {
     const [dx, dy] = [c.to[0] - c.from[0], c.to[1] - c.from[1]];
     const t = Math.min(Math.max(((x - c.from[0]) * dx + (y - c.from[1]) * dy) / (dx * dx + dy * dy || 1), 0), 1);
     return Math.hypot(c.from[0] + dx * t - x, c.from[1] + dy * t - y) - c.half;
   }));
   /** Room between a place in a tunnel and its wall, m */
   const toWall = ([x, y, z]: Place) => {
-    for (const [a, b] of bores) {
+    for (const [a, b] of boresNear(x, y)) {
       const [mx, my, nx, ny] = [(a[0] + a[2]) / 2, (a[1] + a[3]) / 2, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
       if (Math.abs(mx - x) > 40 || Math.abs(my - y) > 40) continue;
       const l = Math.hypot(nx - mx, ny - my);

@@ -1,5 +1,6 @@
 import { BAY, BOX, EAST, FAN, fixtures, H, LOW, PLATFORMS, SIZE, WALLS, type Fixture, type Platform } from './plan';
 import type { Close } from '../../sight';
+import { SHAPE } from './signs';
 import { CLEAR, Site, toRoute } from './site';
 
 /** Where a line across the station at `u` lies inside an outline: from and to, north. */
@@ -43,6 +44,11 @@ export const WIDE: Record<Column['kind'], number> = { platform: 0.44, added: 0.6
 /** A row of lamps along a platform edge, or along a wall */
 export interface Row { from: [u: number, v: number]; to: [u: number, v: number]; h: number; platform?: Platform }
 
+/** A board across a platform: its place along the station, its middle and half its width, its underside and top above the rails */
+export interface Board { index: number; u: number; v: number; half: number; foot: number; head: number }
+/** How tall it is where the platform is wide enough, m */
+const BOARD = 0.56;
+
 /** Room kept between what stands on a platform and its edge, for people to pass, m */
 const PASS = 0.85;
 
@@ -58,13 +64,29 @@ export class Layout {
     for (const p of PLATFORMS) this.light(p);
   }
 
-  /** The columns, and the walls where the station is only as wide as our two tracks, as the chase camera keeps away from them */
+  /** The boards with the station's name and tracks, hung across every platform where nothing else stands */
+  *boards(): Generator<Board> {
+    for (const [index, platform] of PLATFORMS.entries()) {
+      for (let u = Math.ceil(-470 / (2 * BAY)) * 2 * BAY + BAY / 2; u < 70; u += 2 * BAY) {
+        const at = Layout.middle(platform, u);
+        if (!at || at[1] < 2.6 || this.placed.some((o) => o.platform === platform && Math.abs(o.u - u) < o.along / 2 + 0.6)) continue;
+        const half = Math.min(BOARD * SHAPE, at[1] - 0.5) / 2;
+        yield { index, u, v: at[0], half, foot: 3.42, head: 3.42 + (2 * half) / SHAPE };
+      }
+    }
+  }
+
+  /** The columns, the boards, and the walls where the station is only as wide as our two tracks, as the chase camera keeps away from them */
   close(): Close[] {
     const walls: Close[] = [];
     for (let u = this.site.start; u < FAN; u += 10) {
       const [a, b] = [room(this.site, u), room(this.site, Math.min(u + 10, FAN - 0.01))];
       const z = this.site.level(u);
       for (const side of [0, 1]) walls.push({ from: toRoute(u, a[side]), to: toRoute(Math.min(u + 10, FAN), b[side]), half: 0, z, top: z + H.deck });
+    }
+    for (const { u, v, half, foot, head } of this.boards()) {
+      const z = this.site.level(u);
+      walls.push({ from: toRoute(u, v - half), to: toRoute(u, v + half), half: 0.05, z: z + foot, top: z + head });
     }
     return walls.concat(this.columns.map(({ u, v, foot, head, kind }) => {
       const [at, rail] = [toRoute(u, v), this.site.level(u)];

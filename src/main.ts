@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Cues } from './audio/cues';
+import { Cues, sound } from './audio/cues';
 import { Listener } from './audio/mix';
 import { GROUPS, Sounds, type Group } from './audio/sounds';
 import { Keyboard } from './input/keyboard';
@@ -477,10 +477,7 @@ async function main() {
     hud.update(sim, fps, { horn, bell: run.listener.bell, rate: clock.rate });
     if (running) log.watch(hud.shown, real);
     signalPanel.update(sim);
-    attempt('sounds', () => {
-      for (const cue of cues.next(clock.rate)) sounds.play(cue);
-      sounds.run(running ? listener.next(ear(), horn, world.bells.values(), clock.rate) : null);
-    });
+    sound(attempt, sounds, () => cues.next(clock.rate), () => (running ? listener.next(ear(), horn, world.bells.values(), clock.rate) : null));
     picture.render(scene, camera);
   };
   renderer.setAnimationLoop(frame);

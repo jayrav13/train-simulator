@@ -677,6 +677,11 @@ def tunnels(ref, others, ground, step, hall, room, piece=20):
     return found, spans
 
 
+def hall_roof(found):
+    """The outline of a hall, from its pieces."""
+    return unary_union([Polygon([a[:2], a[2:4], b[2:4], b[:2]]).buffer(0.01) for t in found if "hall" in t for a, b in zip(t["sections"], t["sections"][1:])])
+
+
 def low_over(roads, tree, rail_z, room):
     """The parts of road bridges less than this far above the rails, below which no pole fits."""
     out = []
@@ -726,7 +731,7 @@ def steelwork(wanted, project, ref):
     return out
 
 
-def supports(ref, tracks, structures, solid, platforms, lines, step, reach, roads, steel=(), halls=(), limit=200):
+def supports(ref, tracks, structures, solid, platforms, lines, step, reach, roads, hall, steel=(), halls=(), limit=200):
     """Places for overhead line supports: [s, x, y, dx, dy, z, right pole, left pole, track offsets...].
     Offsets are metres to the left of the player track. Also those without poles: [s, height of what they hang from],
     and tracks that have ended before a support, with the offset of the player track: {s: their names}."""
@@ -761,9 +766,9 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
             n = left(d[i])
             offsets = across(i, d[i])
             if ref["tunnel"][i]:
-                # The arms are fixed to the walls.
+                # In a tunnel the arms are fixed to its lining, and in a hall to its ceiling.
                 best = [i * step, *q[i], *d[i], z[i], min(offsets) - WALL, max(offsets) + WALL, *offsets]
-                hung.append([round(i * step, 1), CROWN - 0.2 if ref["hall"][i] else 0])
+                hung.append([round(i * step, 1), CROWN - 0.2 if hall[i] else 0])
                 break
             poles = []
             for side, edge in ((-1, min(offsets)), (1, max(offsets))):
@@ -869,6 +874,17 @@ def platform_areas(outlines, lines):
         strips.append(max((edge.buffer(w, single_sided=True) for w in (EDGE_WIDTH, -EDGE_WIDTH)), key=lambda x: x.centroid.distance(track)))
     whole = unary_union(strips).buffer(0.3, join_style="mitre").buffer(-0.3, join_style="mitre")
     return areas + [g for g in getattr(whole, "geoms", [whole]) if not g.is_empty]
+
+
+def beside(areas, lines):
+    """Platforms with a track along them for a good part of their length. Those of another railway, such as a subway that
+    crosses the hall of a station, may touch tracks or lie across them, but have none beside them."""
+    def along(a):
+        near, outer = a.buffer(6), np.array(a.minimum_rotated_rectangle.exterior.coords)
+        way = max(np.diff(outer[:3], axis=0), key=np.linalg.norm)
+        ends = [np.subtract(p.coords[-1], p.coords[0]) for line in lines if line.intersects(near) for p in shapely.get_parts(line.intersection(near))]
+        return sum(abs(e @ unit(way)) for e in ends) / np.linalg.norm(way)
+    return [a for a in areas if along(a) > 0.5]
 
 
 def reach_out(areas, lines, far):

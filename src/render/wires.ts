@@ -2,7 +2,8 @@ import * as THREE from 'three';
 
 /**
  * Thin wires that never get narrower than about a pixel: they fade instead, so that they
- * neither flicker nor vanish in the distance. Each segment is a ribbon that faces the camera.
+ * neither flicker nor vanish in the distance. Each segment is a ribbon that faces the camera. They also fade
+ * right in front of it: the chase camera follows a train through a tunnel at their height, where one looks like a blade.
  */
 export function wireMaterial() {
   return new THREE.ShaderMaterial({
@@ -17,6 +18,7 @@ export function wireMaterial() {
       attribute vec2 edge; // side, radius
       uniform float height;
       varying float vAlpha;
+      varying vec3 vPlace;
       void main() {
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
         vec3 across = normalize(cross(mat3(modelViewMatrix) * along, mvPosition.xyz));
@@ -24,6 +26,7 @@ export function wireMaterial() {
         float w = max(edge.y, pixel * 0.7);
         vAlpha = clamp(pow(edge.y / w, 0.75), 0.0, 1.0);
         mvPosition.xyz += across * edge.x * w;
+        vPlace = mvPosition.xyz;
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
@@ -32,8 +35,9 @@ export function wireMaterial() {
       #include <fog_pars_fragment>
       uniform vec3 color;
       varying float vAlpha;
+      varying vec3 vPlace;
       void main() {
-        gl_FragColor = vec4(color, vAlpha);
+        gl_FragColor = vec4(color, vAlpha * smoothstep(1.0, 5.0, length(vPlace)));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>

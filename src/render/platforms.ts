@@ -81,7 +81,8 @@ export function platforms(file: RouteFile): (square: Square) => Making {
           roof.box(low, low.map((q) => q.clone().setY(q.y + 0.28)), 3);
         }
         if (covered && ((i - from) % 3 === 0 || i === to)) frame.post(s.x, s.y, s.angle, 0.24, 0.24, top, top + above + 0.02);
-        if (covered && (i - from) % 6 === 3 && s.width > 3) {
+        // Between two posts, which stand at every third point
+        if (covered && (i - from) % 6 === 1 && i !== to && s.width > 3) {
           bench.post(s.x, s.y, s.angle, 1.8, 0.5, top + 0.4, top + 0.47);
           bench.post(s.x, s.y, s.angle, 1.7, 0.08, top, top + 0.9);
         }

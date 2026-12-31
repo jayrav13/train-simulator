@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { share } from './free';
 import { along, toScene, type Making, type Stretch } from './geometry';
 import type { WorldData } from './load';
+import { CROWN } from './tunnels';
 import { Wires, wireMaterial } from './wires';
 
 /** Height of the contact wire above the rail: where the model's raised pantograph ends. */
@@ -35,6 +36,8 @@ const mastShape = () => mergeGeometries([
 ]);
 /** An arm reaches this far; wider gaps get a beam across. */
 const ARM = 6;
+/** In a tunnel an arm hangs this far beside the middle of its track, m */
+const DROP = 0.9;
 const ARMS = [POLE - 0.4, POLE - 2.8];
 const discs = () => mergeGeometries([0, 1, 2].map((i) => new THREE.CylinderGeometry(0.1, 0.13, 0.09, 10).translate(0, -i * 0.15, 0)));
 
@@ -104,12 +107,15 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>): { st
       const right = o - a.right < a.left - o;
       const pole = right ? a.right : a.left;
       const back = right ? -1 : 1;
-      // Hung from the beam, the arm has its own short post beside the track.
-      const foot = far(o) ? o + back * 2 : pole;
-      if (far(o)) w.segment(a.at(foot, MAST - 0.3), a.at(foot, CONTACT + 0.2), 0.06);
+      // Hung from the beam, the arm has its own short post beside the track. So it has in a tunnel, from the lining.
+      const bored = a.inside && !a.from;
+      const foot = bored ? o + back * DROP : far(o) ? o + back * 2 : pole;
+      if (bored) w.segment(a.at(foot, CROWN), a.at(foot, CONTACT + 0.2), 0.05);
+      else if (far(o)) w.segment(a.at(foot, MAST - 0.3), a.at(foot, CONTACT + 0.2), 0.06);
       w.segment(a.at(foot, high + 0.05), a.at(o, high), 0.03);
       w.segment(a.at(foot, CONTACT + 0.25), a.at(o, high), 0.035);
-      w.segment(a.at(foot - back * 0.6, CONTACT + 0.55), a.at(o + a.stagger, CONTACT + 0.02), 0.02);
+      w.segment(a.at(foot - back * (bored ? 0.1 : 0.6), CONTACT + 0.55), a.at(o + a.stagger, CONTACT + 0.02), 0.02);
+      if (bored) continue; // the camera passes too close for these, as they do not fade like wires
       hang(a.at(foot - back * 0.4, high + 0.2));
       hang(a.at(foot - back * 0.4, CONTACT + 0.65));
     }
@@ -128,7 +134,7 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>): { st
     const last = Math.min(first + PER_MESH, sites.length - 1);
     for (let i = first; i < last || (i === last && last === sites.length - 1); i++) {
       const a = sites[i];
-      // In a tunnel the arms are fixed to its walls, and below a long road bridge to posts from it.
+      // In a hall and below a long road bridge the arms are fixed to posts from above.
       if (a.from) for (const o of [a.right, a.left]) w.segment(a.at(o, a.from + 0.2), a.at(o, CONTACT + 0.1), 0.07);
       for (const o of a.inside ? [] : [a.right, a.left]) {
         poles.push(new THREE.Matrix4().compose(a.at(o, 0), a.turn, one));

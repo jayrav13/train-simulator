@@ -4,6 +4,6 @@
   "invented": "Most trains that stop at the smaller stations and at Secaucus are really NJ Transit commuter trains, which this simulator does not have; Amtrak’s run through.",
   "signals": "Signals stand where the map has them. Where it has none, as for most of the way from Trenton to New Brunswick and inside the tunnels, they are placed by rule about 1.8 km apart.",
   "wires": "Supports stand every 80 m or so, closer to or further from a bridge as needed, in the style the Pennsylvania Railroad built here. The lines at the very top carry power along the railway. In the tunnels and at New York Penn they hang from the ceiling. Only the main tracks have wires.",
-  "missing": "Jersey Avenue, whose platform towards New York is on a separate track, working switches, wires over the other tracks, the roofs over the platforms at Newark Penn, Dock Bridge opening for ships, PATH trains, NJ Transit’s own trains, stairs and trains on the other tracks at New York Penn, whose ceiling, pillars and lights are invented",
+  "missing": "Jersey Avenue, whose platform towards New York is on a separate track, working switches, wires over the other tracks, the roofs over the platforms at Newark Penn, Dock Bridge opening for ships, PATH trains, NJ Transit’s own trains, stairs and trains on the other tracks at New York Penn, whose ceiling, pillars and lights are invented, and most of whose buffers stand where our tracks stop and the real ones go on",
   "owners": "Amtrak, NJ Transit, PATH or Siemens"
 }

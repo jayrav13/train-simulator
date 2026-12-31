@@ -960,6 +960,20 @@ def main():
 
     mains_tree, mains_z = cKDTree(np.vstack([t["q"] for t in tracks.values()])), np.concatenate([t["z"] for t in tracks.values()])
 
+    lines = [line for t in tracks.values() for line in in_the_open(t)]
+    main_lines, lines = lines, [line for t in laid.values() for line in in_the_open(t)]
+    # In a hall below ground there are platforms too, which nothing on the land has to mind.
+    halls_of = lambda some: [LineString(t["q"][a:b]) for t in some for inside in [t["tunnel"] & (hall[ref_tree.query(t["q"])[1]])]
+                             for a, b in np.flatnonzero(np.diff(np.concatenate([[0], inside, [0]]))).reshape(-1, 2) if b - a > 1] if hall.any() else []
+    main_deep, deep_lines = halls_of(tracks.values()), halls_of(laid.values())
+    areas = scenery.platform_areas([geometry(e) for e in osm if e["type"] == "way" and e["tags"].get("railway") == "platform"
+                                    and e["id"] not in conf.get("skipPlatforms", [])], [*main_lines, *main_deep])
+    deep_areas = scenery.beside(areas, deep_lines)
+    # All that stands in a hall, which is as wide as this, and the land that lies on its roof
+    room = np.vstack([shapely.get_coordinates(shapely.segmentize(g, 4)) for g in [*deep_lines, *deep_areas]]) if deep_lines else None
+    rest = [t for t in tracks.values() if t is not ref]
+    roof = scenery.hall_roof(scenery.tunnels(ref, rest, dem, STEP, hall, room)[0]).buffer(1.5 * FINE_CELL) if hall.any() else None
+
     def ground(x, y):
         """DEM, levelled to just under the rails beside the track. At bridges it is only
         lowered, so roads and rivers keep their depth but abutments never cover the rails."""
@@ -976,7 +990,10 @@ def main():
         z = np.where(hidden | (d > 8), z, np.minimum(z, mains_z[i] - 0.75 + 2 * np.maximum(d - 5, 0)))
         # The land stays above a tunnel, where it is thin near the ends.
         d, i = dug_tree.query(p)
-        return np.where(hidden & (d < 9), np.maximum(z, all_z[dug[i]] + scenery.CROWN + 0.8), z)
+        z = np.where(hidden & (d < 9), np.maximum(z, all_z[dug[i]] + scenery.CROWN + 0.8), z)
+        if roof is None:
+            return z
+        return np.where(shapely.contains_xy(roof, x, y), np.maximum(z, zref[ref_tree.query(p)[1]] + scenery.CROWN + 0.8), z)
 
     # Near terrain, in chunks of 500 m.
     around = np.array([[a, b] for a in (-NEAR, 0, NEAR) for b in (-NEAR, 0, NEAR)])
@@ -1015,22 +1032,13 @@ def main():
     (tmp / "far.bin").write_bytes(pack.bundle({"first": first}, [data]))
 
     buildings, slabs, overpasses, halls = [], [], [], []
-    lines = [line for t in tracks.values() for line in in_the_open(t)]
-    clearance = unary_union([line.buffer(2.2) for line in lines])
-    main_lines, lines = lines, [line for t in laid.values() for line in in_the_open(t)]
-    # In a hall below ground there are platforms too, which nothing on the land has to mind.
-    halls_of = lambda some: [LineString(t["q"][a:b]) for t in some for inside in [t["tunnel"] & (hall[ref_tree.query(t["q"])[1]])]
-                             for a, b in np.flatnonzero(np.diff(np.concatenate([[0], inside, [0]]))).reshape(-1, 2) if b - a > 1] if hall.any() else []
-    main_deep, deep_lines = halls_of(tracks.values()), halls_of(laid.values())
+    clearance = unary_union([line.buffer(2.2) for line in main_lines])
     # Tracks plus platforms: structures crossing the line are open underneath here.
     corridor = unary_union([line.buffer(11) for line in lines])
-    areas = scenery.platform_areas([geometry(e) for e in osm if e["type"] == "way" and e["tags"].get("railway") == "platform"
-                                    and e["id"] not in conf.get("skipPlatforms", [])], [*main_lines, *main_deep])
     if "platformReach" in conf:
         # Those of a hall below ground are drawn in full on the map.
-        deep = [a for a in areas if any(line.distance(a) < 6 for line in deep_lines)]
-        near = [a for a in areas if a not in deep and min(line.distance(a) for line in main_lines) < 100]
-        areas = [*deep, *scenery.reach_out(near, main_lines, conf["platformReach"])]
+        near = [a for a in areas if a not in deep_areas and min(line.distance(a) for line in main_lines) < 100]
+        areas = [*deep_areas, *scenery.reach_out(near, main_lines, conf["platformReach"])]
     # Those that are not on the map are described by hand, beside a main track and away from the others.
     for w in conf.get("platforms", []):
         along = tracks[w["track"]]["q"]
@@ -1123,8 +1131,7 @@ def main():
     decks = [scenery.outline(d) for d in road_decks]
     crossings = scenery.crossings(osm, geometry, main_lines, lines, tree, all_z, ground, ways) if sides else []
     crossed = [scenery.outline(c) for c in crossings]
-    room = np.vstack([*[np.array(line.coords) for line in deep_lines], *[np.array(p["p"]) for p in platforms if "hall" in p]]) if deep_lines else None
-    bores, dark = scenery.tunnels(ref, [t for t in tracks.values() if t is not ref], ground, STEP, hall, room)
+    bores, dark = scenery.tunnels(ref, rest, ground, STEP, hall, room)
     print(f"tunnels {dark}")
     footprints = [Polygon(b["p"]).buffer(0) for b in buildings]
     wider = corridor.buffer(30)
@@ -1135,7 +1142,7 @@ def main():
     low = unary_union([over, *scenery.low_over(road_decks, tree, all_z, 10.5)]) if conf["look"].get("wires") == "modern" else structures
     # Paths have wires of their own where they leave the tracks.
     wired = {**tracks, **paths}
-    masts, hung, ended = scenery.supports(ref, wired, low, [*near_line, *piers, *crossed], shapes, lines, STEP, conf.get("wireReach", 15), road_decks, steel, halls, conf.get("longBridge", 200))
+    masts, hung, ended = scenery.supports(ref, wired, low, [*near_line, *piers, *crossed], shapes, lines, STEP, conf.get("wireReach", 15), road_decks, hall, steel, halls, conf.get("longBridge", 200))
     rail_blocks += scenery.crossbeams(masts, ref, STEP, conf.get("longBridge", 200))
     bare = scenery.bare(masts, wired, tracks, ended, {k: project([v], [next(iter(stops.values()))[1]])[0, 1] for k, v in conf.get("unwired", {}).items()})
     fences = scenery.fences(lines, [*near_line, *shapes, *decks, *crossed], [scenery.outline(d) for d in rail_decks], ground)

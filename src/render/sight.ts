@@ -252,6 +252,7 @@ export interface Spot { s: number; place: Place; seen: number }
 export function trackside(sight: Sight, route: Route, near: number, masts: number[], toTrack: (x: number, y: number) => number): Spot {
   const first = Math.min(Math.max(masts.findIndex((m) => m > near), 1), masts.length - 1);
   let best: Spot | null = null;
+  let free = false;
   const here = route.position(near);
   if (sight.bore([here.x, here.y, 0])) {
     // In a tunnel there is only room against the wall.
@@ -279,6 +280,8 @@ export function trackside(sight: Sight, route: Route, near: number, masts: numbe
       const at = (): Place => [p.x + right[0] * side * away, p.y + right[1] * side * away, p.z + STAND];
       while (away < 40 && toTrack(at()[0], at()[1]) < CLEAR) away += 1;
       const place = at();
+      const clear = toTrack(place[0], place[1]) >= CLEAR;
+      if (!clear && best) continue; // tracks as far as it may go
       let [seen, all] = [0, 0];
       for (let ds = -160; ds <= 160; ds += 10) {
         const t = route.position(s + ds);
@@ -286,8 +289,8 @@ export function trackside(sight: Sight, route: Route, near: number, masts: numbe
         if (sight.clear(place, [t.x, t.y, t.z + 2.5])) seen++;
       }
       const spot = { s, place, seen: seen / all };
-      if (spot.seen > 0.95) return spot;
-      if (!best || spot.seen > best.seen) best = spot;
+      if (clear && spot.seen > 0.95) return spot;
+      if (!best || !free || spot.seen > best.seen) [best, free] = [spot, clear];
     }
   }
   return best!;

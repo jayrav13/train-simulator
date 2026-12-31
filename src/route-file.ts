@@ -75,6 +75,8 @@ export interface SquareFile {
   decks: Deck[];
   /** Abutments and piers: x, y, angle of the thin side, thickness, width, bottom, top, and 1 for a pier made of columns */
   blocks: [x: number, y: number, angle: number, thick: number, across: number, bottom: number, top: number, columns?: 1][];
+  /** Arches and lift spans that the line runs through; only squares that have any list them */
+  steel?: Steel[];
   /** Roads and paths across the rails. `gates` are the lowered arms, each [x, y, angle, length, height] from its post;
    *  `tracks` the pieces of track that lie in it, along the middle at the height of the rails. */
   crossings: (Deck & { tracks: [x: number, y: number, z: number][][]; gates: [x: number, y: number, angle: number, length: number, z: number][] })[];
@@ -98,6 +100,14 @@ export interface SquareFile {
   ground: [number, number, number][];
   /** `low` is the lowest ground under a tree. Each chunk: x, y and number of trees. */
   trees: { low: number; chunks: [number, number, number][] };
+}
+export interface Steel {
+  kind: 'arch' | 'lift';
+  /** Where the span begins and ends, at the height of the rails */
+  ends: [x: number, y: number, z: number][];
+  /** From its middle to either side, and from the rails to its top, or that of its towers, m */
+  half: number;
+  high: number;
 }
 /** Prism from height z to top */
 export interface Building {

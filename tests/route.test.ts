@@ -29,9 +29,13 @@ describe.each(REGIONS)('$name', ({ id, coaches, lines }) => {
 
     it.each(both)('agrees with the mileposts going %s', (way) => {
       const { mileposts } = routes[way].data;
-      const [a, b] = [mileposts[0], mileposts.at(-1)!];
+      // Near Newark two railroads' miles meet, and the numbers start again.
+      const restart = mileposts.findIndex((m, i) => i > 0 && Math.sign(m.mile - mileposts[i - 1].mile) !== Math.sign(mileposts.at(-1)!.mile - mileposts[0].mile));
+      expect(restart > 0).toBe(id === 'newark');
+      const run = restart < 0 ? mileposts : [mileposts.slice(0, restart), mileposts.slice(restart)].sort((a, b) => b.length - a.length)[0];
+      const [a, b] = [run[0], run.at(-1)!];
       const metresPerMile = (b.s - a.s) / Math.abs(a.mile - b.mile);
-      expect(Math.abs(metresPerMile / 1609.34 - 1)).toBeLessThan(id === 'maryland' ? 0.01 : 0.005); // few markers there, and one 67 m out
+      expect(Math.abs(metresPerMile / 1609.34 - 1)).toBeLessThan({ maryland: 0.01, newark: 0.025 }[id as string] ?? 0.005); // few markers there, and some 67 and 130 m out
     });
 
     it.each(both)('has platforms long enough for the train going %s', (way) => {
@@ -75,8 +79,9 @@ describe.each(REGIONS)('$name', ({ id, coaches, lines }) => {
   describe('scripted run on a clear line', () => {
     it.each(both)('goes %s end to end, with and without the middle stop, within limits', (way) => {
       const route = routes[way];
-      const [first, middle, last] = route.data.stations;
-      for (const stops of [[last], [middle, last]]) {
+      const [first, ...rest] = route.data.stations;
+      const [middle, last = middle] = rest;
+      for (const stops of middle === last ? [[last]] : [[last], [middle, last]]) {
         const t = new Train(route, consist, first.mark);
         let top = 0;
         for (const stop of stops) {

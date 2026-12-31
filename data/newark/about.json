@@ -1,0 +1,9 @@
+{
+  "railway": "Northeast Corridor",
+  "tracks": "Tracks 2 and 3 are the ones trains use here: track 2 towards New York and track 3 towards Newark, both beside the platforms. The line crosses the Passaic on Dock Bridge and the Hackensack on the new Portal North Bridge. Their places, spans and widths are real; how high the towers of Dock Bridge and the arches of Portal North stand is estimated, and so is the climb to Portal North, from the published 50 feet of clearance above the river. Other tracks and switches are drawn, but nothing uses them.",
+  "invented": "Most trains that stop at Secaucus are really NJ Transit commuter trains, which this simulator does not have; Amtrak’s run through.",
+  "signals": "The signals at Dock, Rea, Hudson, Swift, Portal and Lack stand where the map has them.",
+  "wires": "Supports stand every 80 m or so, closer to or further from a bridge as needed, in the style the Pennsylvania Railroad built here. Only the two main tracks have wires.",
+  "missing": "working switches, wires over the other tracks, the roofs over the platforms at Newark Penn, Dock Bridge opening for ships, PATH trains, NJ Transit’s own trains, the line on to New York",
+  "owners": "Amtrak, NJ Transit, PATH or Siemens"
+}

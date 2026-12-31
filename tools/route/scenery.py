@@ -27,6 +27,7 @@ LANE = 3.5
 CROWN = 7.2  # top of a tunnel above the rails
 WALL = 2.7  # from the middle of a track to the wall of a tunnel
 SUPPORT = 80.0  # overhead line support spacing
+TRUSS = 9.0  # room above the rails inside a lift span, as in src/render/steel.ts
 TREE_REACH = 350.0
 TREE_CLEAR = 13.5  # no trunks closer to a track than this
 FENCE = 12.3  # from the nearest track
@@ -75,8 +76,22 @@ def footprint(b):
     return translate(rotate(box(-along / 2, -across / 2, along / 2, across / 2), angle, origin=(0, 0), use_radians=True), x, y)
 
 
-def rail_bridges(tracks, dem, step, directions):
+def rail_bridges(tracks, dem, step, directions, steel=()):
     decks, blocks = [], []
+    # Arches and lift spans carry the tracks from end to end, with nothing below.
+    spans = unary_union([LineString([p[:2] for p in t["ends"]]).buffer(t["half"], cap_style="flat").buffer(-1) for t in steel])
+    lines = [(LineString(t["q"]), t) for t in tracks.values()]
+    index = STRtree([line for line, _ in lines])
+
+    def in_the_way(b):
+        """A pier must not stand on a track that passes far below."""
+        shape = footprint(b)
+        for k in index.query(shape.buffer(2.3), "intersects"):
+            line, t = lines[k]
+            at = min(int(round(line.project(shape.centroid) / step)), len(t["z"]) - 1)
+            if t["z"][at] < b[6] - 1.5 and line.distance(shape) < 2.3:
+                return True
+        return shape.intersects(spans)
     # Girders stand outside the outermost tracks.
     outer = {directions["north"]: [0, 1], directions["south"]: [1, 0]}
     for ref, t in tracks.items():
@@ -101,6 +116,15 @@ def rail_bridges(tracks, dem, step, directions):
                 i = round(k * (len(at) - 1) / n)
                 if z[i] - low[i] > 3:
                     blocks.append(block(*xy[i], d[i], 3.6, 1.2, low[i] - 1, under[i]))
+    blocks = [b for b in blocks if not in_the_way(b)]
+    # Arches rest on a pier at each end, shared where two meet.
+    feet = {}
+    for t in steel:
+        if t["kind"] == "arch":
+            d = unit(np.subtract(t["ends"][1], t["ends"][0])[None, :2])[0]
+            feet.update({tuple(p): (d, t["half"]) for p in t["ends"]})
+    for (x, y, z), (d, half) in feet.items():
+        blocks.append(block(x, y, d, 2 * half + 1.5, 3.0, float(dem(np.array([x]), np.array([y]))[0]) - 1, z - DECK - RAIL_DEPTH + 0.05))
     return decks, blocks
 
 
@@ -631,7 +655,45 @@ def low_over(roads, tree, rail_z, room):
     return out
 
 
-def supports(ref, tracks, structures, solid, platforms, lines, step, reach, roads):
+def long_bridges(ref, step, limit):
+    """Where the track is on a bridge too long for the wires to span, so that their poles must stand on it."""
+    on = np.concatenate([[0], ref["bridge"].astype(int), [0]])
+    out = np.zeros(len(ref["q"]), bool)
+    for a, b in zip(np.flatnonzero(np.diff(on) == 1), np.flatnonzero(np.diff(on) == -1)):
+        out[a:b] = (b - a) * step > limit
+    return out
+
+
+def crossbeams(masts, ref, step, limit):
+    """Beams below the deck of a long bridge that carry the poles beside it."""
+    high = long_bridges(ref, step, limit)
+    out = []
+    for s, x, y, dx, dy, z, right, left, *_ in masts:
+        if high[min(int(s / step), len(high) - 1)]:
+            o = (right + left) / 2
+            out.append(block(x - dy * o, y + dx * o, (dx, dy), left - right + 1.2, 1.0, z - DECK - RAIL_DEPTH, z - 1.15))
+    return out
+
+
+def r(a, n=2):
+    return np.round(np.asarray(a, float), n).tolist()
+
+
+def steelwork(wanted, project, ref):
+    """Arches and lift spans that the line runs through, from region.json: ends of each span at the height of the rails,
+    half its width, and how high it stands above them."""
+    out, tree = [], cKDTree(ref["q"])
+    for w in wanted:
+        a, b = project(*zip(w["from"], w["to"]))
+        n = w.get("spans", 1)
+        ends = [a + (b - a) * k / n for k in range(n + 1)]
+        level = [float(ref["z"][tree.query(p)[1]]) for p in ends]
+        for k in range(n):
+            out.append({"kind": w["kind"], "ends": [r([*ends[k], level[k]]), r([*ends[k + 1], level[k + 1]])], "half": w["half"], "high": w["high"]})
+    return out
+
+
+def supports(ref, tracks, structures, solid, platforms, lines, step, reach, roads, steel=(), halls=(), limit=200):
     """Places for overhead line supports: [s, x, y, dx, dy, z, right pole, left pole, track offsets...].
     Offsets are metres to the left of the player track. Also those without poles: [s, height of what they hang from]."""
     hung = []
@@ -641,12 +703,14 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
     clear, tight = STRtree([*solid, *platforms]), STRtree(solid)
     all_lines = unary_union(lines)
     rows, last = [], -1e9
+    high = long_bridges(ref, step, limit)
+    spans = [LineString([p[:2] for p in t["ends"]]).buffer(t["half"], cap_style="flat") for t in steel if t["kind"] == "lift"]
     for s in np.arange(20, (len(q) - 5) * step, SUPPORT):
         best = None
         # Only where there is no other room do poles stand on a platform.
         for inside, shift in [(where, k) for where in (clear, tight) for k in sorted(np.arange(-8, 9), key=abs)]:
             i = int(s / step) + int(shift)
-            if not 1 <= i < len(q) - 1 or i * step < last + 35 or any(t["bridge"][min(i, len(t["bridge"]) - 1)] for t in tracks.values()):
+            if not 1 <= i < len(q) - 1 or i * step < last + 35 or (not high[i] and any(t["bridge"][min(i, len(t["bridge"]) - 1)] for t in tracks.values())):
                 continue
             n = left(d[i])
             offsets = []
@@ -674,6 +738,14 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
                 continue
             best = [i * step, *q[i], *d[i], z[i], *poles, *offsets]
             break
+        i = int(s / step)
+        above = next((TRUSS - 0.4 for p in spans if p.contains(Point(q[i]))), None)
+        above = above or next((deck - z[i] for p, deck in halls if p.contains(Point(q[i]))), None)
+        if best is None and above:
+            # Inside a lift span they hang from the top of it, and below a station hall from its floor.
+            offsets = [float((t["q"][np.hypot(*(t["q"] - q[i]).T).argmin()] - q[i]) @ left(d[i])) for t in tracks.values()]
+            best = [i * step, *q[i], *d[i], z[i], min(offsets) - WALL, max(offsets) + WALL, *offsets]
+            hung.append([round(i * step, 1), round(float(above), 2)])
         if best is None and len(low):
             # Below a long road bridge they hang from it.
             i = int(s / step)
@@ -753,6 +825,19 @@ def platform_areas(outlines, lines):
         strips.append(max((edge.buffer(w, single_sided=True) for w in (EDGE_WIDTH, -EDGE_WIDTH)), key=lambda x: x.centroid.distance(track)))
     whole = unary_union(strips).buffer(0.3, join_style="mitre").buffer(-0.3, join_style="mitre")
     return areas + [g for g in getattr(whole, "geoms", [whole]) if not g.is_empty]
+
+
+def reach_out(areas, lines, far):
+    """Join platforms mapped in pieces, and carry those mapped up to this far from a main track on to it."""
+    whole = unary_union(areas).buffer(0.8, join_style="mitre").buffer(-0.8, join_style="mitre")
+    out = []
+    for a in getattr(whole, "geoms", [whole]):
+        for line in lines:
+            if PLATFORM_GAP + 0.2 < a.distance(line) < far:
+                a = a.union(a.buffer(far, cap_style="flat", join_style="mitre").intersection(line.buffer(far))).buffer(0.05).buffer(-0.05)
+        # The new edge must not run on past the ends of the old one.
+        out.append(max(getattr(a, "geoms", [a]), key=lambda g: g.area))
+    return out
 
 
 def slices(shape, line, step=12):

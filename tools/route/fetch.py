@@ -76,6 +76,27 @@ def photo(name: str, bounds: tuple[float, float, float, float], size: tuple[int,
     return save(name, f"{PHOTO_URL}?{q}", magic=(b"\xff\xd8\xff",))
 
 
+def sharp(name: str, bounds: tuple[float, float, float, float], side: int) -> str:
+    """A large square photo in four quarters, as the server often runs out of time over a whole one."""
+    if (CACHE / name).exists():
+        return f"cached {name}"
+    x0, y0, x1, y1 = bounds
+    half, w, h = side // 2, (x1 - x0) / 2, (y1 - y0) / 2
+    whole, parts = Image.new("RGB", (side, side)), []
+    for i in (0, 1):
+        for j in (0, 1):
+            part = f"{name[:-4]}.{i}{j}.jpg"
+            photo(part, (x0 + i * w, y1 - (j + 1) * h, x0 + (i + 1) * w, y1 - j * h), (half, half))
+            whole.paste(Image.open(CACHE / part), (i * half, j * half))
+            parts.append(CACHE / part)
+    tmp = (CACHE / name).with_suffix(".part")
+    whole.save(tmp, "JPEG", quality=92)
+    tmp.rename(CACHE / name)
+    for part in parts:
+        part.unlink()
+    return f"joined {name}"
+
+
 def fetch_far() -> str:
     """One coarse photo of the whole area, in pieces, as the server leaves most of a single large one black."""
     name, res, piece = "photo_far.jpg", CONF["photoRes"], 800
@@ -113,7 +134,7 @@ def fetch_photos(blocks: list[tuple[int, int]], origin: tuple[float, float]) -> 
     def one(b: tuple[int, int]) -> str:
         x, y = origin[0] + b[0] * 1000, origin[1] + b[1] * 1000
         area = (x, y, x + 1000, y + 1000)
-        return "\n".join([photo(f"photo_{b[0]}_{b[1]}.jpg", area, (4000, 4000)),
+        return "\n".join([sharp(f"photo_{b[0]}_{b[1]}.jpg", area, 4000),
                           photo(f"nir_{b[0]}_{b[1]}.jpg", area, (1000, 1000), "3,0,1")])
     with ThreadPoolExecutor(6) as ex:
         far = ex.submit(fetch_far)

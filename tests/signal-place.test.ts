@@ -28,7 +28,7 @@ describe.each(REGIONS)('signals in $name', ({ id }) => {
       }
     }
     // Where the track is between others, there is no room for a post right beside it.
-    expect(hanging > 0).toBe(id === 'bay-area' || (id === 'maryland' && way === 'north'));
+    expect(hanging > 0).toBe(id === 'bay-area' || id === 'newark' || (id === 'maryland' && way === 'north'));
   });
 });
 

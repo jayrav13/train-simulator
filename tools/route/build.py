@@ -36,6 +36,7 @@ MAX_GRADE = 0.025
 SIDE_REACH = 120.0  # side tracks are drawn this far from the main ones
 MAX_SHIFT = 1.5  # furthest the smoothed track may move from the OSM line
 CHUNK, CELL, FAR_CELL = 500, 5, 50  # terrain chunk size, near and far grid spacing
+ALONG = CONF.get("along", "lat")  # what rises all the way from the first station: "lat", or "lon" for a line that runs east
 SQUARE = 1000  # everything beside the track is stored, and loaded, in squares of this size
 QUALITY = 75  # of the aerial photos
 SMALL = 256  # pixels a side of a chunk's photo for the middle distance
@@ -62,6 +63,23 @@ def geometry(way):
     return project([p["lat"] for p in way["geometry"]], [p["lon"] for p in way["geometry"]])
 
 
+def straighten(ways):
+    """Put points that are out of order on the map back in order, where a track doubles back on itself."""
+    def turns(w, i):
+        if not 0 < i < len(w["nodes"]) - 1:
+            return False
+        a, b = np.diff(geometry({"geometry": w["geometry"][i - 1:i + 2]}), axis=0)
+        return a @ b < -0.9 * np.hypot(*a) * np.hypot(*b)
+    for w in ways:
+        for _ in range(10):
+            i = next((i for i in range(1, len(w["nodes"]) - 2) if turns(w, i)), None)
+            if i is None:
+                break
+            print(f"track {w['id']} doubles back at node {w['nodes'][i]}: put in order")
+            for of in (w["nodes"], w["geometry"]):
+                of[i], of[i + 1] = of[i + 1], of[i]
+
+
 def chainage(p):
     return np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
 
@@ -82,7 +100,7 @@ def stitch(ways):
     loose = [n for n, c in ends.items() if c == 1]
     if len(loose) != 2:
         raise SystemExit(f"track is not one continuous line: {len(loose)} loose ends")
-    lat = {n: p["lat"] for w in left for n, p in zip(w["nodes"], w["geometry"])}
+    lat = {n: p[ALONG] for w in left for n, p in zip(w["nodes"], w["geometry"])}
     at = min(loose, key=lat.get)
     while left:
         w = next((w for w in left if at in (w["nodes"][0], w["nodes"][-1])), None)
@@ -100,14 +118,14 @@ def stitch(ways):
 
 def follow(ways, line, wanted):
     """A main track as a path through the rail network, for lines where track numbers change on the
-    way. `wanted` lists the track number to follow up to each latitude, south to north."""
+    way. `wanted` lists the track number to follow up to each latitude, south to north (or longitude, west to east, as `along` says)."""
     def numbered(w, ref):
         if w["tags"].get("name") == ref:
             return True  # a siding has a name instead of a number
         return w["tags"].get("railway:track_ref") == ref and re.search(CONF.get("names", f"^{re.escape(line)}$"), w["tags"].get("name", ""))
 
     def cost(w):
-        lat = np.mean([p["lat"] for p in w["geometry"]])
+        lat = np.mean([p[ALONG] for p in w["geometry"]])
         return 1 if numbered(w, next(ref for limit, ref in wanted if lat < limit)) else 6
 
     at, joins = {}, {}
@@ -120,7 +138,7 @@ def follow(ways, line, wanted):
             joins.setdefault(b, []).append((a, w, c))
 
     def end(ref, pick):
-        return pick((p["lat"], n) for w in ways if numbered(w, ref) for p, n in zip(w["geometry"], w["nodes"]))[1]
+        return pick((p[ALONG], n) for w in ways if numbered(w, ref) for p, n in zip(w["geometry"], w["nodes"]))[1]
 
     start, goal = end(wanted[0][1], min), end(wanted[-1][1], max)
     # Steps between nodes, so that the path never turns sharply at a switch.
@@ -243,6 +261,7 @@ def chains(ways, used):
     return out
 
 
+PASS = 7.0  # between the rails of two tracks where one passes over the other
 LEAD = 18.0  # a track leaves another one this far before the mapped switch, in a smooth curve
 EASE = 7.0  # evens out bends over about this distance
 
@@ -272,11 +291,20 @@ def side_tracks(ways, mains, dem, main_z):
         whole = np.vstack([2 * fine[0] - fine[pad:0:-1], fine, 2 * fine[-1] - fine[-2:-pad - 2:-1]])
         return gaussian_filter(whole, (min(EASE, n / 5), 0))[pad:-pad]
 
+    def beyond(line, p):
+        """The switch is past the end of the modelled part of that track."""
+        at = nearest_on(line, p)[0]
+        return min(np.hypot(*(at - line[k])) for k in (0, -1)) < 0.01 and np.hypot(*(at - p)) > 2
+
     def lead_in(pts, line):
         """`pts` starts at a switch on `line`: begin a little earlier, along that track."""
         start, s = nearest_on(line, pts[0])
         total = chainage(line)
         ahead = scenery.unit(pts[min(len(pts) - 1, 1)] - pts[0])
+        # From a switch past the end of the line, a track that runs on is stretched back to the end, but one that
+        # comes back beside the line would be folded over itself (further off than 150 m the fold is not drawn).
+        if beyond(line, pts[0]) and 40 < ahead @ (start - pts[0]) < 150:
+            return pts
         point = lambda v: np.array([np.interp(v, total, line[:, k]) for k in (0, 1)])
         along = scenery.unit(point(min(s + 1, total[-1])) - point(max(s - 1, 0)))
         turn = along @ ahead
@@ -313,7 +341,7 @@ def side_tracks(ways, mains, dem, main_z):
     # Every end mapped as joining another track must do so.
     for (nodes, pts, _), curve in zip(found, curves):
         for end in (0, -1):
-            others = [t["q"] for t, own in zip(mains, main_nodes) if nodes[end] in own]
+            others = [t["q"] for t, own in zip(mains, main_nodes) if nodes[end] in own and not beyond(t["q"], curve[end])]
             others += [c for c, f in zip(curves, found) if f[0] is not nodes and nodes[end] in f[0]]
             gap = min((np.hypot(*(nearest_on(o, curve[end])[0] - curve[end])) for o in others), default=0)
             if gap > 0.3:
@@ -332,14 +360,31 @@ def side_tracks(ways, mains, dem, main_z):
         edge = np.array([np.argmin(np.hypot(*(middle - p).T) - np.diff(raw) / 2) for p in q])
         ground = gaussian_filter(dem(*q.T), 8, mode="nearest")
         near = far < SIDE_REACH
+        # Where it crosses a main track without being joined to it on the map, it runs above or below it.
+        passes = []
+        for t, own in zip(mains, main_nodes):
+            joined = [p for n, p in zip(nodes, pts) if n in own]
+            for p in shapely.get_coordinates(LineString(q).intersection(LineString(t["q"]))):
+                if all(np.hypot(*(p - j)) > 40 for j in [*joined, t["q"][0], t["q"][-1]]):
+                    m = int(np.hypot(*(q - p).T).argmin())
+                    passes.append((m, bool(bridges[edge[m]])))
         for a, b in np.flatnonzero(np.diff(np.concatenate([[0], near, [0]]))).reshape(-1, 2):
             if b - a < 3 or far[a:b].max() < 1:
                 continue
             bridge = np.array(bridges)[edge[a:b]]
             runs = np.flatnonzero(np.diff(np.concatenate([[0], bridge, [0]]))).reshape(-1, 2)
             # Level with the main tracks beside them, and at ground height further away.
-            w = np.clip((far[a:b] - 15) / 45, 0, 1)
+            level = CONF.get("levelTo", 15)
+            w = np.clip((far[a:b] - level) / 45, 0, 1)
             z = gaussian_filter(main_z[i[a:b]], 4, mode="nearest") * (1 - w) + ground[a:b] * w
+            for m, above in passes:
+                # On its own height where it passes, and back to the usual one over the next 180 m.
+                away = np.abs(np.arange(a, b) - m) * at[1]
+                rail, slope = main_z[i[m]], 0.02 * np.maximum(away - 30, 0)
+                free = np.maximum(ground[a:b], rail + PASS - slope) if above else np.minimum(ground[a:b], rail - PASS + slope)
+                u = np.clip((300 - away) / 180, 0, 1)
+                u = u * u * (3 - 2 * u)
+                z = z * (1 - u) + gaussian_filter(free, 4, mode="nearest") * u
             # A little lower than the main tracks, so that the two never flicker where they meet.
             out.append({"q": q[a:b], "z": z - 0.03, "bridge": bridge, "spans": [(float(m * STEP), float((n - 1) * STEP)) for m, n in runs if n - m > 1]})
     return out
@@ -454,9 +499,26 @@ def profile(q, away, dem):
     s = np.arange(len(q)) * STEP
     z = dem(q[:, 0], q[:, 1])
     ok = ~away & ~np.isnan(z)
-    z = np.interp(s, s[ok], z[ok])
+    # Where rails stand on a structure that is not marked as a bridge, like a station, the ground is not at them either.
+    for ends in CONF.get("raised", []):
+        a, b = sorted(nearest_s(q, project(*zip(*ends)))[:, 0])
+        ok &= (s < a) | (s > b)
+    known = CONF.get("heights", [])
+    at, up = s[ok], z[ok]
+    if known:
+        at = np.concatenate([at, nearest_s(q, project([k[0] for k in known], [k[1] for k in known]))[:, 0]])
+        up = np.concatenate([up, [k[2] for k in known]])
+        order = np.argsort(at)
+        at, up = at[order], up[order]
+    z = np.interp(s, at, up)
     spline = make_smoothing_spline(s, z, lam=3e6)
     return spline(s), spline.derivative()(s), z
+
+
+def place_of(tags):
+    """The place a signal belongs to. Some have only its number there as `ref`, like 2E, and the place as `name`."""
+    ref = tags.get("ref", "")
+    return tags.get("name", "").title() if re.fullmatch(r"\d+[A-Z]?", ref) else ref
 
 
 def signals(osm, tagged, north, q, hidden, conf):
@@ -473,11 +535,11 @@ def signals(osm, tagged, north, q, hidden, conf):
             continue
         faces = e["tags"].get("railway:signal:direction")
         with_way = faces == "forward"
-        way_north = way["geometry"][-1]["lat"] > way["geometry"][0]["lat"]
+        way_north = way["geometry"][-1][ALONG] > way["geometry"][0][ALONG]
         s, d = nearest_s(q, project([e["lat"]], [e["lon"]]))[0]
         if (faces == "both" or (with_way == way_north) == north) and d < 5 and 10 < s < len(q) * STEP - 100:
             here = project([e["lat"]], [e["lon"]])
-            name = e["tags"].get("ref") or next((k for k, p in homes.items() if np.hypot(*(p - here[0])) < 15), None)
+            name = place_of(e["tags"]) or next((k for k, p in homes.items() if np.hypot(*(p - here[0])) < 15), None)
             found[round(float(s), 1)] = {"name": name or "", "kind": "home" if name else "block", "source": "osm"}
     if missing := homes.keys() - {v["name"] for v in found.values()}:
         raise SystemExit(f"homes: no signal facing {heading} within 15 m of {', '.join(sorted(missing))}")
@@ -513,6 +575,14 @@ def direction(name, track, north, stops, stop_xy, mileposts, platforms, osm, ref
             near = nearest_s(q, np.array(pl["p"]))
             if near[:, 1].min() < 4 and abs(near[:, 0].mean() - s) < 300:
                 spans.append((near[:, 0].min(), near[:, 0].max()))
+        # One platform can be mapped in pieces, end to end.
+        whole = []
+        for a, b in sorted(spans):
+            if whole and a < whole[-1][1] + 5:
+                whole[-1] = (whole[-1][0], max(b, whole[-1][1]))
+            else:
+                whole.append((a, b))
+        spans = whole
         if len(spans) != 1:
             raise SystemExit(f"{stop}, {name}: expected one platform beside track {ref}, found {len(spans)}; " + "platforms here: " + "; ".join(
                 f"{pl['name']} {d:.1f} m from the track, middle {m - s:+.0f} m along" for pl in platforms
@@ -521,6 +591,10 @@ def direction(name, track, north, stops, stop_xy, mileposts, platforms, osm, ref
         a, b = spans[0]
         # A platform much shorter than the train is used to its end.
         mark = min([b, *(v["s"] for v in sites if (a + b) / 2 < v["s"] < b + 20)]) - (20 if b - a > 175 else 5)
+        # Closer to a signal in the platform, if the last coach would not fit otherwise.
+        ahead = [v["s"] for v in sites if (a + b) / 2 < v["s"] < b + 20]
+        if ahead and b - a > 175:
+            mark = min(max(mark, a + 20.7 + 26 * COACHES), min(ahead) - 10, max(mark, b - 20))
         # At the end of the track they stop short of the buffers, and start with the whole train in front of them.
         if b > length - 30:
             mark = length - BUFFERS
@@ -664,6 +738,7 @@ def main():
         list(ex.map(lambda f: print(f()), [fetch.fetch_osm, fetch.fetch_coarse, fetch.fetch_streets]))
     osm = json.loads((CACHE / "osm.json").read_text())["elements"]
     rails = [e for e in osm if e["type"] == "way" and e["tags"].get("railway") == "rail"]
+    straighten(rails)
     stops = conf["stations"]
     stop_xy = np.vstack([project([a], [b]) for a, b in stops.values()])
 
@@ -802,9 +877,30 @@ def main():
             errors.append("the stations' mileposts do not fit the track: " + ", ".join(f"{n} {w:.0f} m" for n, w in zip(names, wrong) if w > 100))
         ends = sorted(((0 - start) / slope, (len(q) * STEP - start) / slope))
         miles = {m: [start + slope * m] for m in range(int(np.ceil(ends[0])), int(ends[1]) + 1)}
-    mileposts = sorted(({"mile": m, "s": round(float(np.mean(v)), 1)} for m, v in miles.items()), key=lambda m: m["s"])
+    if "milesRestart" in conf:
+        # Two railroads' miles meet here, so a number can come twice. Each count is laid out from its own markers.
+        change = nearest_s(q, project(*zip(conf["milesRestart"])))[0, 0]
+        seen = {}
+        for e in osm:
+            if e["type"] == "node" and e["tags"].get("railway") == "milestone":
+                v, d = nearest_s(q, project([e["lat"]], [e["lon"]]))[0]
+                if d < 25 and 0 < v < len(q) * STEP - 10:
+                    seen.setdefault(bool(v > change), {}).setdefault(int(e["tags"]["railway:position"][3:]), []).append(v)
+        mileposts, gaps = [], []
+        for after, posts in seen.items():
+            known = sorted(posts)
+            at = [float(np.mean(posts[m])) for m in known]
+            slope = (at[-1] - at[0]) / (known[-1] - known[0]) if len(known) > 1 else -1609.34
+            count = [{"mile": m, "s": round(at[0] + slope * (m - known[0]), 1)} for m in range(known[0] - 20, known[-1] + 21)]
+            count = [m for m in count if 0 < m["s"] < len(q) * STEP - 10 and (m["s"] > change - 1) == after]
+            mileposts += count
+            gaps.append(abs(slope))
+        mileposts.sort(key=lambda m: m["s"])
+        gaps, loose = np.array(gaps), 0.025  # mile 8 stands about 130 m off, perhaps from before the line was moved
+    else:
+        mileposts = sorted(({"mile": m, "s": round(float(np.mean(v)), 1)} for m, v in miles.items()), key=lambda m: m["s"])
+        gaps = np.diff([m["s"] for m in mileposts])
     print("stations", stations)
-    gaps = np.diff([m["s"] for m in mileposts])
     print("milepost spacing", gaps.round())
     # Single markers can be misplaced (MP 54 is about 250 m off), but the total must agree.
     if abs(gaps.mean() / 1609.34 - 1) > loose or np.abs(gaps - 1609.34).max() > 300:
@@ -882,13 +978,16 @@ def main():
     first, data = pack.grid(dem(gx.ravel(), gy.ravel()).reshape(gx.shape))
     (tmp / "far.bin").write_bytes(pack.bundle({"first": first}, [data]))
 
-    buildings, slabs, overpasses = [], [], []
+    buildings, slabs, overpasses, halls = [], [], [], []
     lines = [line for t in tracks.values() for line in in_the_open(t)]
     clearance = unary_union([line.buffer(2.2) for line in lines])
     main_lines, lines = lines, [line for t in laid.values() for line in in_the_open(t)]
     # Tracks plus platforms: structures crossing the line are open underneath here.
     corridor = unary_union([line.buffer(11) for line in lines])
-    areas = scenery.platform_areas([geometry(e) for e in osm if e["type"] == "way" and e["tags"].get("railway") == "platform"], main_lines)
+    areas = scenery.platform_areas([geometry(e) for e in osm if e["type"] == "way" and e["tags"].get("railway") == "platform"
+                                    and e["id"] not in conf.get("skipPlatforms", [])], main_lines)
+    if "platformReach" in conf:
+        areas = scenery.reach_out(areas, main_lines, conf["platformReach"])
     # Those that are not on the map are described by hand, beside a main track and away from the others.
     for w in conf.get("platforms", []):
         along = tracks[w["track"]]["q"]
@@ -928,7 +1027,13 @@ def main():
             print(f"skipped building {e['id']}: on the track, not marked as an overpass")
             continue
         # A station concourse over the line: open below across the tracks, solid beside them.
-        deck = float(all_z[i[d.argmin()]]) + OVERPASS
+        rail = float(all_z[i[d.argmin()]])
+        # Where lines cross below it, the highest one counts.
+        below = shapely.contains_xy(shape.buffer(5), *every.T)
+        if below.any() and all_z[below].max() > rail + 2:
+            rail = float(all_z[below].max())
+        deck = rail + OVERPASS
+        halls.append((shape, deck))
         top = round(max(deck + 4, ground_z + height(t, area)), 1)
         overpasses.append(shape)
         for p in polygons(shape.intersection(corridor)):
@@ -951,7 +1056,8 @@ def main():
         platforms.append({"p": r(edge, 2), "wall": r(np.column_stack([level, low]), 2), **more})
 
     over = unary_union(overpasses)
-    rail_decks, rail_blocks = scenery.rail_bridges(laid, dem, STEP, conf["directions"])
+    steel = scenery.steelwork(conf.get("steel", []), project, ref)
+    rail_decks, rail_blocks = scenery.rail_bridges(laid, dem, STEP, conf["directions"], steel)
     ways = json.loads((CACHE / "streets.json").read_text())["elements"]
     road_decks, road_blocks = scenery.road_bridges(osm, geometry, lines, tree, all_z, dem, OVERPASS, over, ways, np.column_stack([every, all_z])[inside])
     decks = [scenery.outline(d) for d in road_decks]
@@ -968,7 +1074,8 @@ def main():
     low = unary_union([over, *scenery.low_over(road_decks, tree, all_z, 10.5)]) if conf["look"].get("wires") == "modern" else structures
     # Paths have wires of their own where they leave the tracks.
     wired = {**tracks, **paths}
-    masts, hung = scenery.supports(ref, wired, low, [*near_line, *piers, *crossed], shapes, lines, STEP, conf.get("wireReach", 15), road_decks)
+    masts, hung = scenery.supports(ref, wired, low, [*near_line, *piers, *crossed], shapes, lines, STEP, conf.get("wireReach", 15), road_decks, steel, halls, conf.get("longBridge", 200))
+    rail_blocks += scenery.crossbeams(masts, ref, STEP, conf.get("longBridge", 200))
     bare = scenery.bare(masts, wired, tracks, {k: project([v], [next(iter(stops.values()))[1]])[0, 1] for k, v in conf.get("unwired", {}).items()})
     fences = scenery.fences(lines, [*near_line, *shapes, *decks, *crossed], [scenery.outline(d) for d in rail_decks], ground)
     painted, marks, walks = streets.streets(ways, geometry, lines, [scenery.outline(d) for d in rail_decks], shapes, crossed)
@@ -1026,6 +1133,8 @@ def main():
         put("platforms", p, p["p"])
     for d in rail_decks + road_decks:
         put("decks", d, edges(d))
+    for t in steel:
+        put("steel", t, np.array(t["ends"])[:, :2])
     for b in bores:
         put("tunnels", b, edges(b))
     for c in crossings:
@@ -1053,6 +1162,7 @@ def main():
         low, data = pack.trees(mine, k[0] * SQUARE, k[1] * SQUARE)
         body = pack.bundle({
             **{n: squares.get(k, {}).get(n, []) for n in ("buildings", "platforms", "decks", "blocks", "crossings", "fences", "tunnels")},
+            **({"steel": squares[k]["steel"]} if "steel" in squares.get(k, {}) else {}),
             **paved.get(k, {"streets": [], "marks": [], "walks": [], "rows": [], "kerbs": []}),
             "ground": [[*c, first] for c, (first, _) in zip(own, stored)],
             "trees": {"low": low, "chunks": [[*c, n] for c, n in zip(spots.tolist(), counts.tolist())]},

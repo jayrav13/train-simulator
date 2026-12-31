@@ -15,6 +15,7 @@ import { depth, tunnels } from './tunnels';
 import { markings } from './streets';
 import { track } from './track';
 import { Trees } from './trees';
+import { steel } from './steel';
 import { soak } from './wet';
 import type { Square } from './world-file';
 
@@ -65,7 +66,7 @@ export class World {
 
     const { square: size, squares } = file.world;
     const makers = [
-      (s: Square, at: [number, number]) => ground.make(s, at), markings(file), cars(file), bridges(), tunnels(line.tunnels), platforms(file), fences, buildings(ground), (s: Square) => trees.make(s),
+      (s: Square, at: [number, number]) => ground.make(s, at), markings(file), cars(file), bridges(), steel(), tunnels(line.tunnels), platforms(file), fences, buildings(ground), (s: Square) => trees.make(s),
     ];
     this.sections = new Sections([
       ...[...track({ file, line }), ...wires.stretches, ...buffers({ file, line })].map(({ centre, make }) => this.part(

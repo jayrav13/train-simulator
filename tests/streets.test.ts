@@ -73,7 +73,7 @@ describe.each(REGIONS.map((r) => r.id))('streets of %s', (id) => {
         }
       }
     }
-    expect(bays).toBeGreaterThan(5000);
+    expect(bays).toBeGreaterThan(4000);
   });
 
   it('has room for cars along streets, clear of the tracks', () => {

@@ -70,7 +70,7 @@ export function make(data: WorldData): Landmark {
       if (!made || Math.hypot(eye.x - centre.x, eye.z - centre.z) > AWAKE) return;
       setClocks();
       greet ??= greeter(made.flaps, tracks);
-      greet(performance.now() / 1000, sim);
+      return greet(performance.now() / 1000, sim);
     },
   };
 }

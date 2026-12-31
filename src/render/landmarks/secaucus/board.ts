@@ -130,19 +130,20 @@ export class Board {
   /** The player's train has gone: its row leaves like any other. */
   depart(t: number) { if (this.own) this.leave(t); }
 
-  /** Keep the board going; `t` is seconds. Draws only while flaps are turning, about twelve times a second. */
-  update(t: number) {
+  /** Keep the board going; `t` is seconds. Draws only while flaps are turning, about twelve times a second, and says when it did. */
+  update(t: number): boolean {
     if (t > this.nextLeave && !this.own) this.leave(t);
     if (t > this.nextTip) {
       this.tip = (this.tip + 1) % TIPS.length;
       this.say(TIPS[this.tip], t);
     }
-    if (!this.busy) return;
+    if (!this.busy) return false;
     const tick = Math.floor(t * 12);
-    if (tick === this.drawn) return;
+    if (tick === this.drawn) return false;
     this.drawn = tick;
     this.busy = this.draw(t);
     this.texture.needsUpdate = true;
+    return true;
   }
 
   /** Returns whether any flap is still turning. */

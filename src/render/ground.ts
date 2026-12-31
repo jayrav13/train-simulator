@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { RouteFile } from '../route-file';
 import { addressOf, type WorldData } from './load';
-import { share } from './free';
+import { keepOnCard, share } from './free';
 import { toScene, type Making } from './geometry';
 import { corners, EDGE, paint, PLACE, split } from './streets';
 import { HOLE, mouthsOf } from './tunnels';
@@ -13,8 +13,12 @@ const UNLOAD = 1700;
 const AT_ONCE = 4;
 /** Beyond that a small photo stands in for the sharp one, out to here, m. */
 const SMALL = [4200, 4800];
+/** A photo that did not arrive is asked for again after so many seconds, each time later, and then no more until the camera comes back here or the browser is online again. */
+const AGAIN = [3, 10, 30, 90, 270];
 /** Drawn streets give way to those in the photo between these distances, as cars and shadows matter less there, m */
 const STREETS = [260, 600];
+/** Their pictures go to the graphics card when the edge of their chunk is this near, m: about 2 s before the first can be seen, at 125 mph and 2x */
+const PAVE = 800;
 
 interface Chunk {
   key: string;
@@ -26,12 +30,15 @@ interface Chunk {
   base: THREE.Texture;
   photo: THREE.Texture | null;
   small: THREE.Texture | null;
-  /** Where the streets are, while the square it belongs to is loaded */
+  /** Where the streets are, once the camera is near and while the square it belongs to is loaded */
   streets: { value: THREE.Texture };
+  /** The picture for that, until the camera is near */
+  painted: THREE.Texture | null;
+  /** The sharp one is on its way, and the small one */
   loading: boolean;
-  /** The small one is on its way, or missing */
   fetching?: boolean;
-  failed?: boolean;
+  /** Those that did not arrive: how often, and when to ask again, ms */
+  lost: { [kind in 'photo' | 'small']?: { times: number; again: number } };
 }
 
 /** Regular grids of the same size share their triangles and texture coordinates. */
@@ -309,23 +316,30 @@ export class Ground {
   private readonly mouths: ReturnType<typeof mouthsOf>;
   private busy = 0;
   private closed = false;
-  /** Whether every chunk near the camera has its sharp photo */
+  /** Whether something looks different since this was last set to false */
+  changed = false;
+  /** Whether every chunk near the camera has its sharp photo and its streets */
   sharp = false;
   private readonly size: number;
   private readonly byKey = new Map<string, Chunk>();
   private readonly layouts: Layouts = new Map();
-  /** For each chunk, the triangles of the coarse land that it replaces, and where they are in its index */
+  /** For each chunk, the triangles of the coarse land that it replaces, and where they are in the index of `gaps` */
   private readonly stopgaps = new Map<string, { at: number; index: number[] }>();
+  /** The part of the coarse land where chunks come and go. It is apart from the rest because changing a short list was measured to hold up a frame less than changing the same few triangles in one of 52 MB. Why is not known for sure, as only what changed is sent either way. */
+  private readonly gaps: THREE.Mesh;
 
   static async create(data: WorldData, renderer: THREE.WebGLRenderer) {
     const anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
     const url = URL.createObjectURL(data.photo);
     const coarse = await load(url, anisotropy);
     URL.revokeObjectURL(url);
-    return new Ground(data, coarse, anisotropy);
+    const ground = new Ground(data, coarse, anisotropy, (t) => renderer.initTexture(t));
+    // Not before: each copy of it that is made asks for the picture to be sent once more.
+    ground.give(coarse);
+    return ground;
   }
 
-  private constructor({ region, file, line, far }: WorldData, private readonly coarse: THREE.Texture, private readonly anisotropy: number) {
+  private constructor({ region, file, line, far }: WorldData, private readonly coarse: THREE.Texture, private readonly anisotropy: number, private readonly send: (t: THREE.Texture) => void = () => {}) {
     this.region = region;
     this.file = file;
     this.mouths = mouthsOf({ file, line });
@@ -343,39 +357,49 @@ export class Ground {
       const centre = toScene((kx + 0.5) * chunk, (ky + 0.5) * chunk, 0);
       const streets = { value: this.none as THREE.Texture };
       const entry: Chunk = {
-        key: `${kx}_${ky}`, centre, material: material(base, this.detail, streets, chunk), cell: cells[i], base, streets, photo: null, small: null, loading: false,
+        key: `${kx}_${ky}`, centre, material: material(base, this.detail, streets, chunk), cell: cells[i], base, streets, painted: null, photo: null, small: null, loading: false, lost: {},
       };
       this.chunks.push(entry);
       this.byKey.set(entry.key, entry);
     });
 
-    const g = grid(this.layouts, f.nx, f.ny, f.cell, far);
-    const all = g.getIndex()!.array;
-    const always: number[] = [];
-    const under = new Map<string, number[]>();
+    // Nothing else has a grid of this size to share.
+    const g = grid(new Map(), f.nx, f.ny, f.cell, far);
+    const all = g.getIndex()!.array as Uint32Array;
+    let always = 0;
+    let at = 0;
     for (let i = 0; i < all.length; i += 6) {
       const [k, j] = [all[i] % f.nx, Math.floor(all[i] / f.nx)];
       const key = `${Math.floor((f.x0 + (k + 0.5) * f.cell) / chunk)}_${Math.floor((f.y0 + (j + 0.5) * f.cell) / chunk)}`;
-      let list = always;
-      if (this.byKey.has(key)) {
-        if (!under.has(key)) under.set(key, []);
-        list = under.get(key)!;
+      if (!this.byKey.has(key)) {
+        all.copyWithin(always, i, i + 6);
+        always += 6;
+        continue;
       }
-      for (let a = 0; a < 6; a++) list.push(all[i + a]);
+      if (!this.stopgaps.has(key)) this.stopgaps.set(key, { at: 0, index: [] });
+      this.stopgaps.get(key)!.index.push(...all.subarray(i, i + 6));
     }
-    let at = always.length;
-    for (const [key, index] of under) {
-      this.stopgaps.set(key, { at, index });
-      at += index.length;
+    for (const s of this.stopgaps.values()) {
+      s.at = at;
+      at += s.index.length;
     }
     const index = new Uint32Array(at);
-    index.set(always);
     for (const s of this.stopgaps.values()) index.set(s.index, s.at);
-    g.setIndex(new THREE.BufferAttribute(index, 1));
+    g.setIndex(new THREE.BufferAttribute(all.slice(0, always), 1));
     this.far = new THREE.Mesh(g, material(part(f.x0, f.y0, (f.nx - 1) * f.cell, (f.ny - 1) * f.cell), this.detail, { value: this.none }, chunk));
     // Slightly low, so small mismatches along the seam stay hidden.
     this.far.position.copy(toScene(f.x0, f.y0, -0.3));
+    const between = new THREE.BufferGeometry();
+    for (const [name, a] of Object.entries(g.attributes)) between.setAttribute(name, a);
+    between.setIndex(new THREE.BufferAttribute(index, 1).setUsage(THREE.DynamicDrawUsage));
+    this.gaps = new THREE.Mesh(between, this.far.material);
+    this.far.add(this.gaps);
+    keepOnCard(this.far);
+    globalThis.addEventListener?.('online', this.online);
   }
+
+  /** What was lost while the connection was down is worth asking for at once. */
+  private readonly online = () => { for (const c of this.chunks) c.lost = {}; };
 
   /** Every material, whether in use now or not */
   get materials() { return this.chunks.map((c) => c.material); }
@@ -384,7 +408,7 @@ export class Ground {
   private fill(key: string, on: boolean) {
     const s = this.stopgaps.get(key);
     if (!s) return;
-    const index = this.far.geometry.getIndex()!;
+    const index = this.gaps.geometry.getIndex()!;
     if (on) (index.array as Uint32Array).set(s.index, s.at);
     else index.array.fill(0, s.at, s.at + s.index.length);
     index.addUpdateRange(s.at, s.index.length);
@@ -421,11 +445,12 @@ export class Ground {
       const mesh = new THREE.Mesh(this.opened(cut ? walled(whole, n, c.cell, cut[2]) : whole, n, x0, y0), c.material);
       mesh.position.set(c.centre.x - this.size / 2, 0, c.centre.z + this.size / 2);
       mesh.receiveShadow = true;
-      this.fill(key, false);
+      // Only once it is in the scene, as it may wait outside for its programs: there would be a hole until then.
+      mesh.addEventListener('added', () => { this.fill(key, false); });
       yield mesh;
     }
     for (const done of paint(square, at, this.file)) {
-      if (done) this.byKey.get(done.key)!.streets.value = done.texture;
+      if (done) this.byKey.get(done.key)!.painted = done.texture;
       yield;
     }
   }
@@ -441,10 +466,12 @@ export class Ground {
   private unpave(c: Chunk) {
     if (c.streets.value !== this.none) c.streets.value.dispose();
     c.streets.value = this.none;
+    c.painted = null; // the graphics card never had it
   }
 
   dispose() {
     this.closed = true;
+    globalThis.removeEventListener?.('online', this.online);
     this.detail.dispose();
     for (const c of this.chunks) {
       c.base.dispose();
@@ -453,8 +480,16 @@ export class Ground {
       if (c.photo) this.unload(c.photo);
     }
     this.none.dispose();
-    this.coarse.dispose();
-    (this.coarse.image as ImageBitmap).close();
+    this.unload(this.coarse);
+  }
+
+  /**
+   * Put a photo on the graphics card and let go of the one in the page, which takes as much memory again. It cannot be
+   * sent a second time: afterwards nothing may ask for that, as `needsUpdate`, `clone` and other filters or edges do.
+   */
+  private give(photo: THREE.Texture) {
+    this.send(photo);
+    (photo.image as ImageBitmap).close();
   }
 
   private unload(t: THREE.Texture) {
@@ -503,28 +538,56 @@ export class Ground {
     }
   }
 
+  /** Send the picture of the streets of the nearest chunk that comes close, one in each frame. Tells whether one was left to send. */
+  private pave(eye: THREE.Vector3) {
+    let next: Chunk | null = null;
+    let best = PAVE;
+    for (const c of this.chunks) {
+      if (!c.painted) continue;
+      const [dx, dz] = [c.centre.x - eye.x, c.centre.z - eye.z].map((d) => Math.max(Math.abs(d) - this.size / 2, 0));
+      const d = Math.hypot(dx, dz);
+      if (d < best) { best = d; next = c; }
+    }
+    if (!next?.painted) return false;
+    this.send(next.painted);
+    next.streets.value = next.painted;
+    next.painted = null;
+    this.changed = true;
+    return true;
+  }
+
+  private wear(c: Chunk, photo: THREE.Texture) {
+    c.material.map = photo;
+    this.changed = true;
+  }
+
   /** Load sharp photos around the camera, nearest first, and drop those left behind. */
   update(eye: THREE.Vector3) {
     let next: Chunk | null = null;
     let best = LOAD;
-    let waiting = false;
+    let waiting = this.pave(eye);
     let blurred: Chunk | null = null;
     let rough = SMALL[0];
+    const now = performance.now();
+    const due = (lost?: { again: number }) => !lost || now >= lost.again;
     for (const c of this.chunks) {
       const d = Math.hypot(c.centre.x - eye.x, c.centre.z - eye.z);
       if (c.photo && d > UNLOAD) {
-        c.material.map = c.small ?? c.base;
+        this.wear(c, c.small ?? c.base);
         this.unload(c.photo);
         c.photo = null;
       }
       if (c.small && d > SMALL[1]) {
-        c.material.map = c.base;
+        this.wear(c, c.base);
         this.unload(c.small);
         c.small = null;
       }
-      if (!c.small && !c.fetching && d < rough) { rough = d; blurred = c; }
-      if (!c.photo && !c.failed && d < LOAD) waiting = true;
-      if (!c.photo && !c.loading && d < best) { best = d; next = c; }
+      if (d > UNLOAD) delete c.lost.photo;
+      if (d > SMALL[1]) delete c.lost.small;
+      if (!c.small && !c.fetching && d < rough && due(c.lost.small)) { rough = d; blurred = c; }
+      // A trip does not wait for what failed once.
+      if (!c.photo && !c.lost.photo && d < LOAD) waiting = true;
+      if (!c.photo && !c.loading && d < best && due(c.lost.photo)) { best = d; next = c; }
     }
     this.sharp = !waiting;
     // One start per frame keeps uploads from bunching together.
@@ -533,17 +596,28 @@ export class Ground {
     else if (blurred) void this.fetchSmall(blurred);
   }
 
+  /** A photo did not arrive. A file that is not there at all looks the same, so the tries come to an end. */
+  private miss(c: Chunk, kind: 'photo' | 'small', error: unknown) {
+    if (this.closed) return;
+    const times = (c.lost[kind]?.times ?? 0) + 1;
+    const pause = AGAIN[times - 1] ?? Infinity;
+    c.lost[kind] = { times, again: performance.now() + pause * 1000 };
+    console.warn(`No ${kind === 'small' ? 'small' : 'aerial'} photo for ${c.key}, try ${times}. ${pause < Infinity ? `Again in ${pause} s` : 'Not asking again'}`, error);
+  }
+
   private async fetchSmall(c: Chunk) {
     c.fetching = true;
     this.busy++;
     try {
       const small = await load(addressOf(this.region, `photo/${c.key}.small.webp`), this.anisotropy);
       if (this.closed) { this.unload(small); return; }
+      this.give(small);
       c.small = small;
-      if (!c.photo) c.material.map = small;
+      if (!c.photo) this.wear(c, small);
       c.fetching = false;
     } catch (e) {
-      console.error(`No small photo for ${c.key}`, e);
+      c.fetching = false;
+      this.miss(c, 'small', e);
     } finally {
       this.busy--;
     }
@@ -555,13 +629,13 @@ export class Ground {
     try {
       const photo = await load(addressOf(this.region, `photo/${c.key}.webp`), this.anisotropy);
       if (this.closed) { this.unload(photo); return; }
+      this.give(photo);
       c.photo = photo;
-      c.material.map = c.photo;
+      this.wear(c, photo);
       c.loading = false;
     } catch (e) {
-      // Leave it marked as loading so a missing file is not requested every frame.
-      c.failed = true;
-      console.error(`No aerial photo for ${c.key}`, e);
+      c.loading = false;
+      this.miss(c, 'photo', e);
     } finally {
       this.busy--;
     }

@@ -157,6 +157,21 @@ export class Picture {
   /** A new trip begins. */
   begin() { this.guard.begin(); }
 
+  /** Make the programs that draw something, before it is in the scene. The promise is kept when they are ready. */
+  compile(object: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera): Promise<unknown> {
+    const { renderer } = this;
+    const before = renderer.getRenderTarget();
+    // They differ by where the picture goes.
+    renderer.setRenderTarget(this.hdr);
+    try {
+      return renderer.compileAsync(object, camera, scene);
+    } catch {
+      return Promise.resolve(); // Drawing it will fail too, and says which object it is.
+    } finally {
+      renderer.setRenderTarget(before);
+    }
+  }
+
   /** Match the canvas. */
   resize() {
     const { width, height } = this.renderer.domElement;
@@ -166,7 +181,8 @@ export class Picture {
     this.levels.forEach((t, i) => t.setSize(half(width, i + 1), half(height, i + 1)));
   }
 
-  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+  /** Says whether it worked. If not, the last picture stays on the screen. */
+  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera): boolean {
     const { renderer, hdr, open: [a, b], levels } = this;
     const draw = (quad: FullScreenQuad, to: THREE.WebGLRenderTarget | null) => {
       renderer.setRenderTarget(to);
@@ -179,7 +195,7 @@ export class Picture {
       renderer.render(scene, camera);
     });
     renderer.autoClear = false;
-    if (!drawn) return; // The last picture stays on the screen.
+    if (!drawn) return false;
 
     const o = uniforms(this.occlusion);
     const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
@@ -211,5 +227,6 @@ export class Picture {
     }
     draw(this.finish, null);
     renderer.autoClear = true;
+    return true;
   }
 }

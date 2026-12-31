@@ -14,6 +14,7 @@ import { SignalsView } from './render/signals-view';
 import { buriedIn } from './render/tunnels';
 import { StopMarker } from './render/stop-marker';
 import { Sky } from './render/sky';
+import { Still } from './render/still';
 import { TrainView } from './render/train-view';
 import { soak } from './render/wet';
 import { World, type Attempt } from './render/world';
@@ -73,7 +74,8 @@ async function main() {
     return p;
   };
 
-  const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' });
+  // Only a finished picture is put on the canvas (`Picture`), which needs no depth there.
+  const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance', depth: false });
   renderer.shadowMap.enabled = true;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   document.querySelector('#view')!.append(renderer.domElement);
@@ -136,7 +138,7 @@ async function main() {
       models ?? loadModels(),
     ]);
     models = trains;
-    const world = await World.create(data, renderer);
+    const world = await World.create(data, renderer, (o) => picture.compile(o, scene, camera));
     scene.add(world.group);
     world.resize(renderer.domElement.height);
     const { supports, sides, under } = data.line;
@@ -451,6 +453,11 @@ async function main() {
   addEventListener('resize', resize);
   resize();
 
+  /** While the trip stands still, only what changes is drawn. */
+  const still = new Still();
+  // Whatever the player does may change the picture, such as a setting. Before anything else hears of it.
+  for (const event of ['resize', 'keydown', 'click', 'input', 'change', 'wheel', 'focus', 'pageshow', 'visibilitychange']) addEventListener(event, () => still.wake(), { capture: true, passive: true });
+
   let last = performance.now();
   let fps = 60;
 
@@ -510,14 +517,15 @@ async function main() {
     const { world } = place;
     attempt('stop marker', () => marker.update(sim, camera.position));
     attempt('sky', () => sky.update(train.rail, camera.position, train.time, world.depth(camera.position)));
-    world.update(camera.position, cameras.subject, sim, attempt);
+    if (world.update(camera.position, cameras.subject, loading.open, sim, attempt)) still.wake();
     const horn = running && keyboard.holding('KeyF');
     hud.update(sim, fps, { horn, bell: run.listener.bell, rate: clock.rate });
     if (running) log.watch(hud.shown, real);
     signalPanel.update(sim);
     attempt('map', () => lineMap.update(real, covered));
     sound(attempt, sounds, () => cues.next(clock.rate), () => (running ? listener.next(ear(), horn, world.bells.values(), clock.rate) : null));
-    picture.render(scene, camera);
+    // Behind the loading page it is drawn too: that puts everything on the graphics card.
+    if (still.needs(running || loading.open, camera, now) && !picture.render(scene, camera)) still.wake();
   };
   renderer.setAnimationLoop(frame);
   // Chrome can stop drawing a tab without calling it hidden, and the last horn would go on.
@@ -532,7 +540,7 @@ async function main() {
         get world() { return run!.sim; },
         get train() { return run!.sim.train; },
         fit: misfits,
-        cameras, sounds, lineMap, renderer, camera, scene, picture, sky,
+        cameras, sounds, lineMap, renderer, camera, scene, picture, sky, still,
         /**
          * Let the scripted driver finish the trip while timing every frame, including the graphics
          * card's work, which the browser's own frame rate hides. Runs `rate` times faster than life,
@@ -548,6 +556,7 @@ async function main() {
           const rows: { s: number; ms: number; calls: number; triangles: number }[] = [];
           while (!sim.score?.result && !sim.atEnd && run!.sim === sim && performance.now() < end) {
             const start = performance.now();
+            still.wake(); // Every frame counts here.
             frame(last + (rate * 1000) / 60);
             gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
             const { calls, triangles } = renderer.info.render;

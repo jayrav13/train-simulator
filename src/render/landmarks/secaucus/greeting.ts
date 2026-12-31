@@ -51,6 +51,6 @@ export function greeter(board: Board, tracks: Tracks) {
         [state, rushed] = ['idle', false];
       }
     }
-    board.update(t);
+    return board.update(t);
   };
 }

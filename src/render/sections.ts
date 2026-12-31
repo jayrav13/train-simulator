@@ -1,3 +1,6 @@
+/** What a part gives when it can only go on in a later frame, as it waits for the graphics card */
+export const WAIT = 'wait';
+
 /** A part of the world that is there only while the camera is near. */
 export interface Part {
   /** From the camera, given in scene coordinates, m */
@@ -7,7 +10,7 @@ export interface Part {
   /** Fetch what it is made from, if that is not here yet */
   load?(): Promise<void>;
   /** Put it in the world, pausing often */
-  make(): Generator<void>;
+  make(): Generator<void | typeof WAIT>;
   /** Take it away again, also when only partly made */
   leave(): void;
 }
@@ -21,7 +24,7 @@ const RETRY = 3000;
 interface Entry {
   part: Part;
   state: 'away' | 'loading' | 'loaded' | 'making' | 'here';
-  work: Generator<void> | null;
+  work: Generator<void | typeof WAIT> | null;
   distance: number;
   retryAt: number;
 }
@@ -62,10 +65,11 @@ export class Sections {
       if (!e) return;
       e.work ??= e.part.make();
       e.state = 'making';
-      if (e.work.next().done) {
+      const { done, value } = e.work.next();
+      if (done) {
         e.state = 'here';
         e.work = null;
-      }
+      } else if (value === WAIT) return;
     } while (this.now() < end);
   }
 

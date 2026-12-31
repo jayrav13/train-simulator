@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { Sections, type Part } from '../src/render/sections';
+import { Sections, WAIT, type Part } from '../src/render/sections';
 
 /** Parts 1 km apart along a line, each made in three steps that take 1 ms. */
 function line(count: number, reach = 2500) {
@@ -81,4 +81,20 @@ it('drops what arrives after the train has gone, and asks again for what was los
   sections.work(100);
   expect([...there].sort((a, b) => a - b)).toEqual([13, 14, 15, 16, 17]);
   expect(sections.failures).toBe(0);
+});
+
+it('goes on in the next frame where a part waits for the graphics card', () => {
+  let steps = 0;
+  const waits: Part = {
+    reach: 10, distance: () => 0, leave: () => {},
+    *make() { for (; steps < 3; steps++) yield WAIT; },
+  };
+  const sections = new Sections([waits], () => 0);
+  sections.plan(0, 0);
+  for (let frame = 0; frame < 3; frame++) {
+    sections.work(100);
+    expect(steps).toBe(frame);
+  }
+  sections.work(100);
+  expect(sections.share(0, 0)).toBe(1);
 });

@@ -118,6 +118,18 @@ it('rings the bell and crossing bells only when due', () => {
   expect(strikes(listen(s, 5), 'bell')).toHaveLength(10);
 });
 
+it('rings the bell at its own pace when the trip runs faster', () => {
+  const s = setup(60, 2000);
+  s.listener.bell = true;
+  let rung = 0;
+  // A little over five real seconds at 2x
+  for (let i = 0; i < 306; i++) {
+    for (let k = 0; k < 16; k++) s.train.step();
+    rung += s.listener.next(beside(s.train), false, [], 2).strikes.filter((x) => x.kind === 'bell').length;
+  }
+  expect(rung).toBe(10);
+});
+
 describe('on a whole trip', () => {
   it.each(REGIONS)('stays within bounds in $name', (region) => {
     const [journey] = journeys(region);

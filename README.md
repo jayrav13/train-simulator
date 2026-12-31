@@ -47,7 +47,7 @@ A region's world loads around the train as it runs: about 4 km each way, in squa
 | 1 / 2 / 3 | Chase, front, trackside camera |
 | Mouse drag, wheel | Orbit and zoom the chase camera. It moves by itself if a building or bridge hides the locomotive |
 | L | Autopilot on / off, also from the menu. Any driving key takes over. Career trips it drives are not saved |
-| Esc | Menu (pauses the run): autopilot, Career, other trips, Settings with sounds and weather, and Help with the debug log. Inside Settings or Help it goes back a page |
+| Esc | Menu (pauses the run): autopilot, speed of the trip (1x, 1.5x or 2x), Career, other trips, Settings with sounds and weather, and Help with the debug log. Inside Settings or Help it goes back a page |
 | G | Details: motors, air pressures, rail and direction |
 | N | Main menu: start another trip |
 | C | Career: every finished trip and the top score on each line, with export and import |
@@ -67,6 +67,10 @@ Short cues for alarms, countdown ticks, lever clicks, signal changes and arrival
 ## Trips
 
 The main menu has two modes. Open is just driving, from any station towards either end of the line, with no timetable or score; its addresses have `pattern=open`. In Career you can run between any two stations of a region, either way: `local` stops at each station between, `express` runs past them. Nothing about a trip is written by hand. `src/sim/plan.ts` works out the timetable from the track, limits and train, plus the train ahead and signals held at stop; `PLAN` in `src/sim/config.ts` holds the rules. Stations and lines are in each region's `network.json`, with permanent ids. In New Jersey northbound trains use track 1 and southbound trains track 4; in the Bay Area they use tracks 1 and 2. The route build works out signals, stop marks and limits for each direction.
+
+## Trip speed
+
+The menu runs a trip at 1x, 1.5x or 2x, at any moment. `src/sim/clock.ts` hands the simulation more of the same fixed steps, so the same controls at the same steps give exactly the same trip. Levers, messages, countdowns and cues keep real time. Such trips are scored and saved like any other; a new trip starts at 1x.
 
 ## Score
 

@@ -22,10 +22,10 @@ import { stationOf, tidy, type Journey } from './network';
 import { prepare, regionOf, REGIONS, type Region } from './regions';
 import { wayOf, type Rails, type RouteFile } from './route-file';
 import type { RailCondition } from './sim/adhesion';
+import { Clock, RATES, STALL } from './sim/clock';
 import { SCORE } from './sim/config';
 import { Driver } from './sim/driver';
 import { Simulation } from './sim/simulation';
-import { DT } from './sim/train';
 import { Career } from './ui/career';
 import { CareerPage } from './ui/career-page';
 import { DoneScreen, TurnScreen } from './ui/done';
@@ -169,7 +169,8 @@ async function main() {
     hud.begin();
     log.begin(sim);
     if (auto) sim.autopilot = new Driver(sim.train, sim.next);
-    owed = 0;
+    // A new trip starts at normal speed.
+    clock = new Clock(() => sim.step());
     run = { sim, view, leader, signals, marker, group, choice, cues: new Cues(sim), listener: new Listener(sim, covers.map(({ at, half }) => {
       const [s] = route.locate([at]);
       return [s - half, s + half];
@@ -194,7 +195,7 @@ async function main() {
     turned: boolean;
   };
   let run = null as Run | null;
-  let owed = 0;
+  let clock = new Clock(() => {});
   /** Kept from trip to trip */
   let rail: RailCondition = 'dry';
 
@@ -247,6 +248,9 @@ async function main() {
   const look = (m: CameraMode) => () => { cameras.mode = m; };
   const RAILS = ['dry', 'wet', 'leaves'] as const;
   const weather = [...document.querySelectorAll<HTMLInputElement>('#menu [name=rail]')];
+  const speeds = [...document.querySelectorAll<HTMLInputElement>('#menu [name=rate]')];
+  for (const [i, input] of speeds.entries()) input.addEventListener('change', () => { clock.rate = RATES[i]; });
+  const showSpeed = () => { for (const [i, input] of speeds.entries()) input.checked = RATES[i] === clock.rate; };
   /** The settings on their page of the menu, and in short on its first page */
   const showSettings = () => {
     const now = run?.sim.train.rail ?? rail;
@@ -265,7 +269,7 @@ async function main() {
     showSettings();
     hud.say({ dry: 'Dry rail', wet: 'Wet rail: less grip', leaves: 'Leaves on the rail: very little grip' }[train.rail]);
   };
-  const showMenu = () => { showSettings(); showLog(); menus.openMenu(); };
+  const showMenu = () => { showSpeed(); showSettings(); showLog(); menus.openMenu(); };
   /** For what the menu leads to: it makes way. */
   const leave = (action: () => void) => () => { menus.closeMenu(); action(); };
   const setAuto = (on: boolean) => {
@@ -392,13 +396,6 @@ async function main() {
 
   let last = performance.now();
   let fps = 60;
-  const advance = (seconds: number) => {
-    owed += seconds;
-    while (owed >= DT) {
-      run!.sim.step();
-      owed -= DT;
-    }
-  };
 
   /** The camera, as the place to listen from */
   const ear = () => {
@@ -410,8 +407,6 @@ async function main() {
   const frame = (now: number) => {
     const real = (now - last) / 1000;
     last = now;
-    // After a stall, slow the simulation down rather than jump.
-    const dt = Math.min(real, 0.1);
     if (real > 0) fps += (1 / real - fps) * 0.05;
     if (!run || !place) return sounds.run(null);
     const { sim, view, leader, signals } = run;
@@ -425,8 +420,9 @@ async function main() {
     }
     const running = !paused && !held && !loading.open && !menus.reading && !chooser.open && !done.open && !turn.open && !careerPage.open;
     if (running) {
-      if (!sim.autopilot) keyboard.update(dt);
-      advance(dt);
+      // Levers move under a held key as fast as ever.
+      if (!sim.autopilot) keyboard.update(Math.min(real, STALL));
+      clock.pass(real);
       if (sim.autopilot && sim.overshot && Math.abs(train.speed) < 0.01) {
         setAuto(false);
         hud.say(`Autopilot off: it ran past ${sim.next.name} and cannot back up`, 6);
@@ -445,22 +441,22 @@ async function main() {
       run.reported = true;
       finish(run);
     }
-    view.update(owed);
+    view.update(clock.owed);
     if (leader) {
       leader.group.visible = sim.traffic !== null;
-      if (sim.traffic) leader.update(owed);
+      if (sim.traffic) leader.update(clock.owed);
     }
     signals.update();
-    cameras.update(train, view, owed);
+    cameras.update(train, view, clock.owed, clock.rate);
     run.marker.update(sim, camera.position);
     sky.update(train.rail, camera.position, train.time, place.world.depth(camera.position));
     place.world.update(camera.position, cameras.subject);
     const horn = running && keyboard.holding('KeyF');
-    hud.update(sim, fps, { horn, bell: run.listener.bell });
+    hud.update(sim, fps, { horn, bell: run.listener.bell, rate: clock.rate });
     if (running) log.watch(hud.shown, real);
     signalPanel.update(sim);
-    for (const cue of run.cues.next()) sounds.play(cue);
-    sounds.run(running ? run.listener.next(ear(), horn, place.world.bells.values()) : null);
+    for (const cue of run.cues.next(clock.rate)) sounds.play(cue);
+    sounds.run(running ? run.listener.next(ear(), horn, place.world.bells.values(), clock.rate) : null);
     picture.render(scene, camera);
   };
   renderer.setAnimationLoop(frame);
@@ -520,7 +516,7 @@ async function main() {
           const { sim } = run!;
           const before = sim.autopilot;
           sim.autopilot ??= (skippers.get(sim) ?? skippers.set(sim, new Driver(sim.train, sim.next)).get(sim)!);
-          advance(seconds);
+          clock.advance(seconds);
           sim.autopilot = before;
         },
       },

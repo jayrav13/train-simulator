@@ -88,19 +88,20 @@ export class Hud {
     this.messageUntil = performance.now() + seconds * 1000;
   }
 
-  /** What it says now, by part, for the debug log. */
+  /** What it says now, by part, for the debug log. The speed of the trip is always there, so that a log says what it began with. */
   get shown(): Record<string, string> {
     const text = (key: string, frame = key) => (this.out[frame].hidden ? '' : this.out[key].textContent);
     return {
       'track limit': text('limit'), 'signal limit': text('cabLimit'), 'next limit': text('next'), cab: text('cab'),
       message: text('alarm'), advice: text('slowText', 'slow'), hint: text('hint'),
       countdown: this.out.ack.hidden ? '' : 'acknowledge the signal', score: text('scoreNote') === 'Too rough' ? 'Too rough' : '',
+      'trip speed': text('rate'),
     };
   }
 
-  private advice({ advice, penalty }: Safety) {
+  private advice({ advice, penalty }: Safety, rate: number) {
     const a = penalty ? null : advice;
-    this.countdown('slow', a && a.left !== null ? { left: a.left, total: a.total } : null);
+    this.countdown('slow', a && a.left !== null ? { left: a.left, total: a.total } : null, rate);
     this.out.slow.hidden = !a;
     if (!a) return;
     this.out.slow.classList.toggle('enough', a.enough);
@@ -108,16 +109,17 @@ export class Hud {
     this.set('slowText', adviceText(a));
   }
 
-  private countdown(key: 'ack' | 'slow', time: Countdown | null) {
+  /** Counts the seconds the player really has, which are fewer when the trip runs faster. */
+  private countdown(key: 'ack' | 'slow', time: Countdown | null, rate: number) {
     this.out[key].hidden = !time;
-    this.out[key].classList.toggle('urgent', !!time && time.left < 2);
+    this.out[key].classList.toggle('urgent', !!time && time.left / rate < 2);
     if (!time) return;
-    this.set(`${key}Left`, `${time.left.toFixed(1)} s`);
+    this.set(`${key}Left`, `${(time.left / rate).toFixed(1)} s`);
     this.out[`${key}Bar`].style.width = `${(time.left / time.total) * 100}%`;
   }
 
   /** The score the trip is heading for, with whatever is costing points, and its parts for the menu. */
-  private score({ score, train, calls, assisted }: Simulation) {
+  private score({ score, train, calls, assisted }: Simulation, rate: number) {
     this.out.scoring.hidden = !score;
     this.out.scoreParts.hidden = !score || score.result !== null;
     if (!score) return;
@@ -125,7 +127,7 @@ export class Hud {
     this.out.scoring.classList.toggle('over', result !== null);
     this.set('score', result ? '' : String(total(points)));
     this.set('scoreLabel', result ? 'Driving on' : assisted ? 'Not saved' : 'Heading for');
-    if (score.rough) this.roughUntil = train.time + 1;
+    if (score.rough) this.roughUntil = train.time + rate;
     const rough = train.time < this.roughUntil;
     const slow = late > 0.5;
     this.set('scoreNote', result ? 'Not scored' : rough ? 'Too rough' : `${duration(late)} ${slow ? 'late' : 'in hand'}`);
@@ -137,8 +139,11 @@ export class Hud {
   /** Stops made or missed when last looked at */
   private stops = 0;
 
-  update(sim: Simulation, fps: number, { horn, bell }: { horn: boolean; bell: boolean }) {
-    this.score(sim);
+  /** `rate`: how much faster than life the trip runs. What the screen says stays as long as ever. */
+  update(sim: Simulation, fps: number, { horn, bell, rate }: { horn: boolean; bell: boolean; rate: number }) {
+    this.score(sim, rate);
+    this.set('rate', `${rate}x`);
+    this.out.fast.classList.toggle('on', rate !== 1);
     const { train, safety } = sim;
     const { route, controls: c, front, rear, speed } = train;
     const mph = Math.abs(speed) / MPH;
@@ -163,8 +168,8 @@ export class Hud {
           : wait ? (held.kind === 'end' ? 'End of the line: this signal stays red' : 'Signal at stop: wait for it to clear') : '');
     this.out.alarm.dataset.kind = safety.penalty ? 'penalty' : safety.alarm && !dealtWith ? 'alarm' : 'info';
 
-    this.countdown('ack', safety.pending);
-    this.advice(safety);
+    this.countdown('ack', safety.pending, rate);
+    this.advice(safety, rate);
 
     const next = route.nextLimitChange(front);
     this.set('next', next ? `${next.mph} mph in ${distance(next.s - front)}` : 'no change ahead');
@@ -215,7 +220,7 @@ export class Hud {
     this.set('loco', brakes.cylinder[0].toFixed(0));
     this.set('main', brakes.main.toFixed(0));
     // Slips are often a few milliseconds long, so keep the lamp lit for a moment.
-    if (train.vehicles.some((u) => u.slipping)) this.slipUntil = train.time + 0.6;
+    if (train.vehicles.some((u) => u.slipping)) this.slipUntil = train.time + 0.6 * rate;
     this.out.slip.classList.toggle('on', train.time < this.slipUntil);
     this.out.horn.classList.toggle('on', horn);
     this.out.bell.classList.toggle('on', bell);

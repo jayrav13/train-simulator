@@ -160,6 +160,7 @@ dd { margin: 0; text-align: right; }
 .lamps span { display: none; padding: 4px 10px; border-radius: 6px; font-size: 13px; font-weight: 600; color: #111; background: #cfe3f1; }
 .lamps .on { display: block; }
 .lamps .warn { background: #ffb02e; }
+.lamps .fast { white-space: nowrap; color: #fff; background: #1f5f8f; }
 /* The compressor often runs and needs nothing done, so it shows only with the pressures. */
 #bottom:has(#details[hidden]) [data-hud=compressor] { display: none; }
 /* One piece with the desk below it */

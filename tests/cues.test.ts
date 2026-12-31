@@ -26,6 +26,17 @@ const listen = (sim: Heard, seconds: number, change: (t: number) => void) => {
   }
   return out;
 };
+/** The same, with a trip that runs faster: a picture then covers more of its time. */
+const listenAt = (rate: number, sim: Heard, seconds: number, change: (t: number) => void) => {
+  const cues = new Cues(sim);
+  const out: Cue[] = [];
+  for (let i = 1; i <= seconds * 60; i++) {
+    sim.time = (i / 60) * rate;
+    change(sim.time);
+    out.push(...cues.next(rate));
+  }
+  return out;
+};
 const count = (cues: Cue[], cue: Cue) => cues.filter((c) => c === cue).length;
 
 it('is silent when nothing happens', () => {
@@ -67,6 +78,17 @@ it('keeps reminding a driver who is too fast, until they brake', () => {
   sim.safety.alarm = null;
   const out = listen(sim, 20, (t) => { sim.safety.alarm = 'track-speed'; sim.train.controls.brake = t > 9 ? 0.6 : 0; });
   expect(count(out, 'over')).toBe(5);
+});
+
+it('keeps its pace when the trip runs faster', () => {
+  const fast = quiet();
+  // Reminders every 2 real seconds
+  expect(count(listenAt(2, fast, 9, () => { fast.safety.alarm = 'track-speed'; }), 'over')).toBe(5);
+  const waiting = quiet();
+  // 8 seconds of the trip are 4 real ones, so 4 seconds of ticks, the last two faster.
+  const out = listenAt(2, waiting, 3.9, (t) => { waiting.safety.pending = { left: 8 - t, total: 8 }; });
+  expect(count(out, 'tick')).toBeLessThanOrEqual(3);
+  expect(count(out, 'hurry')).toBe(3);
 });
 
 it('gives a soft notice to brake, then ticks only near the end', () => {

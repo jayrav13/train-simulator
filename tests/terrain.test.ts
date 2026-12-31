@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { REGIONS } from '../src/regions';
+import { surface } from '../src/render/streets';
 import { CROWN, HOLE, mouthsOf } from '../src/render/tunnels';
 import { readRegion } from './world';
 
@@ -37,6 +38,28 @@ describe.each(REGIONS)('$name', ({ id }) => {
             if (above > -0.4) buried.push(`track ${ref} s=${i * file.step} ${above.toFixed(2)}`);
           }
         }
+      }
+    }
+    expect(buried).toEqual([]);
+  });
+
+  it('keeps the ground below the rails of side tracks, also beside and below higher tracks', () => {
+    // Beyond the ends of a line nothing is seen.
+    const seen = file.tracks[file.main];
+    const beyond = (x: number, y: number) => [0, seen.x.length - 1].some((i) => Math.hypot(seen.x[i] - x, seen.y[i] - y) < 400);
+    const at = new Map(squares.map((s, i) => [file.world.squares[i].slice(0, 2).join('_'), surface(s, [file.world.squares[i][0], file.world.squares[i][1]], file)]));
+    const size = file.world.square;
+    const buried: string[] = [];
+    for (const [n, t] of line.sides.entries()) {
+      for (let i = 1; i < t.x.length - 1; i++) {
+        if (below(t.x[i], t.y[i]) || beyond(t.x[i], t.y[i])) continue;
+        const [dx, dy] = [(t.x[i] - t.x[i - 1]) / file.step, (t.y[i] - t.y[i - 1]) / file.step];
+        const over = [-0.7, 0, 0.7].map((o) => {
+          const [x, y] = [t.x[i] - dy * o, t.y[i] + dx * o];
+          const [kx, ky] = [Math.floor(x / size), Math.floor(y / size)];
+          return (at.get(`${kx}_${ky}`)?.(x - kx * size, y - ky * size) ?? -Infinity) - t.z[i];
+        });
+        if (Math.max(...over) > 0.1) buried.push(`side ${n} at ${t.x[i].toFixed(0)}, ${t.y[i].toFixed(0)}: ${Math.max(...over).toFixed(2)} m`);
       }
     }
     expect(buried).toEqual([]);

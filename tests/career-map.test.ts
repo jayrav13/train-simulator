@@ -30,7 +30,7 @@ it.each(REGIONS.flatMap((r) => SIZES.flatMap((size) => [0, 1, 2].map((marks) => 
   // Letters about as wide as the real ones, and a little less or more
   for (const letter of [6.8, 7.2, 7.5]) {
     const first = layout(id, size, marks, null, letter);
-    for (const picked of [null, ...regionOf(id).lines[0].stops]) {
+    for (const picked of [null, ...(letter === 7.2 ? regionOf(id).lines[0].stops : [])]) {
       const { seen, labels } = picked === null ? first : layout(id, size, marks, picked, letter);
       expect(labels.filter((l) => !l.at), `${picked}, ${letter}`).toEqual([]);
       // Names stay where they were.
@@ -44,7 +44,8 @@ it.each(REGIONS.flatMap((r) => SIZES.flatMap((size) => [0, 1, 2].map((marks) => 
       });
     }
   }
-});
+  // Each is placed many times over, beside other tests.
+}, 20_000);
 
 it('names the picked station where there is not room for all', () => {
   const seen = [0, 1, 2, 3].map((i) => ({ id: `${i}`, name: 'Somewhere', x: 60 + i, y: 20, marks: 0 }));

@@ -62,9 +62,11 @@ export class World {
     this.group.add(ground.far, trees.group);
     this.prepare(this.group);
     for (const m of [...ground.materials, ...trees.materials]) this.materials.add(m);
-    const wires = catenary({ file, line });
+    const wires = catenary({ file, line }, special.flatMap((l) => l.roofs ?? []));
     this.resize = wires.resize;
-    this.depth = depth({ file, line });
+    const deep = depth({ file, line });
+    this.depth = (eye) => special.reduce((most, l) => Math.max(most, l.shade?.(eye) ?? 0), deep(eye));
+    for (const l of special) if (l.sight) this.sight.add(l.sight);
 
     const { square: size, squares } = file.world;
     /** A square without what stations made by hand take the place of */

@@ -40,9 +40,10 @@ const discs = () => mergeGeometries([0, 1, 2].map((i) => new THREE.CylinderGeome
 
 /**
  * Poles and running wires. In New Jersey, cross wires between tall poles as the Pennsylvania
- * Railroad built them; elsewhere, plain poles with an arm for each track.
+ * Railroad built them; elsewhere, plain poles with an arm for each track. Under the roof of a station
+ * made by hand (`roofs`, from and to along the northbound track) there is only the wire: the station hangs it.
  */
-export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>): { stretches: Stretch[]; resize: (height: number) => void } {
+export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>, roofs: [number, number][] = []): { stretches: Stretch[]; resize: (height: number) => void } {
   const { supports, under, tunnels } = line;
   const hung = new Map(line.hung);
   const tracks = [...Object.values(file.tracks), ...Object.values(file.paths ?? {})];
@@ -77,7 +78,7 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>): { st
       return found * step;
     });
     const none = bare.get(s);
-    return { s, right, left, none, offsets: offsets.filter((_, k) => !none?.has(k)), own, at, turn, inside: hung.has(Math.round(s * 10) / 10), from: hung.get(Math.round(s * 10) / 10) ?? 0, stagger: n % 2 ? STAGGER : -STAGGER };
+    return { s, right, left, none, roofed: roofs.some(([from, to]) => s >= from && s <= to), offsets: offsets.filter((_, k) => !none?.has(k)), own, at, turn, inside: hung.has(Math.round(s * 10) / 10), from: hung.get(Math.round(s * 10) / 10) ?? 0, stagger: n % 2 ? STAGGER : -STAGGER };
   });
 
   type Site = (typeof sites)[number];
@@ -116,7 +117,7 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>): { st
   };
 
   /** Room above the contact wire is short beneath bridges. */
-  const room = (s: number) => under.reduce((h, [a, b]) => {
+  const room = (s: number) => [...under, ...roofs].reduce((h, [a, b]) => {
     const away = Math.max(a - s, s - b, 0);
     return Math.min(h, 0.5 + away * 0.05);
   }, MESSENGER);
@@ -129,12 +130,12 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>): { st
     for (let i = first; i < last || (i === last && last === sites.length - 1); i++) {
       const a = sites[i];
       // In a tunnel the arms are fixed to its walls, and below a long road bridge to posts from it.
-      if (a.from) for (const o of [a.right, a.left]) w.segment(a.at(o, a.from + 0.2), a.at(o, CONTACT + 0.1), 0.07);
-      for (const o of a.inside ? [] : [a.right, a.left]) {
+      if (a.from && !a.roofed) for (const o of [a.right, a.left]) w.segment(a.at(o, a.from + 0.2), a.at(o, CONTACT + 0.1), 0.07);
+      for (const o of a.inside || a.roofed ? [] : [a.right, a.left]) {
         poles.push(new THREE.Matrix4().compose(a.at(o, 0), a.turn, one));
         if (!modern) for (const h of ARMS) for (const e of [-1.45, 1.45]) hang(a.at(o + e, h + 0.4));
       }
-      if (modern || a.inside) arms(w, a);
+      if (a.roofed) { /* hung by the station */ } else if (modern || a.inside) arms(w, a);
       else crossWires(w, a);
       if (i === sites.length - 1) break;
       const b = sites[i + 1];
@@ -156,7 +157,7 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>): { st
         w.path(contact, 0.011);
         w.path(messenger, 0.013);
       });
-      for (const o of a.inside || b.inside || tunnels.some(([c]) => c > a.s && c < b.s) ? [] : ['right', 'left'] as const) {
+      for (const o of a.inside || b.inside || a.roofed || b.roofed || tunnels.some(([c]) => c > a.s && c < b.s) ? [] : ['right', 'left'] as const) {
         if (modern) w.hanging(a.at(a[o], MAST), b.at(b[o], MAST), 0.9, 0.011, 10);
         else for (const h of ARMS) for (const e of [-1.45, 1.45]) w.hanging(a.at(a[o] + e, h + 0.35), b.at(b[o] + e, h + 0.35), 1.3, 0.012, 10);
       }

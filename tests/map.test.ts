@@ -1,0 +1,267 @@
+import { readFileSync } from 'node:fs';
+import { afterEach, expect, it, vi } from 'vitest';
+import { Keyboard } from '../src/input/keyboard';
+import { journeys, openRuns, type Journey } from '../src/network';
+import { prepare, REGIONS } from '../src/regions';
+import type { RouteFile } from '../src/route-file';
+import { Driver } from '../src/sim/driver';
+import { Simulation } from '../src/sim/simulation';
+import { DT } from '../src/sim/train';
+import { placeNames, wrap, type Measure } from '../src/ui/map/names';
+import { describe, marks, standing, upcoming, type Drive } from '../src/ui/map/stops';
+import { around, look, place, scaleOf, SPAN, strength, widest, wish } from '../src/ui/map/view';
+
+const files = Object.fromEntries(REGIONS.map((r) => [r.id, JSON.parse(readFileSync(`public/route/${r.id}/route.json`, 'utf8')) as RouteFile]));
+const plan = (region: string, from: string, to: string, pattern: Journey['pattern']) => prepare(files[region], { region, from, to, pattern });
+const SIZES = [{ width: 174, height: 180 }, { width: 178, height: 290 }, { width: 202, height: 400 }];
+/** About as wide as the real letters */
+const measure: Measure = (text, font) => text.length * parseInt(font.slice(4)) * 0.56;
+
+/** A trip with the train put somewhere, m from the mark of a station */
+function drive(region: string, from: string, to: string, pattern: Journey['pattern'], where: { station: string; off?: number; speed?: number }) {
+  const { route, trip } = plan(region, from, to, pattern);
+  const find = (id: string) => route.data.stations.find((s) => s.id === id)!;
+  const calls = trip.calls.map((c) => find(c.station));
+  const sim = {
+    route, trip, calls, origin: find(from), destination: calls[calls.length - 1], next: calls[0], doors: null as number | null, score: { result: null as unknown },
+    train: { front: find(where.station).mark + (where.off ?? 0), speed: where.speed ?? 0 },
+  };
+  return sim as typeof sim & Drive;
+}
+const shown = (sim: Drive) => {
+  const here = standing(sim, null);
+  const next = upcoming(sim, here);
+  return { here: here?.id, next: next?.id, label: describe(sim, here, next), marks: Object.fromEntries(marks(sim, here, next).map((m) => [m.station.id, `${m.kind} ${m.note}`.trim()])) };
+};
+
+it('says where the train stands and what comes next', () => {
+  const sim = drive('new-jersey', 'newark-penn', 'new-york-penn', 'local', { station: 'newark-penn' });
+  expect(shown(sim)).toMatchObject({
+    here: 'newark-penn', next: 'secaucus', label: 'At Newark Penn Station. Next stop: Secaucus Junction.',
+    marks: { 'newark-airport': 'past', 'newark-penn': 'here You are here', secaucus: 'next Next stop', 'new-york-penn': 'stop' },
+  });
+  Object.assign(sim.train, { front: sim.train.front + 3000, speed: 30 });
+  expect(shown(sim)).toMatchObject({ here: undefined, next: 'secaucus', label: 'Next stop: Secaucus Junction.', marks: { 'newark-penn': 'past' } });
+});
+
+it('leaves a stop that is not made yet as the next one, until the train stands where it counts', () => {
+  const sim = drive('new-jersey', 'newark-penn', 'new-york-penn', 'local', { station: 'secaucus', off: -100 });
+  expect(shown(sim)).toMatchObject({ here: undefined, next: 'secaucus' });
+  sim.train.front += 80;
+  expect(shown(sim)).toMatchObject({ here: 'secaucus', next: 'new-york-penn', label: 'At Secaucus Junction. Last stop: New York Penn Station.' });
+  // Too far past it, before the trip gives it up
+  sim.train.front += 200;
+  expect(shown(sim)).toMatchObject({ here: undefined, next: 'secaucus', marks: { secaucus: 'next Next stop' } });
+});
+
+it('names what is passed without a stop', () => {
+  const sim = drive('new-jersey', 'trenton', 'princeton-junction', 'express', { station: 'hamilton', off: -200, speed: 50 });
+  expect(shown(sim).marks).toMatchObject({ trenton: 'past', hamilton: 'pass Passing', 'princeton-junction': 'next Last stop', 'new-brunswick': 'pass' });
+  sim.train.front += 1000;
+  expect(shown(sim).marks.hamilton).toBe('past');
+});
+
+it('ends at the last stop, and has nothing to say after it', () => {
+  const sim = drive('maryland', 'odenton', 'seabrook', 'express', { station: 'seabrook', off: 2 });
+  expect(shown(sim)).toMatchObject({ here: 'seabrook', next: undefined, label: 'At Seabrook, the last stop.', marks: { seabrook: 'here Last stop', 'new-carrollton': 'pass' } });
+  sim.score.result = {};
+  Object.assign(sim.train, { front: sim.train.front + 900, speed: 20 });
+  expect(shown(sim)).toMatchObject({ here: undefined, next: undefined, label: 'No more stops.', marks: { seabrook: 'past' } });
+});
+
+it('speaks of stations in open mode, where nobody has to stop', () => {
+  const sim = drive('maryland', 'seabrook', 'new-carrollton', 'open', { station: 'seabrook', off: 700, speed: 20 });
+  Object.assign(sim, { score: null });
+  expect(shown(sim)).toMatchObject({ next: 'new-carrollton', marks: { 'new-carrollton': 'next Last station' } });
+  // The end of the line is not a station.
+  Object.assign(sim, { next: { id: 'end' } });
+  expect(shown(sim)).toMatchObject({ next: undefined });
+});
+
+it('stays at a station while the train creeps away from it', () => {
+  const sim = drive('maryland', 'seabrook', 'odenton', 'local', { station: 'seabrook', off: 5, speed: 1.5 });
+  expect(standing(sim, null)).toBeNull();
+  expect(standing(sim, sim.origin)).toBe(sim.origin);
+  sim.train.speed = 2;
+  expect(standing(sim, sim.origin)).toBeNull();
+});
+
+it('follows a real trip from stop to stop, both ways', () => {
+  for (const [from, by, to] of [['new-carrollton', 'seabrook', 'bowie-state'], ['bowie-state', 'seabrook', 'new-carrollton']]) {
+    const { route, trip } = plan('maryland', from, to, 'local');
+    const sim = new Simulation(route, trip);
+    sim.autopilot = new Driver(sim.train, sim.next);
+    const said: string[] = [];
+    let here = null;
+    for (let i = 0; i < 1500 / DT && !sim.score!.result; i++) {
+      sim.step();
+      if (i % 100) continue;
+      here = standing(sim, here);
+      const text = `${here?.id ?? '-'} ${upcoming(sim, here)?.id ?? '-'}`;
+      if (said.at(-1) !== text) said.push(text);
+    }
+    expect(said).toEqual([`${from} ${by}`, `- ${by}`, `${by} ${to}`, `- ${to}`, `${to} -`]);
+  }
+});
+
+it('comes closer as the next stop does, and never less than the last stretch', () => {
+  const most = 80_000;
+  expect(wish(true, 9000, most)).toBe(SPAN.standing);
+  expect(wish(false, null, most)).toBe(SPAN.standing);
+  expect(wish(false, 200_000, most)).toBe(most);
+  let before = Infinity;
+  for (let left = 60_000; left >= 0; left -= 500) {
+    const span = wish(false, left, most);
+    expect(span).toBeLessThanOrEqual(before);
+    expect(span).toBeGreaterThanOrEqual(SPAN.running);
+    before = span;
+  }
+});
+
+it('keeps the train, the next stop and the ends of the line on the map, the way of travel up', () => {
+  const trips = REGIONS.flatMap((r) => openRuns(r).filter((j) => [r.lines[0].stops[0], r.lines[0].stops.at(-1)].includes(j.from)));
+  for (const trip of trips) {
+    const { route } = prepare(files[trip.region], trip);
+    const { stations } = route.data;
+    for (const size of SIZES) {
+      const most = widest(route, size.height);
+      const inside = ([x, y]: [number, number]) => x > 0 && x < size.width && y > 0 && y < size.height;
+      for (let i = 0; i + 1 < stations.length; i++) for (const share of [0.02, 0.5, 0.97]) {
+        const front = stations[i].mark + (stations[i + 1].mark - stations[i].mark) * share;
+        const spot = (s: number, span: number) => { const p = route.position(s); return place(look(route, front, span, size), p.x, p.y); };
+        const span = wish(false, stations[i + 1].mark - front, most);
+        const text = `${trip.from}, ${stations[i].id} ${share}, ${size.height}`;
+        expect(inside(spot(front, span)), text).toBe(true);
+        expect(inside(spot(stations[i + 1].mark, span)), text).toBe(true);
+        expect(spot(stations[i + 1].mark, span)[1], text).toBeLessThan(spot(front, span)[1]);
+        expect(inside(spot(front, SPAN.least)), text).toBe(true);
+        for (const st of [stations[0], stations[stations.length - 1]]) expect(inside(spot(st.mark, most)), text).toBe(true);
+      }
+      // A stop run past stays in sight below.
+      const { mark } = stations[1];
+      const p = route.position(mark);
+      expect(inside(place(look(route, mark + 390, wish(false, -390, most), size), p.x, p.y))).toBe(true);
+    }
+  }
+});
+
+it('turns without jumps, and shows metres at the same scale in every direction', () => {
+  const { route } = plan('bay-area', 'tamien', 'san-francisco', 'open');
+  const size = SIZES[1];
+  const most = widest(route, size.height);
+  let was: number | null = null;
+  for (let front = 3000; front < route.length - 3000; front += 20) {
+    const { up, m, matrix: [a, b, c, d] } = look(route, front, 4000, size);
+    if (was !== null) expect(Math.abs(around(up - was))).toBeLessThan(0.06);
+    was = up;
+    expect(Math.hypot(a, b) * m).toBeCloseTo(1);
+    expect(a * c + b * d).toBeCloseTo(0);
+  }
+  was = null;
+  for (let span = SPAN.least; span < most; span *= 1.02) {
+    const { up } = look(route, 40_000, span, size);
+    if (was !== null) expect(Math.abs(around(up - was))).toBeLessThan(0.15);
+    was = up;
+  }
+  expect(around(3 * Math.PI + 0.1)).toBeCloseTo(-Math.PI + 0.1);
+});
+
+it('fades small streets first, and has a round scale that fits', () => {
+  for (const m of [1, 5, 20, 100, 400]) {
+    const [large, middle, small] = strength(m);
+    expect(large).toBeGreaterThanOrEqual(middle);
+    expect(middle).toBeGreaterThanOrEqual(small);
+    const [metres, text] = scaleOf(m, 52);
+    if (m > 2) expect(metres / m).toBeLessThanOrEqual(52);
+    expect(text).toMatch(/^\d+ (m|mi)$/);
+  }
+  expect(strength(400)[2]).toBe(0);
+});
+
+it('never lays one name over another, and never loses the next stop', () => {
+  let left = 0;
+  for (const region of REGIONS) for (const journey of journeys(region).filter((_, i) => i % 7 === 0)) {
+    const sim = drive(region.id, journey.from, journey.to, journey.pattern, { station: journey.from, off: 400, speed: 30 });
+    const { route, train } = sim;
+    const goal = sim.next.mark;
+    for (const size of SIZES) for (const share of [0, 0.4, 0.9, 0.99]) for (const zoom of [0.2, 1, 3, 1000]) {
+      train.front = goal - (goal - route.data.stations.find((s) => s === sim.origin)!.mark) * (1 - share);
+      const most = widest(route, size.height);
+      const span = Math.min(Math.max(wish(false, goal - train.front, most) * zoom, SPAN.least), most);
+      const view = look(route, train.front, span, size);
+      const here = share ? null : sim.origin;
+      const next = upcoming(sim, here)!;
+      const dots = marks(sim, here, next).map(({ station, ...m }) => {
+        const p = route.position(station.mark);
+        const [x, y] = place(view, p.x, p.y);
+        return { ...m, name: station.name, x, y };
+      }).filter(({ x, y }) => y > -4 && y < size.height + 4 && x > -20 && x < size.width + 20);
+      const names = placeNames(measure, dots, { width: size.width, top: 6, bottom: size.height - 24, train: [size.width / 4, size.height * 0.7] }, view.m > 90);
+      left += dots.length - names.length;
+      if (dots.some((d) => d.kind === 'next')) expect(names[0].dot.kind).toBe('next');
+      const sorted = [...names].sort((a, b) => a.top - b.top);
+      sorted.forEach((n, i) => {
+        expect(n.top).toBeGreaterThanOrEqual(6);
+        expect(n.bottom).toBeLessThanOrEqual(size.height - 24);
+        if (i) expect(n.top).toBeGreaterThanOrEqual(sorted[i - 1].bottom + 2);
+      });
+    }
+  }
+  // With the whole line on the map there is not room for all of them.
+  expect(left).toBeGreaterThan(0);
+});
+
+it('begins a name beside the train, not under it', () => {
+  const dot = { name: 'New York Penn', x: 40, y: 100, kind: 'past' as const, note: '', rank: 1 };
+  const start = (train: [number, number]) => placeNames(measure, [dot], { width: 178, top: 6, bottom: 260, train }, true)[0].x;
+  expect(start([40, 100])).toBe(51);
+  expect(start([48, 95])).toBe(59);
+  expect(start([48, 60])).toBe(51);
+  expect(start([30, 95])).toBe(51);
+});
+
+it('breaks a long name into two lines of about the same length', () => {
+  const font = '600 13px x';
+  expect(wrap(measure, 'South San Francisco', 90, font).lines).toEqual(['South San', 'Francisco']);
+  expect(wrap(measure, 'Rahway', 10, font).lines).toEqual(['Rahway']);
+  expect(wrap(measure, 'San Bruno', 200, font).lines).toEqual(['San Bruno']);
+});
+
+afterEach(() => { vi.unstubAllGlobals(); });
+
+it('zooms with + and - wherever they are on the keyboard, and never while a page is open', () => {
+  const heard: Record<string, (e: unknown) => void> = {};
+  let page = false;
+  vi.stubGlobal('window', { addEventListener: (type: string, f: (e: unknown) => void) => { heard[type] = f; } });
+  vi.stubGlobal('document', { addEventListener: () => {}, querySelectorAll: () => (page ? [{ id: 'menu' }] : []) });
+  const done: string[] = [];
+  const taken = vi.fn();
+  const keyboard = new Keyboard(Object.fromEntries(['KeyV', '+', '=', '-', 'Digit0', '0'].map((k) => [k, () => { done.push(k); }])), taken);
+  const controls = { throttle: 0.4, brake: 0, independent: 0, emergency: false };
+  keyboard.train = { controls, speed: 0 } as unknown as Keyboard['train'];
+  const press = (code: string, key: string, more = {}) => heard.keydown({ code, key, preventDefault: () => {}, ...more });
+  press('KeyV', 'v');
+  press('Equal', '+', { shiftKey: true });
+  press('Equal', '=');
+  press('BracketRight', '+');
+  press('NumpadAdd', '+');
+  press('Minus', '-');
+  press('Slash', '-');
+  press('Digit0', '0');
+  press('Digit0', 'à');
+  expect(done).toEqual(['KeyV', '+', '=', '+', '+', '-', '-', 'Digit0', 'Digit0']);
+  press('Equal', '+', { metaKey: true });
+  page = true;
+  press('KeyV', 'v');
+  press('Equal', '+');
+  press('Digit0', '0');
+  expect(done).toHaveLength(9);
+  expect(taken).not.toHaveBeenCalled();
+  expect(controls).toEqual({ throttle: 0.4, brake: 0, independent: 0, emergency: false });
+});
+
+it('lists its keys in Help, and has every field to type in on a page of its own', () => {
+  const html = readFileSync('index.html', 'utf8');
+  for (const k of ['V', '+', '-', '0']) expect(html).toContain(`<kbd>${k}</kbd>`);
+  expect(html.replace(/<dialog[\s\S]*?<\/dialog>/g, '')).not.toMatch(/<(input|textarea|select)/);
+});

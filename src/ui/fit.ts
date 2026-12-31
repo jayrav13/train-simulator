@@ -11,14 +11,14 @@ export function misfits(): string[] {
   const name = (e: Element) => e.id || (e as HTMLElement).dataset.hud || (e as HTMLElement).dataset.signal || e.className || e.tagName;
   const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].filter(seen);
 
-  const boxes = all('#trip, #corner > *, #desk, #details, #help, .alerts > *, #bottom .row > button, .lamps .on').map((e) => ({ e, r: e.getBoundingClientRect() }));
+  const boxes = all('#trip, #corner > *, #line-map, #desk, #details, #help, .alerts > *, #bottom > button, #bottom .row > button, .lamps .on').map((e) => ({ e, r: e.getBoundingClientRect() }));
   boxes.forEach(({ e, r }, i) => {
     if (r.left < 0 || r.top < 0 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) found.add(`${name(e)} leaves the window`);
     for (const { e: other, r: q } of boxes.slice(i + 1)) {
       if (r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1) found.add(`${name(e)} overlaps ${name(other)}`);
     }
   });
-  for (const part of all('.levers > *, .pace, #signal, #details, #trip, .score, #menu-button, .alerts > *, #menu')) {
+  for (const part of all('.levers > *, .pace, #signal, #details, #trip, .score, #menu-button, #line-map, .alerts > *, #menu')) {
     const q = part.getBoundingClientRect();
     for (const e of part.querySelectorAll<HTMLElement>(':not(svg *)')) {
       if (!seen(e)) continue;
@@ -27,7 +27,7 @@ export function misfits(): string[] {
     }
   }
   // It would scroll, but it should not have to.
-  for (const part of all('#menu, #menu button, #menu label, #trips, #trips button, #trips label')) {
+  for (const part of all('#menu, #menu button, #menu label, #trips, #trips button, #trips label, #line-map button')) {
     if (part.scrollHeight > part.clientHeight + 1 || part.scrollWidth > part.clientWidth + 1) found.add(`${name(part)} is cut off or scrolls`);
   }
   return [...found];

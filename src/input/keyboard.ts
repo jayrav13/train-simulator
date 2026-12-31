@@ -7,7 +7,7 @@ const OWN: Record<string, string[]> = { info: ['KeyI'], career: ['KeyC'], menu: 
 /** Keys that move the levers or the train. Pressing one takes over from the autopilot. */
 const DRIVING = ['KeyW', 'KeyS', 'KeyD', 'KeyA', 'KeyE', 'KeyQ', 'KeyX', 'Space'];
 
-/** Held keys move the levers; pressed keys trigger actions. */
+/** Held keys move the levers; pressed keys trigger actions, by where a key is or else by what it writes. */
 export class Keyboard {
   private readonly held = new Set<string>();
 
@@ -40,7 +40,8 @@ export class Keyboard {
         if (!c.emergency) Object.assign(c, { emergency: true, throttle: 0 });
         else if (Math.abs(train.speed) < 0.01) Object.assign(c, { emergency: false, brake: 1 });
       }
-      actions[e.code]?.();
+      // Signs such as + are on different keys from one keyboard to the next.
+      (actions[e.code] ?? actions[e.key])?.();
     });
     window.addEventListener('keyup', (e) => {
       this.held.delete(e.code);

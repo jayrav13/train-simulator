@@ -27,6 +27,7 @@ from shapely import LineString, Point, Polygon, make_valid, unary_union
 
 import fetch
 import land
+import linemap
 import pack
 import scenery
 import streets
@@ -1320,6 +1321,7 @@ def main():
     for f in sorted(p for p in OUT.rglob("*") if p.parent == OUT and p.is_file()):
         print(f"  {f.name} {f.stat().st_size / 1e6:.2f} MB")
     print(f"  world {sum(n for *_, n in index) / 1e6:.2f} MB in {len(index)} squares")
+    linemap.write(geometry)
 
 
 if __name__ == "__main__":

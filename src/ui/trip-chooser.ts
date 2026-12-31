@@ -53,15 +53,18 @@ export class TripChooser {
   /** There is no run to go back to at launch */
   private canClose = false;
   private starting = false;
+  /** The top scores, read when the menu opens */
+  private saved: { best(j: Journey): number | null };
 
   constructor(
     private readonly regions: Network[], private readonly summary: (j: Journey) => Summary | null,
-    private readonly best: (j: Journey) => number | null, start: (j: Journey) => void,
+    private readonly look: () => { best(j: Journey): number | null }, start: (j: Journey) => void,
     /** Told when the menu opens, and when the player goes back to the train instead of starting a trip */
     private readonly shown: (open: boolean) => void,
     /** Show past trips, starting with the one picked */
     career: (j: Journey) => void,
   ) {
+    this.saved = look();
     this.part('career').addEventListener('click', () => career(this.journey));
     this.journey = this.endToEnd(regions[0]);
     this.part('region').append(...regions.map((r) => {
@@ -159,7 +162,7 @@ export class TripChooser {
       // Open mode heads for either end, but not the one it starts at.
       (row.lastElementChild as HTMLElement).hidden = this.free && (!ends.includes(id) || id === journey.from);
       const there = tidy(n, { ...journey, to: id, pattern: this.pattern });
-      const best = !this.free && possible(n, there) ? this.best(there) : null;
+      const best = !this.free && possible(n, there) ? this.saved.best(there) : null;
       const note = row.querySelector('.best')!;
       note.textContent = best === null ? '' : String(best);
       (note as HTMLElement).title = best === null ? '' : 'Your top score from the start you picked';
@@ -181,12 +184,15 @@ export class TripChooser {
       this.part('about').textContent = s ? `${distance(s.metres)} ${s.direction} to the last station, track ${s.track}\nNo timetable, no score` : 'Loading the line…';
       return;
     }
-    const best = this.best(journey);
+    const best = this.saved.best(journey);
     this.part('about').textContent = `${s ? `${distance(s.metres)} ${s.direction}, track ${s.track}, due in ${duration(s.schedule ?? 0)}` : 'Working out the timetable…'}\n${best === null ? 'No score yet' : `Top score ${best}`}`;
   }
 
   /** Look again at the top scores. */
-  renew() { this.show(this.journey); }
+  renew() {
+    this.saved = this.look();
+    this.show(this.journey);
+  }
 
   /** `note` explains why the player is here, such as an address that did not work. */
   launch(note = '') { this.ask('Choose your trip', note); }
@@ -209,7 +215,7 @@ export class TripChooser {
     this.title.textContent = title;
     this.part('note').textContent = note;
     this.part('note').hidden = !note;
-    this.show(this.journey);
+    this.renew();
     if (!this.dialog.open) this.dialog.showModal();
     this.shown(true);
     this.map.querySelector('.call')?.scrollIntoView({ block: 'nearest' });

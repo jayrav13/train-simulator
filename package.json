@@ -17,7 +17,7 @@
     "route:upload": "node tools/publish/routes.mjs upload",
     "route:download": "node tools/publish/routes.mjs download",
     "models": "blender -b --python-exit-code 1 --python tools/models/build.py",
-    "check": "npm run typecheck & a=$!; npm run lint & b=$!; npm run test & c=$!; r=0; wait $a || r=1; wait $b || r=1; wait $c || r=1; exit $r"
+    "check": "npm run typecheck & a=$!; npm run lint & b=$!; npm run test & c=$!; r=0; wait $a || r=1; wait $b || r=1; wait $c || r=1; python3 tools/history/save.py --warn 2>/dev/null; exit $r"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

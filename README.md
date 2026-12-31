@@ -94,4 +94,4 @@ Credits are in [assets/CREDITS.md](assets/CREDITS.md).
 
 ## Your own chat history (optional)
 
-If you work on this with Claude Code, `npm run history` saves your conversations about this folder in `history`: the raw logs, and a version to read. `npm run history:on` does so after every commit, and `npm run history:off` stops it. Everyone has only their own, from their own computer. They can hold personal details, so the folder is git-ignored: never commit or publish it.
+If you work on this with Claude Code, `npm run history` saves your conversations about this folder in `history`: the raw logs, and a version to read. `npm run history:on` does so after every commit, and `npm run history:off` stops it. It includes sessions in this repo's worktrees, keeps every copy it has saved even after Claude Code cleans up the original, and `npm run check` warns you if saving has stopped. Everyone has only their own, from their own computer. They can hold personal details, so the folder is git-ignored: never commit or publish it.

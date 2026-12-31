@@ -21,10 +21,13 @@ const BLACK: RGB = [0.11, 0.1, 0.09];
 const CONCRETE: RGB = [0.75, 0.75, 0.75];
 const VOID: RGB = [0.012, 0.012, 0.014];
 
-/** Places along the station from one to another: every `step`, and just before and after each of `breaks`, where the walls jump. */
-function cuts(from: number, to: number, step: number, breaks: number[] = []): number[] {
-  const at = [from, to, ...breaks.filter((b) => b > from && b < to).flatMap((b) => [b - 0.01, b + 0.01])];
-  for (let u = Math.ceil((from + 0.5) / step) * step; u < to - 0.5; u += step) at.push(u);
+/**
+ * Places along the station from one to another: every `step`, and at each of `breaks`, where the walls jump.
+ * Pieces of floor and ceiling meet exactly there: with the smallest gap between them, daylight shows as a bright line.
+ */
+export function cuts(from: number, to: number, step: number, breaks: number[] = []): number[] {
+  const at = [from, to, ...new Set(breaks.filter((b) => b > from && b < to))];
+  for (let u = Math.ceil((from + 0.5) / step) * step; u < to - 0.5; u += step) if (at.every((b) => Math.abs(b - u) > 0.05)) at.push(u);
   return at.sort((a, b) => a - b);
 }
 
@@ -110,7 +113,7 @@ export function* yard(kit: Kit): Making {
   const us = cuts(FAN, LOW, BAY, breaks);
   for (let i = 1; i < us.length; i++) {
     const [u0, u1] = [us[i - 1], us[i]];
-    if (u1 - u0 < 0.05) continue;
+    // Just inside, as the walls may jump at either end.
     const [r0, r1] = [room(site, u0 + 0.001), room(site, u1 - 0.001)];
     const parts = Math.ceil((r0[1] - r0[0]) / 5);
     sheet(rough, u0, r0, u1, r1, H.floor, true, DIRT, parts);
@@ -187,7 +190,6 @@ export function* hall(kit: Kit): Making {
   let made = 0;
   for (let i = 1; i < us.length; i++) {
     const [u0, u1] = [us[i - 1], us[i]];
-    if (u1 - u0 < 0.05) continue;
     const [r0, r1] = [room(site, u0 + 0.001), room(site, u1 - 0.001)];
     sheet(rough, u0, r0, u1, r1, H.floor, true, DIRT, Math.ceil((r0[1] - r0[0]) / 6));
     const [e0, e1] = [edges(site, u0 + 0.001), edges(site, u1 - 0.001)];

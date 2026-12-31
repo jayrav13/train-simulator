@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CONTACT } from '../src/render/catenary';
 import { Layout, room, span } from '../src/render/landmarks/new-york-penn/layout';
-import { EAST, FAN, H, LOW, PLATFORMS, SLOT } from '../src/render/landmarks/new-york-penn/plan';
+import { BAY, EAST, FAN, H, LOW, PLATFORMS, SLOT, WALLS } from '../src/render/landmarks/new-york-penn/plan';
+import { cuts } from '../src/render/landmarks/new-york-penn/shell';
 import { CLEAR, Site } from '../src/render/landmarks/new-york-penn/site';
 import { readRegion } from './world';
 
@@ -15,6 +16,17 @@ describe('New York Penn Station', () => {
     expect(site.start).toBeGreaterThan(-1200);
     expect(site.start).toBeLessThan(FAN - 100);
     expect(site.level(-200)).toBeCloseTo(site.level(-20), 1);
+  });
+
+  it('lays its floor without gaps, also where the walls jump', () => {
+    const breaks = WALLS.map(([u]) => u);
+    for (const [from, to, step] of [[FAN, LOW, BAY], [LOW, EAST, BAY / 2]]) {
+      const at = cuts(from, to, step, breaks);
+      expect([at[0], at[at.length - 1]]).toEqual([from, to]);
+      for (const b of breaks) if (b > from && b < to) expect(at.filter((u) => Math.abs(u - b) < 0.05)).toEqual([b]);
+      // A piece this short would be a sign of two cuts for one place.
+      at.slice(1).forEach((u, i) => expect(u - at[i]).toBeGreaterThan(0.05));
+    }
   });
 
   it('keeps its columns clear of every track', () => {

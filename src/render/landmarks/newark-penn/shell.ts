@@ -139,7 +139,7 @@ export function* shell(f: Frame, look: Look): Making {
   }
 
   // Sunlight has to be kept out by the roof and the walls, and let in by the glass.
-  const open = new Set<THREE.Material>([look.glassAbove, look.glassBelow, look.dark]);
+  const open = new Set<THREE.Material>([look.glassAbove, look.glassBelow]);
   yield* kit.meshes((m) => !open.has(m));
 }
 
@@ -194,8 +194,9 @@ function* upper(kit: Kit, look: Look): Making {
     const gable: [P, P, P] = [[s, east, H.eaves], [s, west, H.eaves], [s, middle, H.ridge + 0.35]];
     if (front > 0) kit.tri(look.brick, gable[0], gable[1], gable[2], [0, 0, 3, 0, 1.5, 0.5]);
     else kit.tri(look.brick, gable[1], gable[0], gable[2], [0, 0, 3, 0, 1.5, 0.5]);
-    // Where the PATH trains come in from New York, and go on to their sidings.
-    kit.cross(look.dark, s + front * 0.04, [east + 0.9, east + 4.6], [H.girder - 0.3, H.eaves - 1], front);
+    // In truth the PATH trains come in here from New York, and go on to their sidings at the other end. Their
+    // tracks are not in the game yet, and an opening high up with no track to it looked like a hole, so there are windows.
+    for (let x = middle - 4.25; x < middle + 2; x += 3) kit.cross(look.glassAbove, s + front * 0.03, [x, x + 2.5], [8.7, 10.3], front, [0, 0, 0.625, 0.8]);
   }
 
   // The lobby: a brick box on the low roof, from Platform H to the station house.

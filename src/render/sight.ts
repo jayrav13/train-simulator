@@ -246,7 +246,7 @@ export class Sight {
           // What only reaches the far end of the view, as on a curve, counts the more the further in it comes.
           const deep = Math.min((Math.abs(view[1]) + ASIDE - beside(s.b.p, focus, forward, Math.sign(view[1]))) / (SOFT * Math.abs(view[1]) + 1), 1);
           if (deep > 0) most = Math.max(most, part * deep * (1 - away(s.b.p, focus, forward, view) / ramp));
-          most = Math.max(most, part * (1 - away(s.b.p, focus, forward, low) / ramp));
+          most = Math.max(most, part * (1 - away(s.b.p, focus, forward, low) / ramp), part * (1 - aside(s.b.p, focus, forward, low, ramp)));
         }
         if (most >= 1) return 1;
       }
@@ -298,12 +298,30 @@ const HEAD = 1;
 const SOFT = 0.35;
 /** Room kept along and across the line from the focus to the camera: half a locomotive, and some air, m */
 const [AROUND, ASIDE] = [9, 2.5];
+/** How far beside the low view a bridge still counts in part, m */
+const FADE = 10;
 
 /** How far to one side of the line straight ahead an outline begins, m: nothing for one that crosses it. */
 function beside(p: [number, number][], focus: Place, [fx, fy]: [number, number], side: number): number {
   let least = Infinity;
   for (const [x, y] of p) least = Math.min(least, ((y - focus[1]) * fx - (x - focus[0]) * fy) * side);
   return Math.max(least, 0);
+}
+
+/**
+ * How far an outline is from the low view, 0 to 1 and more: sideways as a share of `FADE`, along the track of `ramp`.
+ * A bridge that runs beside the track, and not across it, comes and goes sideways.
+ */
+function aside(p: [number, number][], focus: Place, [fx, fy]: [number, number], [ahead, left]: Offset, ramp: number): number {
+  let [u0, u1, v0, v1] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const [x, y] of p) {
+    const [a, b] = [x - focus[0], y - focus[1]];
+    const [u, v] = [a * fx + b * fy, b * fx - a * fy];
+    [u0, u1, v0, v1] = [Math.min(u0, u), Math.max(u1, u), Math.min(v0, v), Math.max(v1, v)];
+  }
+  const along = Math.max(u0 - Math.max(ahead, 0) - AROUND, Math.min(ahead, 0) - AROUND - u1, 0);
+  const across = Math.max(v0 - Math.max(left, 0) - ASIDE, Math.min(left, 0) - ASIDE - v1, 0);
+  return along / ramp + across / FADE;
 }
 
 /**

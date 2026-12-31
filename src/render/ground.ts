@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { RouteFile } from '../route-file';
-import { bytesOf } from '../files';
+import { bytesOf, Outdated } from '../files';
 import { photoAt, type WorldData } from './load';
 import { keepOnCard, share } from './free';
 import { toScene, type Making } from './geometry';
@@ -614,7 +614,8 @@ export class Ground {
   private miss(c: Chunk, kind: 'photo' | 'small', error: unknown) {
     if (this.closed) return;
     const times = (c.lost[kind]?.times ?? 0) + 1;
-    const pause = AGAIN[times - 1] ?? Infinity;
+    // What this page is too old for does not come by asking again.
+    const pause = error instanceof Outdated ? Infinity : AGAIN[times - 1] ?? Infinity;
     c.lost[kind] = { times, again: performance.now() + pause * 1000 };
     console.warn(`No ${kind === 'small' ? 'small' : 'aerial'} photo for ${c.key}, try ${times}. ${pause < Infinity ? `Again in ${pause} s` : 'Not asking again'}`, error);
   }

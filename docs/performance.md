@@ -33,7 +33,7 @@ Numbers are from one strong computer (Apple M5 Max, headless Chrome, 1440 × 800
 | Shader programs | `programs` in `world.ts` | made before a thing is in the scene; everything else being built waits too, 30 frames at most for each new material | A new light, or one that starts to cast shadows, makes every lit material new |
 | Land | `src/render/ground.ts`, `streets.ts` | the largest part of memory | Photos are 21 MB each on the card, the far photo of New Jersey 456 MB |
 | Trees, cars, buildings, track | `trees.ts`, `cars.ts`, `buildings.ts`, `track.ts` | short steps, few bytes | Small detail built far beyond where it is seen |
-| Stations by hand | `src/render/landmarks` | 60 to 80 draw calls each; pictures 36 MB Secaucus, 20 Newark, 12 New York (c) | All pictures drawn in one step |
+| Stations by hand | `src/render/landmarks` | 60 to 80 draw calls each; pictures 36 MB Secaucus, 20 Newark, 12 New York, 10 New Brunswick (c) | All pictures drawn in one step. `replaces` is asked for every building of the region: distance first |
 | Finished picture | `src/render/picture.ts`, `sky.ts` | 60 bytes for each pixel (c); shadow map 168 MB, 34 of it unused but needed by three.js | A new target or attachment nobody reads |
 | Dials and menus | `src/ui` | one or two texts change a frame | Reading a layout back inside the loop |
 | Cameras | `src/render/cameras.ts`, `sight.ts` | 0.1 ms, 0.2 at 99 % | A search over solids that does not narrow them first with `sight.around`; the frame in which camera 3 picks a new place |

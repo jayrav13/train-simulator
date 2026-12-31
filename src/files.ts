@@ -30,6 +30,9 @@ async function contentOf(bytes: Bytes) {
   return Array.from(digest.subarray(0, 6), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** Without any answer the connection is gone, often for a moment only: asking again at once would fail too. */
+const breath = async () => { await new Promise((r) => { setTimeout(r, 1000); }); return null; };
+
 async function read(r: Response, size: number | undefined, heard?: (bytes: number) => void): Promise<Bytes | null> {
   if (!heard || size === undefined) {
     const bytes = new Uint8Array(await r.arrayBuffer());
@@ -63,7 +66,7 @@ export async function bytesOf(path: string, size?: number, heard?: (bytes: numbe
   let gone = false;
   if (content) {
     // Whatever is wrong with what was kept, or with keeping it, must not stand in the way.
-    const bytes = await attempt('force-cache').catch(() => null);
+    const bytes = await attempt('force-cache').catch(breath);
     if (bytes) return bytes;
   }
   const bytes = await attempt(content ? 'reload' : 'default');
@@ -87,8 +90,8 @@ export async function bytesOf(path: string, size?: number, heard?: (bytes: numbe
 /** A file that Vite named by its content, kept in the same way */
 export async function assetOf(url: string) {
   if (import.meta.env.DEV) return fetch(url);
-  const r = await fetch(url, { cache: 'force-cache' });
-  return r.ok ? r : fetch(url, { cache: 'reload' });
+  const r = await fetch(url, { cache: 'force-cache' }).catch(breath);
+  return r?.ok ? r : fetch(url, { cache: 'reload' });
 }
 
 export const jsonOf = async <T>(path: string) => JSON.parse(new TextDecoder().decode(await bytesOf(path))) as T;

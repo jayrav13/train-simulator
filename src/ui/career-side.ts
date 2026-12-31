@@ -34,8 +34,8 @@ export const nameOf = (n: Network, id: string) => stationOf(n, id)?.name ?? id;
 export const beside = (off: number | null) => (off === null ? 'Missed' : offMark(off));
 const metresOf = (off: number | null) => (off === null ? 'missed' : `${Math.abs(off).toFixed(1)} m`);
 
-/** A table that begins with some rows and has a button for more, as there can be thousands. */
-export function longTable<T>(heads: string[], items: readonly T[], row: (item: T) => (Node | string)[]): HTMLElement[] {
+/** A table that begins with some rows, up to the one at `reach` at least, and has a button for more, as there can be thousands. */
+export function longTable<T>(heads: string[], items: readonly T[], row: (item: T) => (Node | string)[], reach = 0): HTMLElement[] {
   const table = make('table', '', 'runs');
   table.createTHead().insertRow().append(...heads.map((h) => Object.assign(make('th', h), { scope: 'col' })));
   const body = table.createTBody();
@@ -54,7 +54,7 @@ export function longTable<T>(heads: string[], items: readonly T[], row: (item: T
     else more.textContent = `Show more (${(items.length - count).toLocaleString('en')} older)`;
   };
   const more = press('', () => add(), 'more');
-  add();
+  do add(); while (count <= reach && count < items.length);
   return count >= items.length ? [table] : [table, more];
 }
 

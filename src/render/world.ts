@@ -125,9 +125,11 @@ export class World {
       ...squares.map((entry): Part => {
         const [kx, ky] = entry;
         let square: Square | null = null;
+        /** The same without the buildings that a station made by hand replaces, which must not stand in the way of a camera either */
+        let solid: Square | null = null;
         const { ground: land, trees: woods, sight, bells } = { ground, trees, sight: this.sight, bells: this.bells };
         const part = this.part(SQUARE_REACH, (x, z) => toSquare(size, entry, x, z), function* () {
-          sight.add(square!, ceiling);
+          sight.add(solid = { ...square!, buildings: plain(square!).buildings }, ceiling);
           for (const c of square!.crossings) {
             const [lx, ly, rx, ry] = c.sections[c.sections.length >> 1];
             if (c.gates.length) bells.set(c, { x: (lx + rx) / 2, y: (ly + ry) / 2 });
@@ -140,7 +142,8 @@ export class World {
           leave: () => {
             part.leave();
             if (!square) return;
-            sight.remove(square);
+            if (solid) sight.remove(solid);
+            solid = null;
             for (const c of square.crossings) bells.delete(c);
             land.leave(square);
             woods.leave(square);

@@ -1,9 +1,9 @@
 import type { Journey } from '../network';
 import type { Region } from '../regions';
+import { driveNotes, stopNotes } from './arrival';
 import { IMPORT, type Career, type Look, type Run } from './career';
 import { CareerMap } from './career-map';
 import { beside, dayOf, drivenOf, kindOf, lineSide, longTable, nameOf, stationSide, type Side } from './career-side';
-import { driveNotes, stopNotes } from './done';
 import { make, press } from './make';
 import { stationResults } from './station-results';
 import { gradeOf, mark } from './stop-marks';
@@ -27,6 +27,8 @@ export class CareerPage {
   private station: string | null = null;
   /** Whether the list of trips is of the present line. It is made only when somebody looks. */
   private listed = false;
+  /** The trip to unfold when the list is made */
+  private wanted: string | null = null;
   private shown: Pick<Side, 'region' | 'runs' | 'results'> | null = null;
   /** Read on opening and after an import only, not on each click */
   private saved: Look;
@@ -75,13 +77,19 @@ export class CareerPage {
 
   close() { this.dialog.close(); }
 
-  /** Open at a line, such as the one now being driven. */
-  show({ region }: Pick<Journey, 'region'>) {
+  /** Open at a line, such as the one now being driven, and there at one trip in the list or one station on the map. */
+  show({ region }: Pick<Journey, 'region'>, at: { trip?: string; station?: string } = {}) {
     this.saved = this.career.look();
     this.count();
     this.dialog.showModal();
     this.turn('map');
     this.line(this.lines.find((l) => l.region.id === region)!.region);
+    if (at.station) this.pick(at.station);
+    if (at.trip) {
+      this.wanted = at.trip;
+      this.turn('trips');
+      this.wanted = null;
+    }
   }
 
   private line(region: Region) {
@@ -148,10 +156,16 @@ export class CareerPage {
       if (note) e.append(make('small', note));
       return e;
     };
-    this.trips.replaceChildren(...longTable(['Finished', 'Trip', 'Score', 'Time', 'Smooth', 'Stop', 'Stops'], [...runs].reverse(), (run) => {
+    const latest = [...runs].reverse();
+    let unfolded: HTMLElement | null = null;
+    this.trips.replaceChildren(...longTable(['Finished', 'Trip', 'Score', 'Time', 'Smooth', 'Stop', 'Stops'], latest, (run) => {
       const { result: r } = run;
       const when = small(dayOf(run.at), new Date(run.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }));
       const trip = make('details');
+      if (run.id === this.wanted) {
+        trip.open = true;
+        unfolded = trip;
+      }
       const summary = make('summary', `${nameOf(region, run.from)} to ${nameOf(region, run.to)}`);
       const kind = kindOf(region, run);
       if (kind) summary.append(make('small', kind));
@@ -161,8 +175,9 @@ export class CareerPage {
       const marks = make('span', '', 'marks');
       marks.append(...r.stops.map((s) => mark(gradeOf(s.off), `${nameOf(region, s.station)}: ${beside(s.off).toLowerCase()}`)));
       return [when, trip, score, small(String(r.time), lateness(r.late)), String(r.smooth), String(r.stop), marks];
-    }));
+    }, latest.findIndex((r) => r.id === this.wanted)));
     this.trips.scrollTop = 0;
+    (unfolded as HTMLElement | null)?.scrollIntoView({ block: 'center' });
   }
 
   private count() {

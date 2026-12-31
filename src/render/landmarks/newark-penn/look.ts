@@ -17,6 +17,14 @@ export class Look {
     return this.made.get(name) as T;
   }
 
+  /** Draw pictures ahead, one at each step. Otherwise the first piece that uses many of them would hold up the picture on the screen. */
+  *ahead(...names: Exclude<keyof Look, 'ahead'>[]): Generator<undefined, void> {
+    for (const name of names) {
+      void this[name];
+      yield;
+    }
+  }
+
   get brick() { return this.get('brick', () => standard({ map: draw.brick() })); }
   get stone() { return this.get('stone', () => standard({ map: draw.limestone() })); }
   get granite() { return this.get('granite', () => standard({ map: draw.granite(), roughness: 0.7 })); }

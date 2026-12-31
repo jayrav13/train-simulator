@@ -3,6 +3,25 @@ import type { Rails } from '../route-file';
 
 /** Builds part of the world a little at a time: gives each thing as it is done, or nothing for a pause. */
 export type Making = Generator<THREE.Object3D | undefined, void>;
+
+/**
+ * Something costly that several parts of the world need, made in steps by the first that asks for it. If that one
+ * is taken away half way, the next goes on where it stopped.
+ */
+export function stepwise<T>(steps: () => Generator<void, T>) {
+  let work: Generator<void, T> | null = null;
+  let made: { it: T } | null = null;
+  return function* (): Generator<undefined, T> {
+    while (!made) {
+      let step;
+      // After an error it is begun again, as a generator that threw is over.
+      try { step = (work ??= steps()).next(); } catch (e) { work = null; throw e; }
+      if (step.done) made = { it: step.value };
+      else yield;
+    }
+    return made.it;
+  };
+}
 /** A piece of the line, made from what is known of the whole line. */
 export interface Stretch { centre: THREE.Vector3; make: () => Making }
 

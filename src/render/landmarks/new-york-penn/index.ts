@@ -1,6 +1,6 @@
 import type * as THREE from 'three';
 import type { Landmark } from '..';
-import { toScene, type Making } from '../../geometry';
+import { stepwise, toScene, type Making } from '../../geometry';
 import type { WorldData } from '../../load';
 import { columns, lights, platforms } from './furniture';
 import { depthAt, kit, type Kit } from './kit';
@@ -22,9 +22,9 @@ const REACH = 2800;
 export function make({ file, line }: WorldData): Landmark {
   const site = new Site(file, line);
   const layout = new Layout(site);
-  let made: Kit | null = null;
+  const ready = stepwise(() => kit(site, layout));
   const part = (u: number, making: (kit: Kit) => Making) => ({
-    centre: toScene(...site.place([u, 8, 0])), reach: REACH, make: () => making(made ??= kit(site, layout)),
+    centre: toScene(...site.place([u, 8, 0])), reach: REACH, *make(): Making { yield* making(yield* ready()); },
   });
   /** Whether a piece of tunnel lies under the low ceiling, east of Ninth Avenue */
   const low = ([[lx, ly, rx, ry]]: [number, number, number, number, number][]) => toStation((lx + rx) / 2, (ly + ry) / 2)[0] > LOW - 20;

@@ -27,7 +27,8 @@ export interface Kit {
 
 export const tubeColour = (owner: string): RGB => (owner === 'lirr' ? WARM : COLD);
 
-export function kit(site: Site, layout: Layout): Kit {
+/** Made in steps, a picture or a kind of lamp at each. */
+export function* kit(site: Site, layout: Layout): Generator<void, Kit> {
   const lamps = new Lamps();
   for (const r of layout.rows) lamps.row(r.from, r.to, r.h, tubeColour(r.platform?.owner ?? ''), 2.1);
   const bulbs: Bulb[] = [];
@@ -52,8 +53,10 @@ export function kit(site: Site, layout: Layout): Kit {
   });
   // Light falls down every stairway from the concourses.
   for (const f of layout.placed) if (f.kind === 'stairs' || f.kind === 'escalator') lamps.spot([f.u + f.to * 1.2, f.v, 4.3], [1.05, 1, 0.9], 2.4, 11);
-  const { map, band } = bands();
+  yield;
+  const { map, band } = yield* bands();
   const rough = new THREE.MeshBasicMaterial({ map: stone(), vertexColors: true });
+  yield;
   const fine = new THREE.MeshBasicMaterial({ map, vertexColors: true });
   const sign = new THREE.MeshBasicMaterial({ map: signs(), vertexColors: true });
   return { site, layout, lamps, bulbs, rough, fine, sign, band, painters: () => ({ rough: new Painter(site, lamps), fine: new Painter(site, lamps), sign: new Painter(site, lamps) }) };

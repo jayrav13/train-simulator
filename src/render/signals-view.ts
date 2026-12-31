@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import type { Lamp, Signals } from '../sim/signals';
 import type { Route } from '../sim/route';
-import type { Rails } from '../route-file';
-import { placeSignal, type SignalPlace } from './signal-place';
+import { placeSignal, type SignalPlace, type Tracks } from './signal-place';
 import { at } from './train-view';
 
 const COLORS = { red: 0xff2a1a, yellow: 0xffb400, green: 0x19e06a };
@@ -32,13 +31,13 @@ export class SignalsView {
   readonly group = new THREE.Group();
   private readonly lamps: Record<string, THREE.Mesh>[] = [];
 
-  constructor(route: Route, rails: Rails[], private readonly signals: Signals, buried: (x: number, y: number) => boolean) {
+  constructor(route: Route, tracks: Tracks, private readonly signals: Signals, buried: (x: number, y: number) => boolean) {
     for (const site of signals.sites) {
       const g = new THREE.Group();
       const behind = site.s > route.length;
       const spot = route.position(site.s);
       const inside = buried(spot.x, spot.y);
-      const place: SignalPlace = behind ? { post: 0, head: 0 } : placeSignal(route, rails, site.s, inside);
+      const place: SignalPlace = behind ? { post: 0, head: 0 } : placeSignal(route, tracks, site.s, inside);
       const hanging = place.post !== place.head;
       const p = at(route, site.s);
       const d = at(route, site.s + 5).sub(p).setY(0).normalize();

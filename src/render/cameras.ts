@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Train } from '../sim/train';
-import { clearOrbit, orbitPlace, runsThrough, trackside, type Offset, type Orbit, type Place, type Sight } from './sight';
+import { clearOrbit, orbitPlace, runsThrough, trackside, type Offset, type Orbit, type Place, type Room, type Sight } from './sight';
 import type { TrainView } from './train-view';
 
 /** Beyond this the chase view is an overview, and is left where the player put it, m. */
@@ -20,6 +20,21 @@ const HIGH = 17.5;
 /** The chase view moves away from a building this long before it would get in the way, s */
 const FORESEEN = 1.5;
 
+/** Air wanted between the low camera and a column or girder beside it, and how much more the other side must have to go there, m */
+const [AIR, BETTER] = [0.6, 0.9];
+/** It returns only once its own side is free for this much further, either way, so that it does not change at every gap, m */
+const LASTING = 40;
+/** How quickly it changes sides, per second, and how long before it has to be there it sets off, s */
+const [SWING, SOON] = [3, 2.5];
+/** How far apart the places are at which the bend of the track is looked up, m */
+const BEND = 10;
+
+/** One step towards a target that sets off and arrives gently, from a value and how fast it changes. */
+function ease(value: number, speed: number, target: number, dt: number): [value: number, speed: number] {
+  const next = speed + ((target - value) * SWING - 2 * speed) * SWING * dt;
+  return [value + next * dt, next];
+}
+
 export type CameraMode = 'chase' | 'front' | 'trackside';
 
 export class Cameras {
@@ -38,6 +53,11 @@ export class Cameras {
   private low = -1;
   private lowAhead = -BEHIND;
   private lowSide = 0;
+  /** How fast that changes, m/s, and which side of the train it is on: 1 for left, -1 for right */
+  private drift = 0;
+  private way = 1;
+  /** How fast its height changes, m/s */
+  private rise = 0;
   private lowUp = UNDER;
   private over = false;
   private spot: { s: number; position: THREE.Vector3 } | null = null;
@@ -85,8 +105,39 @@ export class Cameras {
     return this.shown;
   }
 
+  /**
+   * Where to be beside the track while low, in metres to its left: on the side the player chose, or on the other
+   * if a column or the like stands too close there. Where both sides are tight it comes in towards the track.
+   */
+  private beside(sight: Sight, focus: Place, [fx, fy]: [number, number], wish: number, train: Train, soon: number, anew: boolean): number {
+    const own = wish < 0 ? -1 : 1;
+    // All that the camera and what it looks past will come by in that time, whichever way the train runs
+    const [from, to] = [Math.min(this.lowAhead, 0) - 4 + Math.min(soon, 0), Math.max(this.lowAhead, 0) + 8 + Math.max(soon, 0)];
+    // How far left of straight ahead the track lies, at even steps
+    const start = from - LASTING;
+    const bends: number[] = [];
+    for (let u = start; u < to + LASTING + BEND; u += BEND) {
+      const p = train.route.position(train.front - MIDDLE + u);
+      bends.push((p.y - focus[1]) * fx - (p.x - focus[0]) * fy);
+    }
+    const track = (u: number) => {
+      const i = Math.min(Math.max((u - start) / BEND, 0), bends.length - 1.001);
+      const k = Math.floor(i);
+      return bends[k] + (bends[k + 1] - bends[k]) * (i - k);
+    };
+    const [now, later] = sight.room(focus, [fx, fy], [[from, to], [start, to + LASTING]], this.lowUp, track);
+    const reach = (way: number) => (way === own ? Math.abs(wish) : ASIDE);
+    const air = (room: Room, way: number) => (way > 0 ? room.left : room.right) - reach(way);
+    if (anew) this.way = own;
+    const [mine, others] = [air(now, own), air(now, -own)];
+    if (this.way === own) {
+      if (mine < AIR && others > mine + BETTER) this.way = -own;
+    } else if (air(later, own) >= AIR || (others < AIR && mine > others + BETTER)) this.way = own;
+    return this.way * Math.max(reach(this.way) + Math.min(air(now, this.way) - AIR, 0), 0);
+  }
+
   /** Come in low behind the train while a bridge is near, so as to go under it with the train. */
-  private duck(focus: Place, behind: [number, number], orbit: Orbit, train: Train, dt: number): Place {
+  private duck(focus: Place, behind: [number, number], orbit: Orbit, train: Train, soon: number, dt: number): Place {
     const place = orbitPlace(focus, behind, orbit);
     if (!this.sight) return place;
     const [fx, fy] = [-behind[0], -behind[1]];
@@ -99,15 +150,24 @@ export class Cameras {
     // Over the track itself, as on a curve straight back from the nose would stray into the supports.
     const rail = train.route.position(train.front - MIDDLE + this.lowAhead);
     const astray = (rail.y - focus[1]) * fx - (rail.x - focus[0]) * fy;
-    // In a tunnel there is only room over the space between the tracks.
-    const bore = this.sight.bore([rail.x, rail.y, 0]);
-    const side = bore ? (bore[1] - rail.y) * fx - (bore[0] - rail.x) * fy : THREE.MathUtils.clamp(wanted[1], -ASIDE, ASIDE);
-    this.lowSide = anew ? side : this.lowSide + (side - this.lowSide) * (1 - Math.exp(-3 * dt));
+    // In a tunnel there is only room over the space between the tracks, and it is there before its mouth is.
+    const here = train.front - MIDDLE;
+    const middle = (s: number) => {
+      const [p, q] = [train.route.position(s), train.route.position(s + 1)];
+      const bore = this.sight!.bore([p.x, p.y, 0]);
+      return bore && ((bore[1] - p.y) * (q.x - p.x) - (bore[0] - p.x) * (q.y - p.y)) / (Math.hypot(q.x - p.x, q.y - p.y) || 1);
+    };
+    const side = middle(here + this.lowAhead) ?? middle(here + this.lowAhead + soon / 2) ?? middle(here + this.lowAhead + soon)
+      ?? this.beside(this.sight, focus, [fx, fy], THREE.MathUtils.clamp(wanted[1], -ASIDE, ASIDE), train, soon, anew);
+    if (anew) [this.lowSide, this.drift] = [side, 0];
+    else [this.lowSide, this.drift] = ease(this.lowSide, this.drift, side, dt);
     const at = ([u, v, w]: Offset): Place => [focus[0] + fx * u - fy * v, focus[1] + fy * u + fx * v, focus[2] + w];
-    // Where a hall is low, at the train or where the camera will be, it keeps below the ceiling.
-    const roof = Math.min(this.sight.ceiling(focus) ?? Infinity, this.sight.ceiling(at([this.lowAhead, astray + this.lowSide, 0])) ?? Infinity);
+    // Where a hall is low, at the train or where the camera is or soon will be, it keeps below the ceiling.
+    const next = train.route.position(here + (soon < 0 ? this.lowAhead : 0) + soon);
+    const roof = Math.min(...[focus, at([this.lowAhead, astray + this.lowSide, 0]), [next.x, next.y, 0] as Place].map((p) => this.sight!.ceiling(p) ?? Infinity));
     const under = Math.min(UNDER, roof - focus[2] - HEADROOM);
-    this.lowUp = anew ? under : this.lowUp + (under - this.lowUp) * (1 - Math.exp(-3 * dt));
+    if (anew) [this.lowUp, this.rise] = [under, 0];
+    else [this.lowUp, this.rise] = ease(this.lowUp, this.rise, under, dt);
     const low: Offset = [this.lowAhead, astray + this.lowSide, Math.min(wanted[2], this.lowUp)];
     // Going between under and over is not begun while a bridge is straight above or below.
     const part = () => at([0, 1, 2].map((i) => wanted[i] + (low[i] - wanted[i]) * Math.max(this.low, 0)) as Offset);
@@ -161,7 +221,8 @@ export class Cameras {
       const now = performance.now() / 1000;
       const dt = Math.min(now - this.last, 0.1);
       this.last = now;
-      const [x, y, z] = this.duck(focus, behind, this.chase(focus, behind, train.speed * rate * FORESEEN, dt, now), train, dt);
+      const speed = train.speed * rate;
+      const [x, y, z] = this.duck(focus, behind, this.chase(focus, behind, speed * FORESEEN, dt, now), train, speed * SOON, dt);
       this.fresh = false;
       camera.position.set(x, z, -y);
       camera.lookAt(this.focus);

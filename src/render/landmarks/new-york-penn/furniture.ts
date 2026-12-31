@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Making } from '../../geometry';
 import { tubeColour, type Kit } from './kit';
-import { extent, span } from './layout';
+import { extent, span, WIDE } from './layout';
 import type { RGB } from './lamps';
 import { plain, strip, type Painter, type Skin } from './painter';
 import { H, MAIL, PLATFORMS, type Platform } from './plan';
@@ -87,7 +87,7 @@ export function* columns(kit: Kit): Making {
   };
   let count = 0;
   for (const c of layout.columns) {
-    const size = c.kind === 'yard' ? 0.62 : c.kind === 'added' ? 0.6 : 0.44;
+    const size = WIDE[c.kind];
     let foot = c.foot;
     if (c.kind === 'track' || c.kind === 'yard') {
       // On a block of concrete, clear of the ballast
@@ -119,12 +119,12 @@ export function* columns(kit: Kit): Making {
 export function* lights(kit: Kit): Making {
   const { layout, band, bulbs } = kit;
   const { fine } = kit.painters();
-  const [WIDE, DEEP] = [0.17, 0.07];
+  const [ACROSS, DEEP] = [0.17, 0.07];
   let count = 0;
   for (const r of layout.rows) {
     const [[u0, v0], [u1, v1]] = [r.from, r.to];
     const glow = tubeColour(r.platform?.owner ?? '').map((c) => c * 7) as RGB;
-    const at = (u: number, v: number, side: number, h: number): P => [u, v + side * WIDE / 2, h];
+    const at = (u: number, v: number, side: number, h: number): P => [u, v + side * ACROSS / 2, h];
     // The tubes from below, and the fitting from both sides
     fine.quad(at(u0, v0, -1, r.h), at(u0, v0, 1, r.h), at(u1, v1, 1, r.h), at(u1, v1, -1, r.h), [u0 / band.tube.tile, band.tube.v0, u0 / band.tube.tile, band.tube.v1, u1 / band.tube.tile, band.tube.v1, u1 / band.tube.tile, band.tube.v0], glow, true);
     for (const side of [-1, 1]) {

@@ -31,14 +31,14 @@ const NEEDED = 1200;
 /** Time to spend on new parts in each frame, ms */
 const PER_FRAME = 2;
 
+/** Does something the rest of the frame can go on without, and tells of an error instead of passing it on. */
+export type Attempt = (name: string, act: () => void) => void;
+
 /**
  * Everything that does not move: land, track, wires, bridges, buildings, stations and trees.
  * Only the part around the camera is in memory. Track and wires are made from what is known of
  * the whole line, so they never wait for a download; the rest arrives in squares.
  */
-/** Does something the rest of the frame can go on without, and tells of an error instead of passing it on. */
-export type Attempt = (name: string, act: () => void) => void;
-
 export class World {
   readonly group = new THREE.Group();
   /** What hides the train from the camera, as far as it has been loaded */

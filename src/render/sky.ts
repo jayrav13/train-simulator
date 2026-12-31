@@ -88,9 +88,17 @@ export class Sky {
     if (rail !== this.rail) this.change(rail);
     // Little light from the sky reaches into a tunnel.
     this.scene.environmentIntensity = this.weather[rail].ambient * (1 - 0.88 * deep);
+    this.outside.sun.copy(this.sun.color).multiplyScalar(this.sun.intensity);
+    this.outside.sky.copy(this.fog.color).lerp(this.white.setScalar(this.fog.color.g), 0.6).multiplyScalar(this.scene.environmentIntensity);
+    this.outside.deep = deep;
     this.dome.position.copy(eye);
     this.dome.material.uniforms.time.value = seconds;
   }
+
+  /** The light of the sun, and of the sky near the horizon, as the driver's cab gets it through its windows */
+  readonly outside = { sun: new THREE.Color(), sky: new THREE.Color(), deep: 0 };
+
+  private readonly white = new THREE.Color();
 
   private change(rail: RailCondition) {
     this.rail = rail;

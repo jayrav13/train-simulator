@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { Train } from '../sim/train';
 import { clearOrbit, orbitPlace, runsThrough, trackside, type Offset, type Orbit, type Place, type Room, type Sight } from './sight';
+import { EYE, SIGHT } from './cab/plan';
+import { place as inCab } from './cab/shape';
 import type { TrainView } from './train-view';
 
 /** Beyond this the chase view is an overview, and is left where the player put it, m. */
@@ -41,6 +43,9 @@ export class Cameras {
   mode: CameraMode = 'chase';
   /** Distance to the train that must stay in view, m; 0 when looking along the line */
   subject = 0;
+  /** Whether there is a cab to sit in, and which share of the screen's height is above the panel of the game */
+  cab = false;
+  free = 0.8;
   /** The chase view the player chose, the one in use while something is in the way, and the one drawn */
   private readonly wanted: Orbit = { yaw: 0.35, pitch: 0.22, distance: 38 };
   private target = this.wanted;
@@ -209,9 +214,16 @@ export class Cameras {
     // Coming back from another view, take the right height at once rather than from where it was left.
     if (this.mode !== 'chase') this.low = -1;
     if (this.mode === 'front') {
-      camera.position.copy(nose.position).addScaledVector(heading, 0.4).y += 2.9;
-      camera.lookAt(nose.ahead.setY(nose.ahead.y + 2.6));
       fov = 60;
+      if (this.cab) {
+        // From the seat, looking along the track. The head is lowered so far that the screens show just above the panel.
+        camera.position.copy(view.loco.localToWorld(inCab(EYE)));
+        camera.lookAt(this.focus.copy(camera.position).add(heading));
+        camera.rotateX(Math.atan((2 * this.free - 1) * Math.tan(THREE.MathUtils.degToRad(fov / 2))) - SIGHT);
+      } else {
+        camera.position.copy(nose.position).addScaledVector(heading, 0.4).y += 2.9;
+        camera.lookAt(nose.ahead.setY(nose.ahead.y + 2.6));
+      }
     } else if (this.mode === 'chase') {
       view.centre(this.focus).y += 2.5;
       // Route coordinates: north is -z.

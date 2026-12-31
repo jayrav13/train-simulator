@@ -1,5 +1,5 @@
 /**
- * What does not fit on the screen while driving or in the menu: panels that overlap or leave the
+ * What does not fit on the screen while driving, in the menu or where a trip is chosen: panels that overlap or leave the
  * window, and text that is cut off. For checks in development builds, where it is `sim.fit()`.
  */
 export function misfits(): string[] {
@@ -27,7 +27,7 @@ export function misfits(): string[] {
     }
   }
   // It would scroll, but it should not have to.
-  for (const part of all('#menu, #menu button, #menu label')) {
+  for (const part of all('#menu, #menu button, #menu label, #trips, #trips button, #trips label')) {
     if (part.scrollHeight > part.clientHeight + 1 || part.scrollWidth > part.clientWidth + 1) found.add(`${name(part)} is cut off or scrolls`);
   }
   return [...found];

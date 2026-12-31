@@ -19,6 +19,7 @@ const PAINT: Record<Building['kind'], number[]> = {
   industrial: [0xc9ccca, 0xb4b9ba, 0xcfc8b8, 0x9fa9ad, 0xa89f90],
   roof: [0xe2e2de, 0xd5d8d8, 0xc9ccca],
   shed: [0xcfcac0, 0xb8a58c, 0xa9a9a4],
+  tank: [0xe6e6e1, 0xdcdcd4, 0xcdd3d4],
 };
 
 /** Walls with windows, and roofs that wear the aerial photo of the real roof. */
@@ -41,7 +42,7 @@ export function buildings(ground: Ground): (square: Square) => Making {
       const r = random(n + 1);
       r();
       const large = b.kind === 'industrial';
-      const look = !large ? b.kind : r() < 0.5 ? 'metal' : 'panels';
+      const look = b.kind === 'tank' ? 'roof' : !large ? b.kind : r() < 0.5 ? 'metal' : 'panels';
       if (!walls.has(look)) walls.set(look, new Builder());
       const w = walls.get(look)!;
       const paint = PAINT[b.kind];

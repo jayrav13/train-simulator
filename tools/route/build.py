@@ -746,9 +746,16 @@ def join_spans(spans):
     return out
 
 
+def tank(tags):
+    """Round and without windows. The basins of a sewage works are none."""
+    return tags.get("man_made") in ("storage_tank", "silo", "gasometer") and tags.get("content") != "sewage"
+
+
 def use(tags, area):
     """Broad kind of building, which decides how its walls look."""
     t = tags["building"]
+    if tank(tags):
+        return "tank"
     if t in ("roof", "carport"):
         return "roof"
     if t in ("garage", "garages", "shed", "greenhouse", "storage_tank"):
@@ -770,6 +777,8 @@ def height(tags, area):
             return float(tags["building:levels"]) * STOREY + 1
     except ValueError:
         pass
+    if tank(tags):
+        return 10.0 if area > 100 else 6.0
     if tags["building"] in ("garage", "garages", "shed", "carport"):
         return 3.0
     if tags["building"] == "roof":
@@ -860,7 +869,7 @@ def main():
     conf = CONF
     CACHE.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(2) as ex:
-        list(ex.map(lambda f: print(f()), [fetch.fetch_osm, fetch.fetch_coarse, fetch.fetch_streets]))
+        list(ex.map(lambda f: print(f()), [fetch.fetch_osm, fetch.fetch_coarse, fetch.fetch_streets, fetch.fetch_tanks]))
     osm = json.loads((CACHE / "osm.json").read_text())["elements"]
     rails = [e for e in osm if e["type"] == "way" and e["tags"].get("railway") == "rail"]
     straighten(rails)
@@ -1164,7 +1173,11 @@ def main():
     for a in areas:
         if tree.query(np.array(a.exterior.coords))[0].min() < 6:
             slabs.append(a)
-    for e in osm:
+    on_map = {e["id"] for e in osm}
+    tanks = [{**e, "tags": {"building": "yes", **e["tags"]}} for e in json.loads((CACHE / "tanks.json").read_text())["elements"]
+             if e["id"] not in on_map and e["tags"].get("location") != "underground" and tank(e["tags"])]
+    mapped = []  # outlines of all buildings on the map
+    for e in [*osm, *tanks]:
         if e["type"] != "way" or "geometry" not in e:
             continue
         t = e["tags"]

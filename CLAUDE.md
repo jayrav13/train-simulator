@@ -40,7 +40,7 @@
   6. When it says all clear and the checks of the last commit are green, it merges. The owner looks only when they ask to
   7. It waits for the publish, looks at the live site, and tells the owner that it is live
 - Only pictures for issues (`npm run pictures`) go straight to `main`. **Every push to `main` that changes more than pictures publishes** to https://jayravaliya.com/train-simulator/ if the checks pass.
-- **After every merge, poll until the publish has finished** (`gh run view <id> --json status,conclusion`, for the run of that commit; `gh run watch` can end early). Never report work as live, or end the turn, before it has succeeded. If it fails, fixing it comes before any other work: read `gh run view <id> --log-failed`, as the live site stays on the old build until then.
+- **After every merge, poll until the publish has finished** (`gh run view <id> --json status,conclusion`, for the run of that commit; `gh run watch` can end early). Never report work as live, or end the turn, before it has succeeded. If it fails, fixing it comes before any other work: read `gh run view <id> --log-failed`, as the live site stays on the old build until then. If only GitHub was slow or in trouble, `gh run rerun <id> --failed` repeats it, and `gh workflow run Publish --ref main` starts afresh.
 - The repo is public, and so are its issues and history: no personal details, local paths or keys.
 - Put `Closes #N` in the pull request so that merging closes the issue. Use `Refs #N` for partial work.
 - Write back to the issue: comment with findings, decisions, measurements and anything left over. Open a new issue for every bug or follow-up found on the way, so nothing lives only in a chat.

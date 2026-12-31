@@ -202,6 +202,12 @@ export class TripChooser {
     this.journey = nextTrip(this.regions.find((r) => r.id === done.region)!, { ...done, pattern: this.kind });
     this.ask('Choose your next trip', '', true);
   }
+  /** Make way for a trip picked on another page. */
+  leave() {
+    if (!this.dialog.open) return;
+    this.canClose = this.starting = true;
+    this.dialog.close();
+  }
   /** Remember the trip being driven, however it was started. */
   driving(j: Journey) {
     this.journey = j;

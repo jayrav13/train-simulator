@@ -18,7 +18,7 @@ import { TrainView } from './render/train-view';
 import { soak } from './render/wet';
 import { World, type Attempt } from './render/world';
 import { readAddress, writeAddress } from './address';
-import { stationOf, tidy, type Journey } from './network';
+import { stationOf, type Journey } from './network';
 import { prepare, regionOf, REGIONS, type Region } from './regions';
 import { wayOf, type Rails, type RouteFile } from './route-file';
 import type { RailCondition } from './sim/adhesion';
@@ -100,7 +100,11 @@ async function main() {
   for (const event of ['keydown', 'click']) addEventListener(event, () => void sounds.wake(), true);
   document.addEventListener('visibilitychange', () => { if (document.hidden) sounds.sleep(); else void sounds.wake(); });
   // Scores may have been imported.
-  const careerPage = new CareerPage(career, REGIONS, () => { if (chooser.open) chooser.renew(); });
+  const careerPage = new CareerPage(career, REGIONS, (journey) => {
+    careerPage.close();
+    chooser.leave();
+    drive(journey);
+  }, () => !!run && !run.sim.score?.result, () => { if (chooser.open) chooser.renew(); });
 
   /** The region in use. */
   interface Place { region: Region; file: RouteFile; world: World; supports: [number, number][]; covers: { at: [number, number]; half: number }[]; rails: Rails[]; buried: (x: number, y: number) => boolean }
@@ -198,6 +202,11 @@ async function main() {
     }
   };
   const begin = (choice: Journey) => { start(choice).catch(failed); };
+  const drive = (choice: Journey) => {
+    // A trip picked in the menu or in Career is yours to drive.
+    auto = false;
+    begin(choice);
+  };
   type Run = {
     sim: Simulation; view: TrainView; leader: TrainView | null; signals: SignalsView; marker: StopMarker; group: THREE.Group;
     choice: Journey; cues: Cues; listener: Listener;
@@ -221,11 +230,7 @@ async function main() {
     const { direction, route, trip } = prepare(file, journey);
     const mark = (id: string) => route.data.stations.find((s) => s.id === id)!.mark;
     return { direction, track: route.data.track, metres: mark(journey.to) - mark(journey.from), schedule: trip.open ? null : trip.calls[trip.calls.length - 1].arrive };
-  }, () => career.look(), (journey) => {
-    // A trip picked in the menu is yours to drive.
-    auto = false;
-    begin(journey);
-  }, (open) => {
+  }, () => career.look(), drive, (open) => {
     // Without a trip in the address, reloading shows the main menu again.
     history.replaceState(null, '', open ? location.pathname : writeAddress(run!.choice, auto));
   }, (journey) => openCareer(journey));
@@ -242,7 +247,7 @@ async function main() {
     done.show(choice, result, best, !sim.assisted);
   };
   const openCareer = (choice = run!.choice) => {
-    careerPage.show(choice.pattern === 'open' ? tidy(regionOf(choice.region), { ...choice, pattern: 'express' }) : choice);
+    careerPage.show(choice);
   };
 
   let paused = false;

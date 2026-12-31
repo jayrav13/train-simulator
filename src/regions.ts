@@ -34,13 +34,6 @@ export function regionOf(id: string): Region {
   return region;
 }
 
-/** "Trenton to Hamilton" */
-export const titleOf = ({ region, from, to }: Journey) => {
-  const n = REGIONS.find((r) => r.id === region);
-  const name = (id: string) => (n && stationOf(n, id)?.name) ?? id;
-  return `${name(from)} to ${name(to)}`;
-};
-
 /** The railway and the trip for a journey, worked out from its region's route data. */
 export function prepare(file: RouteFile, journey: Journey) {
   const region = regionOf(journey.region);

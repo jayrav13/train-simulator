@@ -42,9 +42,13 @@ export function stationResults(runs: readonly Run[], region: Network): StationRe
     const [from, to] = [line.indexOf(run.from), line.indexOf(run.to)];
     // Without both ends on the line, there is no telling which way it went.
     if (!ids.includes(run.region) || from < 0 || to < 0) continue;
+    const called = new Set<number>();
     for (const stop of run.result.stops) {
-      const at = results[line.indexOf(stop.station)];
-      if (!at) continue;
+      const i = line.indexOf(stop.station);
+      // Only a file made by hand has a stop outside its trip, or two at one station.
+      if ((to > from ? i <= from || i > to : i >= from || i < to) || called.has(i)) continue;
+      called.add(i);
+      const at = results[i];
       const arrivals = at[to > from ? 'north' : 'south'];
       const visit = { run, stop };
       arrivals.visits.push(visit);

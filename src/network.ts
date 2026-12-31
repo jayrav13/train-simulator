@@ -88,9 +88,6 @@ export const possible = (n: Network, { from, to }: Pick<Journey, 'from' | 'to'>)
   return from !== to && ids.includes(from) && ids.includes(to);
 };
 
-export const same = (a: Journey, b: Journey) =>
-  a.region === b.region && a.from === b.from && a.to === b.to && a.pattern === b.pattern;
-
 /** Every way to start in open mode: from each station towards each end. */
 export const openRuns = (n: Network): Journey[] => choices(n).flatMap(({ id: from }) =>
   endsOf(n).filter((e) => e.id !== from).map(({ id: to }) => ({ region: n.id, from, to, pattern: 'open' as const })));

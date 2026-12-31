@@ -192,6 +192,17 @@ describe('files from anywhere', () => {
     return { id, ...r, ...more, result: { ...r.result, ...result } };
   };
   const drive = { over: 0, stopped: 0, used: 1, returned: 0 };
+  it('refuses trips from the future, and those that took longer than any can', () => {
+    const career = open(memory());
+    const from = (ms: number) => ({ at: new Date(Date.now() + ms).toISOString() });
+    // A clock may be off, and a train may be left standing for weeks.
+    const fine = [trip('a', from(20 * 3600e3)), trip('b', {}, { seconds: 90 * 86400 })];
+    const wrong = [trip('c', { at: '9999-12-31T00:00:00Z' }), trip('d', from(30 * 3600e3)), trip('e', {}, { seconds: 1e308 })];
+    expect(career.import(file([...fine, ...wrong]))).toEqual({ added: 2, known: 0, unreadable: 3 });
+    // Saved ones stay and are listed.
+    const store = memory({ [V2]: { version: 2, runs: wrong } });
+    expect(open(store).runs).toHaveLength(3);
+  });
   /** Holds so many characters, as a browser does */
   const small = (room: number) => {
     const store = memory();

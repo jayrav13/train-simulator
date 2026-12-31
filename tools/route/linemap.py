@@ -1,9 +1,9 @@
-"""Write data/<region>/map.json, the small map that hovers beside the train (src/ui/map).
+"""Write data/<region>/map.json, the small map beside the train and in Career (src/ui/map, src/ui/career-map.ts).
 
 It is made from what is already there: streets from the map data in the cache, side tracks and water from the
 finished region in public/route. So it can run alone, after a build: `npm run route:map -- <region>`. The line
-itself is not in the file, as the game has it; `length` and `stations` are there to notice a file that no
-longer fits (tests/map-data.test.ts).
+is there for Career, which shows regions that are not loaded: the map beside the train draws it from the route.
+`length` and `stations` are also there to notice a file that no longer fits (tests/map-data.test.ts).
 """
 
 import json
@@ -26,6 +26,7 @@ SIZES = [
 ]
 STRAIGHT = 0.5  # ways that meet end to end become one if they turn by less than this, radians
 SIDE = 1.5  # how far a side track may be moved, m
+MAIN = 2  # and the line, m
 # Water is flat land near sea level in the wide view, looked at in steps of this many of its 50 m cells
 COARSE = 2
 SEA = 0.35  # no water of the sea is higher than this, m
@@ -185,6 +186,7 @@ def write(geometry):
         return [round(float(np.interp(s / route["step"], np.arange(len(way[k])), way[k]))) for k in "xy"]
 
     parts = {
+        "line": encode([simple(np.column_stack([way["x"], way["y"]]), MAIN)]),
         "streets": [encode(ways) for ways in streets(geometry)],
         "sides": encode([w for t in sides if len(w := simple(np.column_stack([t["x"], t["y"]]), SIDE)) > 1]),
         "water": encode(water(route["terrain"]["far"])),

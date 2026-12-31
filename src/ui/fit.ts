@@ -1,5 +1,5 @@
 /**
- * What does not fit on the screen while driving, in the menu or where a trip is chosen: panels that overlap or leave the
+ * What does not fit on the screen while driving, in the menu, in Career or where a trip is chosen: panels that overlap or leave the
  * window, and text that is cut off. For checks in development builds, where it is `sim.fit()`.
  */
 export function misfits(): string[] {
@@ -26,8 +26,18 @@ export function misfits(): string[] {
       if (r.left < q.left - 1 || r.right > q.right + 1 || r.top < q.top - 1 || r.bottom > q.bottom + 1) found.add(`${name(e)} sticks out of ${name(part)}`);
     }
   }
+  // On the map in Career, no name may cover another one.
+  const stops = all('#career .stop').map((e) => ({ e, r: e.getBoundingClientRect() }));
+  stops.forEach(({ e, r }, i) => {
+    if (e.classList.contains('spot')) found.add(`${e.title} has no room for its name`);
+    for (const { e: other, r: q } of stops.slice(i + 1)) if (r.left < q.right && q.left < r.right && r.top < q.bottom && q.top < r.bottom) found.add(`${e.title} overlaps ${other.title}`);
+  });
+  for (const e of all('#career, #career header *, #career-map, #career footer *, #career .side')) {
+    const { left, right, top, bottom } = e.getBoundingClientRect();
+    if (left < 0 || top < 0 || right > innerWidth || bottom > innerHeight) found.add(`${name(e)} leaves the window`);
+  }
   // It would scroll, but it should not have to.
-  for (const part of all('#menu, #menu button, #menu label, #trips, #trips button, #trips label, #line-map button')) {
+  for (const part of all('#menu, #menu button, #menu label, #trips, #trips button, #trips label, #line-map button, #career header, #career-map, #career button, #career footer')) {
     if (part.scrollHeight > part.clientHeight + 1 || part.scrollWidth > part.clientWidth + 1) found.add(`${name(part)} is cut off or scrolls`);
   }
   return [...found];

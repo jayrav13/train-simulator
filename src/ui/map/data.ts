@@ -1,9 +1,11 @@
-/** The small map of a region: streets, side tracks and water, from data/<region>/map.json. tools/route/linemap.py writes it. */
+/** The small map of a region: its line, streets, side tracks and water, from data/<region>/map.json. tools/route/linemap.py writes it. */
 export interface MapFile {
   /** Of the northbound track, m. This and `stations` are there to notice a map that no longer fits its line. */
   length: number;
   /** Where the front of a northbound train stops, x and y, by id */
   stations: Record<string, [number, number]>;
+  /** The northbound track. Only for where the region is not loaded: a trip has its route. */
+  line: string;
   /** Largest first; each as `decode` reads it, like the others */
   streets: string[];
   sides: string;

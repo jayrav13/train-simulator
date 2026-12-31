@@ -63,11 +63,12 @@ export class World {
     this.group.add(ground.far, trees.group);
     this.prepare(this.group);
     for (const m of [...ground.materials, ...trees.materials]) this.materials.add(m);
-    const wires = catenary({ file, line });
+    const wires = catenary({ file, line }, special.flatMap((l) => l.roofs ?? []));
     this.resize = wires.resize;
     const deep = depth({ file, line });
     this.depth = (eye) => special.reduce<number | undefined>((d, l) => d ?? l.depth?.(eye), undefined) ?? deep(eye);
     const ceiling = (t: Square['tunnels'][number]) => special.reduce<number | undefined>((h, l) => h ?? l.ceiling?.(t), undefined);
+    for (const l of special) if (l.sight) this.sight.add(l.sight);
 
     const { square: size, squares } = file.world;
     /** A square without what stations made by hand take the place of */

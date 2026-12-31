@@ -179,6 +179,31 @@ describe.each(REGIONS)('$name', ({ id }) => {
       for (const f of scenery.fences) for (const [x, y] of f) expect(nearest(x, y).distance).toBeGreaterThan(10);
     });
 
+    it('no building stands on a platform along most of it', () => {
+      const inside = (x: number, y: number, p: [number, number][]) => p.reduce((odd, [ax, ay], i) => {
+        const [bx, by] = p[(i + 1) % p.length];
+        return (ay > y) !== (by > y) && x < ((bx - ax) * (y - ay)) / (by - ay) + ax ? !odd : odd;
+      }, false);
+      const buildings = squares.flatMap((s) => s.buildings).filter((b) => b.kind !== 'roof' && !b.over);
+      for (const p of scenery.platforms) {
+        if (p.hall) continue;
+        const near = buildings.filter((b) => b.p.some(([x, y]) => Math.hypot(x - p.p[0][0], y - p.p[0][1]) < 500));
+        const taken = p.axis.filter(([x, y]) => near.some((b) => inside(x, y, b.p)));
+        expect(taken.length / Math.max(p.axis.length, 1), p.name).toBeLessThan(0.5);
+      }
+    });
+
+    it('sidings end at buffers only where no other track goes on', () => {
+      const ends = scenery.sides.flatMap((t) => (t.stop ?? []).flatMap((stop, k) => (stop ? [{ t, i: k ? t.x.length - 1 : 0 }] : [])));
+      if (id !== 'maryland') expect(ends.length).toBeGreaterThan(0);
+      for (const { t, i } of ends) {
+        for (const o of [...Object.values(file.tracks), ...scenery.sides]) {
+          // The line passes below the yard before New York Penn.
+          if (o !== t) expect(Math.min(...o.x.map((x, k) => (Math.abs(o.z[k] - t.z[i]) > 4 ? Infinity : Math.hypot(x - t.x[i], o.y[k] - t.y[i]))))).toBeGreaterThan(2);
+        }
+      }
+    });
+
     it('platforms follow their track up and down', () => {
       for (const p of scenery.platforms) {
         for (const [x, y, z] of [...p.p.map(([x, y], i) => [x, y, p.wall[i][0]]), ...p.top.flat()]) {
@@ -240,6 +265,22 @@ describe.each(REGIONS)('$name', ({ id }) => {
   });
 
   describe('overhead wires', () => {
+    it('hang from beams between the arches of a bridge, where no pole stands', () => {
+      const hung = new Set(line.hung.map(([s]) => s));
+      for (const t of squares.flatMap((s) => s.steel ?? [])) {
+        if (t.kind !== 'arch') continue;
+        const [[ax, ay], [bx, by]] = t.ends;
+        const long = Math.hypot(bx - ax, by - ay);
+        const within = line.supports.filter(([, x, y]) => {
+          const [along, off] = [((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / long, ((x - ax) * (by - ay) - (y - ay) * (bx - ax)) / long];
+          return along > 0 && along < long && Math.abs(off) < t.half;
+        });
+        expect(within.length).toBeGreaterThan(0);
+        for (const [s] of within) expect(hung.has(Math.round(s * 10) / 10)).toBe(true);
+        expect(t.beams).toHaveLength(within.length);
+      }
+    });
+
     it('run where the raised pantograph ends', () => {
       const b = readFileSync('public/models/acs64.glb');
       const gltf = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString());

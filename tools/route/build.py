@@ -34,6 +34,7 @@ from config import CACHE, COACHES, COARSE_BOUNDS, COARSE_RES, CONF, CRS, IDS, OU
 STEP = 5.0  # track sample spacing
 MAX_GRADE = 0.025
 SIDE_REACH = 120.0  # side tracks are drawn this far from the main ones
+KNOWN = 60.0  # every track this close to the line is in the map data, as `MORE` in fetch.py asks for it
 MAX_SHIFT = 1.5  # furthest the smoothed track may move from the OSM line
 CHUNK, CELL, FAR_CELL = 500, 5, 50  # terrain chunk size, near and far grid spacing
 ALONG = CONF.get("along", "lat")  # what rises all the way from the first station: "lat", or "lon" for a line that runs east
@@ -280,7 +281,12 @@ def nearest_on(line, p):
 
 def side_tracks(ways, mains, dem, main_z):
     """Side tracks near the main ones. Each end that meets another track lies exactly on it."""
-    main_dark, main_hall = (np.concatenate([t[k] for t in mains]) for k in ("tunnel", "hall"))
+    main_dark, main_hall, main_bridge = (np.concatenate([t[k] for t in mains]) for k in ("tunnel", "hall", "bridge"))
+    meets = {}
+    for w in ways:
+        for a, b in zip(w["nodes"], w["nodes"][1:]):
+            meets.setdefault(a, set()).add(b)
+            meets.setdefault(b, set()).add(a)
     used = {e for t in mains for e in t["edges"]}
     main_nodes = [{n for e in t["edges"] for n in e} for t in mains]
     found = [c for c in chains(ways, used) if chainage(c[1])[-1] > 4]
@@ -366,6 +372,10 @@ def side_tracks(ways, mains, dem, main_z):
         ground = gaussian_filter(dem(*q.T), 8, mode="nearest")
         near = far < SIDE_REACH
         deep, over = np.array(below)[edge], main_dark[i]
+        # What the map has as a tunnel below a bridge of the line is a passage that is open to see.
+        for a, b in np.flatnonzero(np.diff(np.concatenate([[0], deep, [0]]))).reshape(-1, 2):
+            if (main_bridge[i] & ~over & (far < 3))[a:b].any():
+                deep[a:b] = False
         if main_hall.any():
             # Those below ground are only there in the hall of the station, where they are open to see.
             near &= ~deep | main_hall[i]
@@ -398,8 +408,10 @@ def side_tracks(ways, mains, dem, main_z):
                 u = np.clip((300 - away) / 180, 0, 1)
                 u = u * u * (3 - 2 * u)
                 z = z * (1 - u) + gaussian_filter(free, 4, mode="nearest") * u
+            # Where the track really ends. Further off than KNOWN it may go on, as the map was only fetched near the line.
+            stop = [int(whole and len(meets[n]) == 1 and far[k] < KNOWN) for n, k, whole in ((nodes[0], 0, a == 0), (nodes[-1], -1, b == len(q)))]
             # A little lower than the main tracks, so that the two never flicker where they meet.
-            out.append({"q": q[a:b], "z": z - 0.03, "bridge": bridge, "tunnel": deep[a:b] & over[a:b], "spans": [(float(m * STEP), float((n - 1) * STEP)) for m, n in runs if n - m > 1]})
+            out.append({"stop": stop, "q": q[a:b], "z": z - 0.03, "bridge": bridge, "tunnel": deep[a:b] & over[a:b], "spans": [(float(m * STEP), float((n - 1) * STEP)) for m, n in runs if n - m > 1]})
     return out
 
 
@@ -1058,7 +1070,7 @@ def main():
         ground_z = round(float(np.nanmin(dem(g[:, 0], g[:, 1]))), 1)
         shape = make_valid(Polygon(g)) if d.min() < 100 else None
         kind = use(t, area)
-        if t.get("building") == "roof" and shape is not None and shape.intersection(standing).area > 0.4 * area:
+        if shape is not None and scenery.is_canopy(t, shape, areas, standing):
             continue  # platforms are given canopies by the simulator
         if shape is None or not shape.intersects(clearance):
             if deep_lines and shape is not None:
@@ -1089,6 +1101,8 @@ def main():
         for p in polygons(shape.difference(corridor)):
             buildings.append({"p": r(p[:-1], 1), "z": ground_z - 1, "top": top, "kind": "commercial"})
         print(f"overpass: {t.get('name', e['id'])}")
+
+    scenery.doors(buildings, [t for t in sides if not t["tunnel"].any()])
 
     platforms, shapes = [], []
     named = stations + [{"name": n, "s": round(float(nearest_s(q, project([a], [b]))[0, 0]), 1)} for n, (a, b) in conf["passing"].items()]
@@ -1136,7 +1150,7 @@ def main():
     # Paths have wires of their own where they leave the tracks.
     wired = {**tracks, **paths}
     masts, hung, ended = scenery.supports(ref, wired, low, [*near_line, *piers, *crossed], shapes, lines, STEP, conf.get("wireReach", 15), road_decks, steel, halls, conf.get("longBridge", 200))
-    rail_blocks += scenery.crossbeams(masts, ref, STEP, conf.get("longBridge", 200))
+    rail_blocks += scenery.crossbeams(masts, hung, ref, STEP, conf.get("longBridge", 200))
     bare = scenery.bare(masts, wired, tracks, ended, {k: project([v], [next(iter(stops.values()))[1]])[0, 1] for k, v in conf.get("unwired", {}).items()})
     fences = scenery.fences(lines, [*near_line, *shapes, *decks, *crossed], [scenery.outline(d) for d in rail_decks], ground)
     painted, marks, walks = streets.streets(ways, geometry, lines, [scenery.outline(d) for d in rail_decks], shapes, crossed)
@@ -1243,7 +1257,7 @@ def main():
         return {"x": r(t["q"][:, 0]), "y": r(t["q"][:, 1]), "z": r(t["z"]), "grade": r(t["grade"], 6), "curvature": r(t["curv"], 7)}
 
     (tmp / "line.json").write_text(json.dumps({
-        "sides": [{"x": r(t["q"][:, 0]), "y": r(t["q"][:, 1]), "z": r(t["z"])} for t in sides],
+        "sides": [{"x": r(t["q"][:, 0]), "y": r(t["q"][:, 1]), "z": r(t["z"]), **({"stop": t["stop"]} if any(t.get("stop", [])) else {})} for t in sides],
         "supports": masts, "hung": hung, "bare": bare, "under": sorted(scenery.under(ref, structures, STEP) + dark), "tunnels": dark,
         **({"hall": [round(float(np.flatnonzero(hall)[0] * STEP), 1), round((len(hall) - 1) * STEP, 1)]} if hall.any() else {}),
     }, separators=(",", ":")))

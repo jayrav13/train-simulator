@@ -118,7 +118,8 @@ def stitch(ways):
 
 def follow(ways, line, wanted):
     """A main track as a path through the rail network, for lines where track numbers change on the
-    way. `wanted` lists the track number to follow up to each latitude, south to north (or longitude, west to east, as `along` says)."""
+    way. `wanted` lists the track number to follow up to each latitude, south to north (or longitude, west to east, as `along` says).
+    The path ends with the last track of that number before the last limit."""
     def numbered(w, ref):
         if w["tags"].get("name") == ref:
             return True  # a siding has a name instead of a number
@@ -126,7 +127,7 @@ def follow(ways, line, wanted):
 
     def cost(w):
         lat = np.mean([p[ALONG] for p in w["geometry"]])
-        return 1 if numbered(w, next(ref for limit, ref in wanted if lat < limit)) else 6
+        return 1 if numbered(w, next((ref for limit, ref in wanted if lat < limit), wanted[-1][1])) else 6
 
     at, joins = {}, {}
     for w in ways:
@@ -138,7 +139,7 @@ def follow(ways, line, wanted):
             joins.setdefault(b, []).append((a, w, c))
 
     def end(ref, pick):
-        return pick((p[ALONG], n) for w in ways if numbered(w, ref) for p, n in zip(w["geometry"], w["nodes"]))[1]
+        return pick((p[ALONG], n) for w in ways if numbered(w, ref) for p, n in zip(w["geometry"], w["nodes"]) if p[ALONG] < wanted[-1][0])[1]
 
     start, goal = end(wanted[0][1], min), end(wanted[-1][1], max)
     # Steps between nodes, so that the path never turns sharply at a switch.
@@ -583,7 +584,7 @@ def direction(name, track, north, stops, stop_xy, mileposts, platforms, osm, ref
         ends = [v["s"] for v in limits[1:]] + [length]
         limits = [{"s": round(length - e, 1), "mph": v["mph"]} for v, e in zip(limits, ends)][::-1]
     sites = signals(osm, track["ways"], north, q, track["tunnel"][::flip], conf)
-    stations = []
+    stations, wrong = [], []
     for stop, (s, _) in list(zip(stops, nearest_s(q, stop_xy)))[::flip]:
         spans = []
         for pl in platforms:
@@ -599,22 +600,26 @@ def direction(name, track, north, stops, stop_xy, mileposts, platforms, osm, ref
                 whole.append((a, b))
         spans = whole
         if len(spans) != 1:
-            raise SystemExit(f"{stop}, {name}: expected one platform beside track {ref}, found {len(spans)}; " + "platforms here: " + "; ".join(
+            wrong.append(f"{stop}, {name}: expected one platform beside track {ref}, found {len(spans)}; " + "platforms here: " + "; ".join(
                 f"{pl['name']} {d:.1f} m from the track, middle {m - s:+.0f} m along" for pl in platforms
                 for d, m in [(nearest_s(q, np.array(pl["p"]))[:, 1].min(), nearest_s(q, np.array(pl["p"]))[:, 0].mean())] if abs(m - s) < 600))
+            continue
         # Trains stop with the nose 20 m short of the far platform end, and of any signal near it.
         a, b = spans[0]
-        # A platform much shorter than the train is used to its end.
-        mark = min([b, *(v["s"] for v in sites if (a + b) / 2 < v["s"] < b + 20)]) - (20 if b - a > 175 else 5)
+        # A platform about as long as the train, or shorter, is used closer to its end.
+        spare = min(max(b - a - 20.7 - 26 * COACHES - 1, 5), 20)
+        mark = min([b, *(v["s"] for v in sites if (a + b) / 2 < v["s"] < b + 20)]) - spare
         # Closer to a signal in the platform, if the last coach would not fit otherwise.
         ahead = [v["s"] for v in sites if (a + b) / 2 < v["s"] < b + 20]
         if ahead and b - a > 175:
-            mark = min(max(mark, a + 20.7 + 26 * COACHES), min(ahead) - 10, max(mark, b - 20))
+            mark = min(max(mark, a + 20.7 + 26 * COACHES), min(ahead) - 10, max(mark, b - spare))
         # At the end of the track they stop short of the buffers, and start with the whole train in front of them.
         if b > length - 30:
             mark = length - BUFFERS
         mark = max(mark, 20.7 + 26 * COACHES + BUFFERS)
         stations.append({"id": IDS[stop], "name": stop, "s": round(float(s), 1), "platform": r([a, b], 1), "mark": round(float(mark), 1)})
+    if wrong:
+        raise SystemExit("ROUTE INVALID\n" + "\n".join(wrong))
     print(f"{name}: track {ref}, limits {limits}")
     print("  stations", stations)
     print("  signals", [(v["s"], v["name"] or v["kind"], v["source"]) for v in sites])
@@ -953,6 +958,8 @@ def main():
         along = i + ((p - ref["q"][i]) * ahead[i]).sum(1) / STEP
         return np.any([(along > a) & (along < b) for a, b in dark_ends], axis=0) if len(dark_ends) else np.zeros(len(p), bool)
 
+    mains_tree, mains_z = cKDTree(np.vstack([t["q"] for t in tracks.values()])), np.concatenate([t["z"] for t in tracks.values()])
+
     def ground(x, y):
         """DEM, levelled to just under the rails beside the track. At bridges it is only
         lowered, so roads and rivers keep their depth but abutments never cover the rails."""
@@ -964,6 +971,9 @@ def main():
         level = all_z[i] - 0.75
         level = np.where(all_bridge[i], np.minimum(z, level), level)
         z = z * (1 - np.where(hidden, 0, w)) + level * np.where(hidden, 0, w)
+        # The bank of a track that passes over the main ones never spills on to them.
+        d, i = mains_tree.query(p)
+        z = np.where(hidden | (d > 8), z, np.minimum(z, mains_z[i] - 0.75 + 2 * np.maximum(d - 5, 0)))
         # The land stays above a tunnel, where it is thin near the ends.
         d, i = dug_tree.query(p)
         return np.where(hidden & (d < 9), np.maximum(z, all_z[dug[i]] + scenery.CROWN + 0.8), z)
@@ -1084,6 +1094,12 @@ def main():
     named = stations + [{"name": n, "s": round(float(nearest_s(q, project([a], [b]))[0, 0]), 1)} for n, (a, b) in conf["passing"].items()]
     for g in slabs:
         beside = [t for t in laid.values() if LineString(t["q"]).distance(g) < 6]
+        # A platform beside a main track has nothing to do with tracks that pass on another level.
+        def level_at(t):
+            far, i = cKDTree(t["q"]).query(np.array(g.exterior.coords))
+            return float(t["z"][i[far.argmin()]])
+        if main := [level_at(t) for t in tracks.values() if LineString(t["q"]).distance(g) < 6]:
+            beside = [t for t in beside if min(abs(level_at(t) - z) for z in main) < 3]
         rails, z = cKDTree(np.vstack([t["q"] for t in beside])), np.concatenate([t["z"] for t in beside])
         deep = any(line.distance(g) < 6 for line in deep_lines)
         shape, more = scenery.platform(g, deep_lines if deep else lines, named, LineString(q), lambda p: z[rails.query(p)[1]])
@@ -1119,9 +1135,9 @@ def main():
     low = unary_union([over, *scenery.low_over(road_decks, tree, all_z, 10.5)]) if conf["look"].get("wires") == "modern" else structures
     # Paths have wires of their own where they leave the tracks.
     wired = {**tracks, **paths}
-    masts, hung = scenery.supports(ref, wired, low, [*near_line, *piers, *crossed], shapes, lines, STEP, conf.get("wireReach", 15), road_decks, steel, halls, conf.get("longBridge", 200))
+    masts, hung, ended = scenery.supports(ref, wired, low, [*near_line, *piers, *crossed], shapes, lines, STEP, conf.get("wireReach", 15), road_decks, steel, halls, conf.get("longBridge", 200))
     rail_blocks += scenery.crossbeams(masts, ref, STEP, conf.get("longBridge", 200))
-    bare = scenery.bare(masts, wired, tracks, {k: project([v], [next(iter(stops.values()))[1]])[0, 1] for k, v in conf.get("unwired", {}).items()})
+    bare = scenery.bare(masts, wired, tracks, ended, {k: project([v], [next(iter(stops.values()))[1]])[0, 1] for k, v in conf.get("unwired", {}).items()})
     fences = scenery.fences(lines, [*near_line, *shapes, *decks, *crossed], [scenery.outline(d) for d in rail_decks], ground)
     painted, marks, walks = streets.streets(ways, geometry, lines, [scenery.outline(d) for d in rail_decks], shapes, crossed)
     print(f"{sum(p.length for *_, p in painted) / 1000:.0f} km of streets and paths, {len(marks)} marked stretches, {len(walks)} crosswalks")

@@ -13,7 +13,9 @@ it('still understands old addresses, as express trips', () => {
   expect(read('?from=Hamilton&to=Trenton').journey).toEqual({ region: 'new-jersey', from: 'hamilton', to: 'trenton', pattern: 'express' });
   expect(read('?from=San+Jose+Diridon&to=Mountain%20View').journey).toEqual({ region: 'bay-area', from: 'san-jose-diridon', to: 'mountain-view', pattern: 'express' });
   expect(read('?from=Mountain View').journey).toMatchObject({ region: 'bay-area', from: 'mountain-view' });
-  expect(read('?to=Trenton').journey).toMatchObject({ from: 'princeton-junction', to: 'trenton' });
+  expect(read('?to=Trenton').journey).toMatchObject({ from: 'new-york-penn', to: 'trenton' });
+  // Newark to New York was a region of its own for a day.
+  expect(read('?region=newark&from=secaucus&to=newark-penn').journey).toMatchObject({ region: 'new-jersey', from: 'secaucus', to: 'newark-penn' });
   expect(read('?auto')).toMatchObject({ auto: true, journey: { region: 'new-jersey', from: 'trenton' } });
   expect(read('?region=caltrain-sj-mv').journey).toMatchObject({ region: 'bay-area' });
 });

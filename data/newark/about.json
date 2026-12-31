@@ -1,9 +1,0 @@
-{
-  "railway": "Northeast Corridor",
-  "tracks": "Tracks 2 and 3 are the ones trains use here: track 2 towards New York and track 3 towards Newark, both beside the platforms. At New York Penn trains arrive on track 10 and leave from track 12, over the switches the map shows. The line crosses the Passaic on Dock Bridge and the Hackensack on the new Portal North Bridge. Their places, spans and widths are real; how high the towers of Dock Bridge and the arches of Portal North stand is estimated, and so is the climb to Portal North, from the published 50 feet of clearance above the river. Under the Hudson each track has a tunnel of its own. How deep they run is partly known: the engineers wrote down the heights at the west portal and at the Weehawken shaft in 1910. The lowest point under the river and the height of the tracks at New York Penn are estimates. Other tracks and switches are drawn, but nothing uses them.",
-  "invented": "Most trains that stop at Secaucus are really NJ Transit commuter trains, which this simulator does not have; Amtrak’s run through.",
-  "signals": "The signals at Dock, Rea, Hudson, Swift, Portal and Lack stand where the map has them, and so does the one before New York Penn. Those inside the tunnels are placed by rule.",
-  "wires": "Supports stand every 80 m or so, closer to or further from a bridge as needed, in the style the Pennsylvania Railroad built here. In the tunnels and at New York Penn they hang from the ceiling. Only the two main tracks have wires.",
-  "missing": "working switches, wires over the other tracks, the roofs over the platforms at Newark Penn, Dock Bridge opening for ships, PATH trains, NJ Transit’s own trains, stairs and trains on the other tracks at New York Penn, whose ceiling, pillars and lights are invented",
-  "owners": "Amtrak, NJ Transit, PATH or Siemens"
-}

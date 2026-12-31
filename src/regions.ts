@@ -2,8 +2,6 @@ import bayAreaAbout from '../data/bay-area/about.json';
 import bayArea from '../data/bay-area/network.json';
 import marylandAbout from '../data/maryland/about.json';
 import maryland from '../data/maryland/network.json';
-import newarkAbout from '../data/newark/about.json';
-import newark from '../data/newark/network.json';
 import newJerseyAbout from '../data/new-jersey/about.json';
 import newJersey from '../data/new-jersey/network.json';
 import { callsOf, stationOf, type Journey, type Network } from './network';
@@ -26,7 +24,6 @@ export interface Region extends Network {
 
 export const REGIONS: Region[] = [
   { ...newJersey, about: newJerseyAbout },
-  { ...newark, about: newarkAbout },
   { ...maryland, about: marylandAbout },
   { ...bayArea, about: bayAreaAbout },
 ];

@@ -637,7 +637,10 @@ def tunnels(ref, others, ground, step, hall, room, piece=20):
         n = left(unit(np.gradient(q, axis=0)))
         side = [np.zeros(len(q))]
         for t in others:
-            near = t["q"][cKDTree(t["q"]).query(q)[1]]
+            far, near = cKDTree(t["q"]).query(q)
+            if far.min() > 60:
+                continue  # it ends before this tunnel
+            near = t["q"][near]
             side.append(((near - q) * n).sum(1))
         if end:
             side = [np.where(np.arange(len(q)) < len(q) - len(on), v, v[-len(on) - 1]) for v in side]
@@ -725,8 +728,21 @@ def steelwork(wanted, project, ref):
 
 def supports(ref, tracks, structures, solid, platforms, lines, step, reach, roads, steel=(), halls=(), limit=200):
     """Places for overhead line supports: [s, x, y, dx, dy, z, right pole, left pole, track offsets...].
-    Offsets are metres to the left of the player track. Also those without poles: [s, height of what they hang from]."""
-    hung = []
+    Offsets are metres to the left of the player track. Also those without poles: [s, height of what they hang from],
+    and tracks that have ended before a support, with the offset of the player track: {s: their names}."""
+    hung, ended = [], {}
+    # Where each track is beside the player track, and whether it is there at all
+    trees = {k: cKDTree(t["q"]).query(ref["q"]) for k, t in tracks.items()}
+    gone = {k: (i % (len(tracks[k]["q"]) - 1) == 0) & (far > 60) for k, (far, i) in trees.items()}
+
+    def across(i, d):
+        """How far each track is to the left of the player track there, m"""
+        out = []
+        for k, t in tracks.items():
+            j = trees[k][1][i]
+            rel = t["q"][max(0, j - 25):j + 25] - ref["q"][i]
+            out.append(0.0 if gone[k][i] else float(rel[np.abs(rel @ d).argmin()] @ left(d)))
+        return out
     low = np.array([[(a + c) / 2, (b + d) / 2, top - road["depth"]] for road in roads for a, b, c, d, top in road["sections"]])
     q, z = ref["q"], ref["z"]
     d = unit(np.gradient(q, axis=0))
@@ -740,14 +756,10 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
         # Only where there is no other room do poles stand on a platform.
         for inside, shift in [(where, k) for where in (clear, tight) for k in sorted(np.arange(-8, 9), key=abs)]:
             i = int(s / step) + int(shift)
-            if not 1 <= i < len(q) - 1 or i * step < last + 35 or (not high[i] and any(t["bridge"][min(i, len(t["bridge"]) - 1)] for t in tracks.values())):
+            if not 1 <= i < len(q) - 1 or i * step < last + 35 or (not high[i] and any(t["bridge"][trees[k][1][i]] and not gone[k][i] for k, t in tracks.items())):
                 continue
             n = left(d[i])
-            offsets = []
-            for t in tracks.values():
-                rel = t["q"][max(0, i - 25):i + 25] - q[i]
-                k = np.abs(rel @ d[i]).argmin()
-                offsets.append(float(rel[k] @ n))
+            offsets = across(i, d[i])
             if ref["tunnel"][i]:
                 # The arms are fixed to the walls.
                 best = [i * step, *q[i], *d[i], z[i], min(offsets) - WALL, max(offsets) + WALL, *offsets]
@@ -773,7 +785,7 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
         above = above or next((deck - z[i] for p, deck in halls if p.contains(Point(q[i]))), None)
         if best is None and above:
             # Inside a lift span they hang from the top of it, and below a station hall from its floor.
-            offsets = [float((t["q"][np.hypot(*(t["q"] - q[i]).T).argmin()] - q[i]) @ left(d[i])) for t in tracks.values()]
+            offsets = across(i, d[i])
             best = [i * step, *q[i], *d[i], z[i], min(offsets) - WALL, max(offsets) + WALL, *offsets]
             hung.append([round(i * step, 1), round(float(above), 2)])
         if best is None and len(low):
@@ -781,7 +793,7 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
             i = int(s / step)
             far = np.hypot(*(low[:, :2] - q[i]).T)
             if Point(q[i]).distance(structures) < 10 and far.min() < 30:
-                offsets = [float((t["q"][np.hypot(*(t["q"] - q[i]).T).argmin()] - q[i]) @ left(d[i])) for t in tracks.values()]
+                offsets = across(i, d[i])
                 best = [i * step, *q[i], *d[i], z[i], min(offsets) - WALL, max(offsets) + WALL, *offsets]
                 hung.append([round(i * step, 1), round(float(low[far.argmin(), 2] - z[i]), 2)])
         if best is None:
@@ -789,7 +801,9 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
             continue
         last = best[0]
         rows.append([round(float(v), 3) for v in best])
-    return rows, hung
+        if names := {k for k in tracks if gone[k][round(last / step)]}:
+            ended[rows[-1][0]] = names
+    return rows, hung, ended
 
 
 def under(ref, structures, step):
@@ -808,13 +822,13 @@ def under(ref, structures, step):
     return sorted(out)
 
 
-def bare(masts, wired, tracks, until):
+def bare(masts, wired, tracks, ended, until):
     """Tracks without a wire at each support that has any: [s, their numbers in the order of the offsets]. Those are the
-    tracks that have none up to a height on the map, and a path where it follows a track that has its own."""
+    tracks that have ended or have none up to a height on the map, and a path where it follows a track that has its own."""
     out = []
     for m in masts:
         offsets = dict(zip(wired, m[8:]))
-        none = {k for k in tracks if m[2] < until.get(k, -np.inf)}
+        none = ended.get(m[0], set()) | {k for k in tracks if m[2] < until.get(k, -np.inf)}
         none |= {k for k in wired if k not in tracks and any(abs(offsets[k] - offsets[o]) < 0.4 for o in tracks if o not in none)}
         if none:
             out.append([m[0], *(i for i, k in enumerate(wired) if k in none)])

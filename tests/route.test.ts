@@ -31,11 +31,11 @@ describe.each(REGIONS)('$name', ({ id, coaches, lines }) => {
       const { mileposts } = routes[way].data;
       // Near Newark two railroads' miles meet, and the numbers start again.
       const restart = mileposts.findIndex((m, i) => i > 0 && Math.sign(m.mile - mileposts[i - 1].mile) !== Math.sign(mileposts.at(-1)!.mile - mileposts[0].mile));
-      expect(restart > 0).toBe(id === 'newark');
+      expect(restart > 0).toBe(id === 'new-jersey');
       const run = restart < 0 ? mileposts : [mileposts.slice(0, restart), mileposts.slice(restart)].sort((a, b) => b.length - a.length)[0];
       const [a, b] = [run[0], run.at(-1)!];
       const metresPerMile = (b.s - a.s) / Math.abs(a.mile - b.mile);
-      expect(Math.abs(metresPerMile / 1609.34 - 1)).toBeLessThan({ maryland: 0.01, newark: 0.025 }[id as string] ?? 0.005); // few markers there, and some 67 and 130 m out
+      expect(Math.abs(metresPerMile / 1609.34 - 1)).toBeLessThan({ maryland: 0.01, 'new-jersey': 0.025 }[id as string] ?? 0.005); // few markers there, and some 67 and 130 m out
     });
 
     it.each(both)('has platforms long enough for the train going %s', (way) => {
@@ -43,9 +43,9 @@ describe.each(REGIONS)('$name', ({ id, coaches, lines }) => {
       expect(route.data.stations.map((s) => s.id)).toEqual(way === 'north' ? lines[0].stops : [...lines[0].stops].reverse());
       for (const st of route.data.stations) {
         const { length } = new Train(route, consist, st.mark);
-        // Two in Maryland are far shorter than any of our trains, which then stop with the front at the end.
+        // Some are shorter than any of our trains, which then stop with the front at the end.
         const [a, b] = st.platform;
-        if (b - a < 100) expect(b - st.mark).toBeLessThan(6);
+        if (b - a < length) expect(b - st.mark).toBeLessThan(6);
         // The last door is a few metres from the end of the train. At Broadway it just fits.
         else expect(st.mark - length).toBeGreaterThan(a - 3);
         expect(st.mark).toBeLessThan(st.platform[1]);

@@ -42,7 +42,7 @@ function middle({ file }: World, s: number) {
       const d = Math.hypot(t.x[j] - x, t.y[j] - y);
       if (d < best) [best, side] = [d, (t.y[j] - y) * dx - (t.x[j] - x) * dy];
     }
-    return side;
+    return best < 60 ? side : 0; // a track that has ended before it
   });
   const [lo, hi] = [Math.min(...sides) - WALL, Math.max(...sides) + WALL];
   return { x: x - dy * (lo + hi) / 2, y: y + dx * (lo + hi) / 2, z, dx, dy, half: (hi - lo) / 2 };

@@ -1,9 +1,8 @@
 # Train Simulator
 
-Drive an Amtrak ACS-64 and Amfleet coaches on real track, in the browser. There are four regions:
+Drive an Amtrak ACS-64 and Amfleet coaches on real track, in the browser. There are three regions:
 
-- **Northeast Corridor: New Jersey:** Trenton, Hamilton and Princeton Junction
-- **Northeast Corridor: Newark to New York:** Newark Penn Station, Secaucus Junction and New York Penn Station, over the new Portal North Bridge and through the tunnels under the Hudson
+- **Northeast Corridor: Trenton to New York:** 15 stations over 57 miles, across the Raritan and the new Portal North Bridge, through Newark and the tunnels under the Hudson
 - **Northeast Corridor: Maryland:** New Carrollton, Seabrook, Bowie State and Odenton, at up to 125 mph
 - **Caltrain:** 24 stations in the Bay Area, from Tamien in San Jose to San Francisco, with its four tunnels
 
@@ -15,18 +14,18 @@ Needs Node 22+, and [uv](https://docs.astral.sh/uv/) to build route data.
 
 ```sh
 npm install
-npm run route:download   # ready-made route data, about 250 MB; needs the GitHub CLI
+npm run route:download   # ready-made route data, about 400 MB; needs the GitHub CLI
 npm run dev
 ```
 
 To build the route data yourself instead of downloading it:
 
 ```sh
-npm run route   # downloads and builds every region; several minutes and about 700 MB the first time, about a minute after
+npm run route   # downloads and builds every region; several minutes and about 3 GB the first time, about a minute after
 ```
 
 - `/` is the simulator. Choose a region, where to start and where to go. The address then names the trip, such as `/?region=new-jersey&from=hamilton&to=trenton&pattern=express`, and opening it skips the choice; adding `&auto` starts it with the autopilot (`L`) driving. Older addresses with station names still work.
-- `/profile.html` shows the route map, grade, curvature and speed limits. Add `?region=bay-area` for Caltrain, `?region=newark` or `?region=maryland`.
+- `/profile.html` shows the route map, grade, curvature and speed limits. Add `?region=bay-area` for Caltrain or `?region=maryland`.
 
 A region's world loads around the train as it runs: about 4 km each way, in squares of 1 km, with sharp aerial photos close by. Only one region is in memory at a time. `src/regions.ts` lists the regions; each has a folder under `data` and `public/route`. In `data`, `network.json` lists the stations and lines, `about.json` holds what the Info page says about the region ([its fields](data/README.md)), and `region.json` tells the route build which track to follow. To build one region, name it: `npm run route -- bay-area`.
 

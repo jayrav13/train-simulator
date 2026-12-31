@@ -59,18 +59,21 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>): { st
   let [poles, insulators]: THREE.Matrix4[][] = [[], []];
   const hang = (p: THREE.Vector3) => insulators.push(new THREE.Matrix4().setPosition(p));
 
+  /** How far the place of each track in its own list is ahead of the player track, which grows along a line with many curves */
+  const ahead = tracks.map(() => 0);
   const sites = supports.map(([s, x, y, dx, dy, z, right, left, ...offsets], n) => {
     const at = (o: number, h: number) => toScene(x - dy * o, y + dx * o, z + h);
     const turn = new THREE.Quaternion().setFromAxisAngle(up, Math.atan2(dy, dx) - Math.PI / 2);
     // Where each track passes this support, along that track.
     const own = tracks.map((t, k) => {
       const [px, py] = [x - dy * offsets[k], y + dx * offsets[k]];
-      const near = Math.round(s / step);
+      const near = Math.round(s / step) + ahead[k];
       let [best, found] = [Infinity, near];
       for (let i = Math.max(0, near - 30); i < Math.min(t.x.length, near + 30); i++) {
         const d = Math.hypot(t.x[i] - px, t.y[i] - py);
         if (d < best) [best, found] = [d, i];
       }
+      if (best < 2) ahead[k] += found - near;
       return found * step;
     });
     const none = bare.get(s);

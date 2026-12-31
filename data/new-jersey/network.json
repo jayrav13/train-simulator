@@ -1,14 +1,26 @@
 {
   "id": "new-jersey",
-  "name": "Northeast Corridor: New Jersey",
-  "formerly": ["nec-trenton-pj"],
+  "name": "Northeast Corridor: Trenton to New York",
+  "formerly": ["nec-trenton-pj", "newark"],
   "coaches": 7,
   "stations": [
     { "id": "trenton", "name": "Trenton", "at": [40.2185331, -74.7539009], "service": "regular", "holds": { "signal": "Fair", "seconds": 20 } },
     { "id": "hamilton", "name": "Hamilton", "at": [40.2553663, -74.7040312], "service": "regular" },
-    { "id": "princeton-junction", "name": "Princeton Junction", "at": [40.3159898, -74.6241189], "service": "regular" }
+    { "id": "princeton-junction", "name": "Princeton Junction", "at": [40.3159898, -74.6241189], "service": "regular" },
+    { "id": "new-brunswick", "name": "New Brunswick", "at": [40.4979, -74.4449], "service": "regular" },
+    { "id": "edison", "name": "Edison", "at": [40.5182, -74.4129], "service": "regular" },
+    { "id": "metuchen", "name": "Metuchen", "at": [40.5407, -74.3608], "service": "regular" },
+    { "id": "metropark", "name": "Metropark", "at": [40.5676, -74.3308], "service": "regular" },
+    { "id": "rahway", "name": "Rahway", "at": [40.6058, -74.2775], "service": "regular" },
+    { "id": "linden", "name": "Linden", "at": [40.6285, -74.2529], "service": "regular" },
+    { "id": "elizabeth", "name": "Elizabeth", "at": [40.6669, -74.216], "service": "regular" },
+    { "id": "north-elizabeth", "name": "North Elizabeth", "at": [40.6792, -74.207], "service": "regular" },
+    { "id": "newark-airport", "name": "Newark Liberty Airport", "at": [40.7032, -74.1915], "service": "regular" },
+    { "id": "newark-penn", "name": "Newark Penn Station", "at": [40.7347, -74.1641], "service": "regular", "holds": { "signal": "Dock", "seconds": 20 } },
+    { "id": "secaucus", "name": "Secaucus Junction", "at": [40.7611, -74.0763], "service": "regular", "holds": { "signal": { "north": "Erie", "south": "Lack" }, "seconds": 20 } },
+    { "id": "new-york-penn", "name": "New York Penn Station", "at": [40.7509, -73.9946], "service": "regular", "holds": { "signal": "A", "seconds": 20 } }
   ],
   "lines": [
-    { "id": "northeast-corridor", "name": "Northeast Corridor", "stops": ["trenton", "hamilton", "princeton-junction"] }
+    { "id": "northeast-corridor", "name": "Northeast Corridor", "stops": ["trenton", "hamilton", "princeton-junction", "new-brunswick", "edison", "metuchen", "metropark", "rahway", "linden", "elizabeth", "north-elizabeth", "newark-airport", "newark-penn", "secaucus", "new-york-penn"] }
   ]
 }

@@ -132,6 +132,8 @@ export interface Deck {
   oneway?: boolean;
   /** Whether a rail bridge has a girder on its left and right */
   walls?: [number, number];
+  /** Where it runs into another deck, for each piece between two sections: 1 for no wall on the left, 2 on the right, 4 for no lines */
+  open?: number[];
 }
 
 /** The rails a train follows one way: a track, or a path that changes from one to another. */

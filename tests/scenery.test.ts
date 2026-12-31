@@ -47,6 +47,33 @@ describe.each(REGIONS)('$name', ({ id }) => {
   });
 
   describe('nothing blocks the trains', () => {
+    it('has no walls across the lanes where two decks join', () => {
+      const roads = scenery.decks.filter((d) => d.kind === 'road');
+      const pieces = roads.flatMap((d) => d.sections.slice(1).map((b, i) => ({ d, a: d.sections[i], b })));
+      const wrong: string[] = [];
+      for (const d of roads) {
+        if (d.open) expect(d.open).toHaveLength(d.sections.length - 1);
+        d.sections.slice(1).forEach((b, i) => {
+          const a = d.sections[i];
+          for (const [k, side] of [[0, 1], [2, 2]]) {
+            if ((d.open?.[i] ?? 0) & side) continue;
+            const [x, y, z] = [(a[k] + b[k]) / 2, (a[k + 1] + b[k + 1]) / 2, (a[4] + b[4]) / 2];
+            for (const o of pieces) {
+              if (o.d === d || Math.abs((o.a[4] + o.b[4]) / 2 - z) > 1 || Math.hypot(o.a[0] - x, o.a[1] - y) > 40) continue;
+              // At least a metre inside all four sides of the other piece
+              const q = [[o.a[0], o.a[1]], [o.a[2], o.a[3]], [o.b[2], o.b[3]], [o.b[0], o.b[1]]];
+              const inside = q.every(([px, py], n) => {
+                const [nx, ny] = q[(n + 1) % 4];
+                return ((nx - px) * (y - py) - (ny - py) * (x - px)) / Math.hypot(nx - px, ny - py) > (n % 2 ? 1 : 0);
+              });
+              if (inside) wrong.push(`${x.toFixed(0)}, ${y.toFixed(0)}`);
+            }
+          }
+        });
+      }
+      expect(wrong).toEqual([]);
+    });
+
     it('road decks pass well above every track', () => {
       let crossings = 0;
       for (const d of scenery.decks) {

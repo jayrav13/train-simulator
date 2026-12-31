@@ -50,7 +50,8 @@ function* build(square: Square, m: ReturnType<typeof materials>): Making {
         sides.quad(down(p, d.depth), down(q, d.depth), q, p, [run / 4, 0, (run + length) / 4, d.depth / 4]);
       }
       // Low walls along the edges, or the girders of a rail bridge.
-      const walls = d.kind === 'rail' ? d.walls! : [1, 1];
+      const open = d.open?.[i - 1] ?? 0;
+      const walls = d.kind === 'rail' ? d.walls! : [!(open & 1), !(open & 2)];
       const [thick, high] = d.kind === 'rail' ? [0.35, 1.15] : [0.28, PARAPET];
       ([[a.l, b.l, a.r, b.r], [b.r, a.r, b.l, a.l]] as Four[]).forEach(([p, q, p2, q2], k) => {
         if (!walls[k]) return;
@@ -65,7 +66,7 @@ function* build(square: Square, m: ReturnType<typeof materials>): Making {
           mesh.quad(down(m, -high), down(n, -high), down(n, -high - SCREEN), down(m, -high - SCREEN), [run / 3, 0, (run + length) / 3, 1]);
         }
       });
-      if ((d.kind === 'road' || d.kind === 'ramp') && d.lanes) markings(d, a, b, width, i);
+      if ((d.kind === 'road' || d.kind === 'ramp') && d.lanes && !(open & 4)) markings(d, a, b, width, i);
       run += length;
     }
     yield;

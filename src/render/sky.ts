@@ -29,6 +29,18 @@ const WEATHER: Record<RailCondition, Weather> = {
   leaves: { cover: 0.66, density: 0.6, dust: 2, dome: 0.2, sun: 2.2, ambient: 1.15, grey: 0.35, haze: 3600, glow: 0.35, wet: 0.35 },
 };
 
+/**
+ * The map that three.js would make itself, but with one byte of colour for each point instead of four. Nothing reads
+ * the colour, as shadows are told by depth alone, and at this size it took 134 MB of the graphics card.
+ */
+function shadowMap(shadow: SunLight['shadow']) {
+  const { x, y } = shadow.getFrameExtents().clone().multiply(shadow.mapSize);
+  const depthTexture = new THREE.DepthTexture(x, y, THREE.UnsignedIntType);
+  depthTexture.compareFunction = THREE.LessEqualCompare;
+  depthTexture.minFilter = depthTexture.magFilter = THREE.LinearFilter;
+  return new THREE.WebGLRenderTarget(x, y, { format: THREE.RedFormat, depthTexture });
+}
+
 /** The sky, the sun and its shadows, the light that comes from all around, and the haze. */
 export class Sky {
   /** Change these from the console, then set `rail` to null, to try other weather. */
@@ -63,6 +75,7 @@ export class Sky {
     sun.shadow.mapSize.set(4096, 4096);
     sun.shadow.camera.far = SHADOWS;
     sun.shadow.normalBias = 0.12;
+    sun.shadow.map = shadowMap(sun.shadow);
 
     const floor = new THREE.Mesh(new THREE.CircleGeometry(90, 48).rotateX(-Math.PI / 2), this.ground);
     floor.position.y = -1.5;

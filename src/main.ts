@@ -72,7 +72,8 @@ async function main() {
     return p;
   };
 
-  const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' });
+  // Only a finished picture is put on the canvas (`Picture`), which needs no depth there.
+  const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance', depth: false });
   renderer.shadowMap.enabled = true;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   document.querySelector('#view')!.append(renderer.domElement);

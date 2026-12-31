@@ -6,7 +6,7 @@ import { fittings } from './fittings';
 import { FRAMES, Frame, NORTH, SOUTH } from './frame';
 import { house, portals, setClock } from './house';
 import { Look } from './look';
-import { EAST, H, WEST } from './plan';
+import { close, EAST, H, WEST } from './plan';
 import { platforms } from './platforms';
 import { shell } from './shell';
 import { steel } from './steel';
@@ -51,6 +51,7 @@ export function make(data: WorldData): Landmark {
       // And no view is taken from behind the long walls.
       buildings: [{ p: edge(WEST, 0.6), z: rail - 6, top: rail + H.parapet }, { p: edge(EAST, -0.6), z: rail - 6, top: rail + H.parapet }],
       blocks: [],
+      close: close(f),
     },
     depth: (eye) => {
       if (Math.abs(eye.x - centre.x) > 260 || Math.abs(eye.z - centre.z) > 260 || eye.y > centre.y + H.roof) return undefined;

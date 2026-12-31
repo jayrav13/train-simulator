@@ -4,7 +4,7 @@ import { toScene, type Making } from '../../geometry';
 import type { WorldData } from '../../load';
 import { columns, lights, platforms } from './furniture';
 import { depthAt, kit, type Kit } from './kit';
-import { room } from './layout';
+import { Layout, room } from './layout';
 import { EAST, FAN, H, LOW } from './plan';
 import { box, hall, yard } from './shell';
 import { Site, toStation } from './site';
@@ -21,9 +21,10 @@ const REACH = 2800;
  */
 export function make({ file, line }: WorldData): Landmark {
   const site = new Site(file, line);
+  const layout = new Layout(site);
   let made: Kit | null = null;
   const part = (u: number, making: (kit: Kit) => Making) => ({
-    centre: toScene(...site.place([u, 8, 0])), reach: REACH, make: () => making(made ??= kit(site)),
+    centre: toScene(...site.place([u, 8, 0])), reach: REACH, make: () => making(made ??= kit(site, layout)),
   });
   /** Whether a piece of tunnel lies under the low ceiling, east of Ninth Avenue */
   const low = ([[lx, ly, rx, ry]]: [number, number, number, number, number][]) => toStation((lx + rx) / 2, (ly + ry) / 2)[0] > LOW - 20;
@@ -37,6 +38,7 @@ export function make({ file, line }: WorldData): Landmark {
       const h = eye.y - site.level(u);
       return v > south - 3 && v < north + 3 && h > -2 && h < H.deck + 1 ? depthAt(site, u) : undefined;
     },
+    sight: { buildings: [], decks: [], blocks: [], close: layout.close() },
     parts: [
       part((site.start + FAN) / 2, box), part((FAN + LOW) / 2, yard), part(-250, hall),
       part(-250, platforms), part(-250, columns), part(-300, lights), part(-200, ways), part(-200, names),

@@ -75,7 +75,7 @@ class Beside:
         pieces, start = [], 0
         for t in laid.values():
             for k in range(len(t["q"]) - 1):
-                if self.low[start + k] and self.low[start + k + 1]:
+                if self.low[start + k] or self.low[start + k + 1]:
                     wide = min(TRENCH, self.apart[start + k:start + k + 2].min() / 2)
                     pieces.append(LineString(t["q"][k:k + 2]).buffer(wide, cap_style="flat"))
             start += len(t["q"])
@@ -90,7 +90,9 @@ class Beside:
         k = np.flatnonzero(self.low[i])
         if len(k):
             far, j = self.others.query(p[k])
-            on = far < self.apart[i[k]] + 1
+            # Only from a track that is itself close. Where the gap opens it is shared halfway again, step by step, or the bank would end at once.
+            share = np.clip((CLOSE - far - d[k]) / 2, 0, 1)
+            on = (far < self.apart[i[k]] + 1) & (far - d[k] < share * CLOSE)
             d[k[on]], i[k[on]] = far[on], self.rest[j[on]]
         return d, i
 
@@ -108,7 +110,10 @@ class Beside:
         i = np.flatnonzero(shapely.contains_xy(self.area, *p.T))
         out = z.copy()
         if len(i):
-            out[i] = np.minimum(z[i], self.level[self.middle.query(p[i])[1]])
+            d, k = self.middle.query(p[i], 4)
+            # Where trenches meet, the lower track decides beside both.
+            level = np.where((d < 2.8) | (np.arange(4) == 0), self.level[np.minimum(k, len(self.level) - 1)], np.inf)
+            out[i] = np.minimum(z[i], level.min(1))
         return out
 
 
@@ -284,19 +289,26 @@ class Streets:
         at = np.unique((at[:, None] + [[a, b] for a in (-1, 0, 1) for b in (-1, 0, 1)]).reshape(-1, 2), axis=0)
         at = at[((at >= 0) & (at < n)).all(1)]
         squares = shapely.box(x0 + at[:, 0] * cell, y0 + at[:, 1] * cell, x0 + (at[:, 0] + 1) * cell, y0 + (at[:, 1] + 1) * cell)
-        which, part = STRtree(shapely.boundary(mine)).query(squares, predicate="intersects")
-        for k in np.unique(which):
+        which, _ = STRtree(shapely.boundary(mine)).query(squares, predicate="intersects")
+        # A square that is wholly on one side may still share a corner with the edge, and the grid has one height for a corner.
+        middle = shapely.centroid(squares)
+        within = shapely.contains_xy(unary_union(mine), shapely.get_x(middle), shapely.get_y(middle))
+        near = np.concatenate([[x0, y0] + (at + step) * cell for step in ([0, 0], [1, 0], [0, 1], [1, 1])])
+        flat = bank(*near.T)
+        own_level = np.where(np.tile(within, 4), self.low(near, flat), flat)
+        tilted = (np.abs(self(near, flat) - own_level) > STEP).reshape(4, -1).any(0)
+        for k in np.union1d(which, np.flatnonzero(tilted)).astype(int):
             i, j = at[k].tolist()
             corner = np.array([x0 + i * cell, y0 + j * cell])
-            own = unary_union(mine[part[which == k]])
+            own = unary_union(mine[shapely.intersects(mine, squares[k])])
             line = [g for g in shapely.get_parts(own.boundary.intersection(squares[k])) if g.geom_type == "LineString"]
             ends = np.vstack([np.hstack([c[:-1], c[1:]]) for c in map(shapely.get_coordinates, line)]) if line else np.zeros((0, 4))
             ends = ends[np.hypot(*(ends[:, 2:] - ends[:, :2]).T) > 0.005]
-            if not len(ends):
+            if not len(ends) and not tilted[k]:
                 continue
             top = bank(*ends.reshape(-1, 2).T)
             foot = self.low(ends.reshape(-1, 2), top)
-            if (top - foot).max() < STEP:
+            if (top - foot).max(initial=0) < STEP and not tilted[k]:
                 continue
             cm = lambda p: np.round((p - corner) * 100)
             # On the grid of whole centimetres first, as rounding later could make an outline cross itself.
@@ -314,14 +326,17 @@ class Streets:
                         if street:
                             z = self.low(p, z)
                         pieces.append([i, j, *np.column_stack([cm(p), np.round(z * 100)]).astype(int).ravel().tolist()])
-            # An edge that runs less than a centimetre from a corner of the square may have lost it: that keeps the height it has in the grid.
+            # An edge that runs less than a centimetre from a corner of the square may have lost it: that keeps the height it has in
+            # the grid, for its last centimetre only, or the whole square would be a ramp.
             for x, y in ((0, 0), (cell, 0), (0, cell), (cell, cell)):
                 at_corner = corner[None] + [x, y]
                 level = round(float(self(at_corner, bank(*at_corner.T))[0]) * 100)
                 own_z = [(piece, m) for piece in pieces[mine_first:] for m in range(2, len(piece), 3) if piece[m] == round(x * 100) and piece[m + 1] == round(y * 100)]
                 if own_z and min(abs(piece[m + 2] - level) for piece, m in own_z) > 1:
-                    for piece, m in own_z:
-                        piece[m + 2] = level
+                    fan = [[x, y], [abs(x - 0.01), y], [x, abs(y - 0.01)]]
+                    pieces.append([i, j, *(n for q in (fan if round(x) == round(y) else fan[::-1]) for n in (round(q[0] * 100), round(q[1] * 100), level))])
+            if not len(ends):
+                continue
             along = ends[:, 2:] - ends[:, :2]
             left = np.column_stack([-along[:, 1], along[:, 0]]) / np.hypot(*along.T)[:, None]
             turned = ~shapely.contains_xy(own, *((ends[:, :2] + ends[:, 2:]) / 2 + left * 0.01).T)

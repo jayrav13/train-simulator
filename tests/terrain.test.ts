@@ -49,17 +49,21 @@ describe.each(REGIONS)('$name', ({ id }) => {
     const beyond = (x: number, y: number) => [0, seen.x.length - 1].some((i) => Math.hypot(seen.x[i] - x, seen.y[i] - y) < 400);
     const at = new Map(squares.map((s, i) => [file.world.squares[i].slice(0, 2).join('_'), surface(s, [file.world.squares[i][0], file.world.squares[i][1]], file)]));
     const size = file.world.square;
+    const ground = (x: number, y: number) => {
+      const [kx, ky] = [Math.floor(x / size), Math.floor(y / size)];
+      return at.get(`${kx}_${ky}`)?.(x - kx * size, y - ky * size) ?? -Infinity;
+    };
     const buried: string[] = [];
     for (const [n, t] of line.sides.entries()) {
-      for (let i = 1; i < t.x.length - 1; i++) {
-        if (below(t.x[i], t.y[i]) || beyond(t.x[i], t.y[i])) continue;
-        const [dx, dy] = [(t.x[i] - t.x[i - 1]) / file.step, (t.y[i] - t.y[i - 1]) / file.step];
-        const over = [-0.7, 0, 0.7].map((o) => {
-          const [x, y] = [t.x[i] - dy * o, t.y[i] + dx * o];
-          const [kx, ky] = [Math.floor(x / size), Math.floor(y / size)];
-          return (at.get(`${kx}_${ky}`)?.(x - kx * size, y - ky * size) ?? -Infinity) - t.z[i];
-        });
-        if (Math.max(...over) > 0.1) buried.push(`side ${n} at ${t.x[i].toFixed(0)}, ${t.y[i].toFixed(0)}: ${Math.max(...over).toFixed(2)} m`);
+      for (let i = 1; i < t.x.length - 2; i++) {
+        if (below(t.x[i], t.y[i]) || below(t.x[i + 1], t.y[i + 1]) || beyond(t.x[i], t.y[i])) continue;
+        const [dx, dy] = [(t.x[i + 1] - t.x[i]) / file.step, (t.y[i + 1] - t.y[i]) / file.step];
+        // Every metre, as a wedge of land can lie between two points
+        for (let m = 0; m < file.step; m++) {
+          const [x, y, z] = [t.x[i] + dx * m, t.y[i] + dy * m, t.z[i] + ((t.z[i + 1] - t.z[i]) * m) / file.step];
+          const over = Math.max(...[-0.7, 0, 0.7].map((o) => ground(x - dy * o, y + dx * o))) - z;
+          if (over > 0.1) buried.push(`side ${n} at ${x.toFixed(0)}, ${y.toFixed(0)}: ${over.toFixed(2)} m`);
+        }
       }
     }
     expect(buried).toEqual([]);

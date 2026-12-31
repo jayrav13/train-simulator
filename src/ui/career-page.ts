@@ -1,6 +1,6 @@
 import { between, journeys, same, stationOf, type Journey } from '../network';
 import { titleOf, type Region } from '../regions';
-import type { Career, Run } from './career';
+import { IMPORT, type Career, type Look, type Run } from './career';
 import { driveNotes, stopNotes } from './done';
 import { lateness, offMark } from './units';
 
@@ -22,8 +22,11 @@ export class CareerPage {
   private readonly detail = this.dialog.querySelector<HTMLElement>('[data-career=runs]')!;
   private readonly note = this.dialog.querySelector<HTMLElement>('[data-career=note]')!;
   private shown: Journey | null = null;
+  /** Read on opening and after an import only, not on each click */
+  private saved: Look;
 
   constructor(private readonly career: Career, private readonly regions: Region[], closed: () => void) {
+    this.saved = career.look();
     this.dialog.addEventListener('close', closed);
     const on = (id: string, act: () => void) => this.dialog.querySelector(id)!.addEventListener('click', act);
     on('#career-close', () => this.dialog.close());
@@ -44,13 +47,14 @@ export class CareerPage {
 
   /** Open at a line, such as the one now being driven. */
   show(line: Journey) {
+    this.saved = this.career.look();
     this.fill(line);
     this.count();
     this.dialog.showModal();
   }
 
   private count() {
-    const { length } = this.career.runs;
+    const { length } = this.saved.runs;
     this.note.textContent = {
       refused: 'This browser refused to save trips, so they last until you close the page',
       newer: 'Saved by a newer version of the simulator. Reload the page to save new trips',
@@ -67,10 +71,14 @@ export class CareerPage {
 
   private async import(file: File) {
     try {
+      if (file.size > IMPORT.bytes) throw new Error('That file is too large to hold exported scores');
       const { added, known, unreadable } = this.career.import(await file.text());
+      this.saved = this.career.look();
       if (this.shown) this.fill(this.shown);
       this.count();
-      this.note.textContent = [`${added} ${added === 1 ? 'trip' : 'trips'} added`, known ? `${known} already here` : '', unreadable ? `${unreadable} could not be read` : ''].filter(Boolean).join(', ');
+      // If they last only until the page closes, that must still be said.
+      const warning = this.career.problem ? `. ${this.note.textContent}` : '';
+      this.note.textContent = [`${added} ${added === 1 ? 'trip' : 'trips'} added`, known ? `${known} already here` : '', unreadable ? `${unreadable} could not be read` : ''].filter(Boolean).join(', ') + warning;
     } catch (e) {
       this.note.textContent = e instanceof Error ? e.message : String(e);
     }
@@ -83,12 +91,11 @@ export class CareerPage {
 
   private fill(line: Journey) {
     this.shown = line;
-    const { career } = this;
-    const { runs } = career;
+    const { saved } = this;
     const lineButton = (l: Journey) => {
       const b = make('button');
       b.type = 'button';
-      const best = career.best(l);
+      const best = saved.best(l);
       const name = make('span', titleOf(l));
       const kind = this.kind(l);
       if (kind) name.append(make('small', kind));
@@ -102,29 +109,30 @@ export class CareerPage {
       });
       return b;
     };
-    const here = (r: Region) => Number(runs.some((x) => x.region === r.id));
+    const driven = (j: Journey) => Number(saved.on(j).length > 0);
+    const regions = new Set(saved.runs.map((r) => r.region));
+    const here = (r: Region) => Number(regions.has(r.id));
     this.list.replaceChildren(...[...this.regions].sort((a, b) => here(b) - here(a)).flatMap((r) => {
       const all = journeys(r);
-      const some = all.length <= MOST ? all : all.filter((j) => same(j, line) || runs.some((x) => same(x, j)));
-      const driven = (j: Journey) => Number(runs.some((x) => same(x, j)));
+      const some = all.length <= MOST ? all : all.filter((j) => same(j, line) || driven(j));
       some.sort((a, b) => driven(b) - driven(a));
       return some.length ? [make('h2', r.name), ...some.map(lineButton)] : [];
     }));
 
-    const mine = runs.filter((r) => same(r, line));
+    const mine = saved.on(line);
     const kind = this.kind(line);
     const title = make('h2', kind ? `${titleOf(line)}, ${kind.toLowerCase()}` : titleOf(line));
     if (!mine.length) {
       this.detail.replaceChildren(title, make('p', 'You have not finished this trip yet. Your scores will be listed here.'));
       return;
     }
-    const best = career.best(line);
+    const best = saved.best(line);
     const top = make('p', 'Top score ', 'top');
     top.append(make('b', best === null ? '–' : String(best)));
     const table = make('table');
     table.createTHead().insertRow().append(...['Finished', 'Score', 'Time', 'Smooth', 'Stop'].map((t) => cell('th', t)));
     const body = table.createTBody();
-    for (const r of [...mine].reverse()) this.row(body, r, r.result.total === best && career.counts(r));
+    for (const r of [...mine].reverse()) this.row(body, r, r.result.total === best && saved.counts(r));
     this.detail.replaceChildren(title, top, table);
   }
 

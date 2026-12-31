@@ -209,7 +209,7 @@ async function main() {
     const { direction, route, trip } = prepare(file, journey);
     const mark = (id: string) => route.data.stations.find((s) => s.id === id)!.mark;
     return { direction, track: route.data.track, metres: mark(journey.to) - mark(journey.from), schedule: trip.open ? null : trip.calls[trip.calls.length - 1].arrive };
-  }, (journey) => career.best(journey), (journey) => {
+  }, () => career.look(), (journey) => {
     // A trip picked in the menu is yours to drive.
     auto = false;
     begin(journey);
@@ -225,7 +225,7 @@ async function main() {
     const result = sim.score?.result;
     // Open mode has no score to save.
     if (!result || pattern === 'open') return;
-    const best = career.best(choice);
+    const best = career.look().best(choice);
     if (!sim.assisted) career.add({ ...choice, pattern, at: new Date().toISOString(), train: 'acs-64-amfleet', rail: sim.train.rail, rules: SCORE.rules, result });
     done.show(choice, result, best, !sim.assisted);
   };

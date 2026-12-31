@@ -1,3 +1,4 @@
+import type { Close } from '../../sight';
 import { BAY, FRAMES, NORTH, SOUTH, type Frame } from './frame';
 
 /**
@@ -82,5 +83,19 @@ export type Section = ReturnType<typeof section>;
 
 /** Whether the bell over platform D stands at a frame, and between it and the next. */
 export const belled = (s: number) => s < LOBBY[0] - 1 || s > LOBBY[1] - 1;
+
+/** What the chase camera keeps away from: the columns, and the girders along both sides of Platform H, which hang at its height. */
+export function close(f: Frame): Close[] {
+  const rail = f.route(0, 0, 0)[2];
+  const spot = (s: number, o: number) => f.route(s, o, 0).slice(0, 2) as [number, number];
+  return FRAMES.flatMap((s, i) => {
+    const { rows } = section(f, s);
+    const column = (o: number, top: number): Close => ({ from: spot(s, o), to: spot(s, o), half: 0.2, z: rail - 1, top: rail + top });
+    return [
+      ...[rows.a, ...rows.b, ...rows.d, rows.e].map((o) => column(o, H.beam)), ...UPPER.columns.map((o) => column(o, H.under)),
+      ...(i ? [UPPER.east, UPPER.west].map((o): Close => ({ from: spot(FRAMES[i - 1], o), to: spot(s, o), half: 0.1, z: rail + H.under - 0.5, top: rail + H.girder })) : []),
+    ];
+  });
+}
 
 export { BAY };

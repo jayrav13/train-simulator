@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Lamps, COLD, SODIUM, WARM, type RGB } from './lamps';
-import { Layout, room } from './layout';
+import { type Layout, room } from './layout';
 import { bands, stone, type Band, type BandName } from './paint';
 import { Painter } from './painter';
 import { signs } from './signs';
@@ -27,8 +27,7 @@ export interface Kit {
 
 export const tubeColour = (owner: string): RGB => (owner === 'lirr' ? WARM : COLD);
 
-export function kit(site: Site): Kit {
-  const layout = new Layout(site);
+export function kit(site: Site, layout: Layout): Kit {
   const lamps = new Lamps();
   for (const r of layout.rows) lamps.row(r.from, r.to, r.h, tubeColour(r.platform?.owner ?? ''), 2.1);
   const bulbs: Bulb[] = [];

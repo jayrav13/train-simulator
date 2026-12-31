@@ -18,19 +18,41 @@ const [BARS, SILL, CAP] = [0.6, 2, 2.8];
 /** The towers of a lift span stand this far beyond its ends, m, as in steel.ts */
 const TOWERS = 9.4;
 
-interface Obstacles { buildings: Solid[]; decks: (Pick<Deck, 'depth' | 'sections'> & { kind?: Deck['kind'] })[]; blocks: Square['blocks']; tunnels?: Tunnel[]; steel?: Steel[] }
+interface Obstacles { buildings: Solid[]; decks: (Pick<Deck, 'depth' | 'sections'> & { kind?: Deck['kind'] })[]; blocks: Square['blocks']; tunnels?: Tunnel[]; steel?: Steel[]; close?: Close[] }
+
+/**
+ * Something slim that stands or hangs close beside a track, such as a column or the girder of a platform above:
+ * a line on the map, of no length for a column, half as wide as `half`, from height z to top. It hides little
+ * from afar, but the chase camera does not go down beside it if the other side of the train has more room.
+ */
+export interface Close { from: [x: number, y: number]; to: [x: number, y: number]; half: number; z: number; top: number }
+
+/** Room beside the train, to its left and right: up to the nearest thing from the middle of the track, m */
+export interface Room { left: number; right: number }
+
+type Bounds = { x0: number; x1: number; y0: number; y1: number };
+/** What came with one square or station, and the rectangle it all lies in, so that what is far away is passed over at once */
+type Group = Bounds & { walls: Box[]; bridges: Box[]; close: Close[] };
+
+const bounds = (all: Bounds[]): Bounds => all.reduce((a, b) => ({ x0: Math.min(a.x0, b.x0), x1: Math.max(a.x1, b.x1), y0: Math.min(a.y0, b.y0), y1: Math.max(a.y1, b.y1) }),
+  { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity });
+const group = (solids: Box[], close: Close[] = []): Group => ({
+  ...bounds([...solids, ...close.map(({ from: [ax, ay], to: [bx, by] }) => ({ x0: Math.min(ax, bx), x1: Math.max(ax, bx), y0: Math.min(ay, by), y1: Math.max(ay, by) }))]),
+  walls: solids.filter((s) => !s.bridge), bridges: solids.filter((s) => s.bridge), close,
+});
+const near = (s: Bounds, x: number, y: number, reach: number) => s.x0 <= x + reach && s.x1 >= x - reach && s.y0 <= y + reach && s.y1 >= y - reach;
 
 type Box = { b: Solid; x0: number; x1: number; y0: number; y1: number; bridge: boolean; bore?: Tunnel['sections'][number]; hall?: boolean; open?: boolean };
 
 /** Finds whether buildings or bridges stand between two places. */
 export class Sight {
-  private readonly solids = new Map<Obstacles, Box[]>();
+  private readonly groups = new Map<Obstacles, Group>();
 
-  remove(square: Obstacles) { this.solids.delete(square); }
+  remove(square: Obstacles) { this.groups.delete(square); }
 
   /** `crown` gives the height of a hall's ceiling above the rails where it is not that of a tunnel. */
   add(square: Obstacles, crown?: (t: Tunnel) => number | undefined) {
-    const { buildings, decks, blocks, tunnels = [], steel = [] } = square;
+    const { buildings, decks, blocks, tunnels = [], steel = [], close = [] } = square;
     const spans = (some: Obstacles['decks']) => some.flatMap(({ depth, sections }) => sections.slice(1).map((b, i): Solid => {
       const a = sections[i];
       return {
@@ -72,20 +94,26 @@ export class Sight {
       return [{ ...part(0, 1, 6.9), bore: a }, part(-beside, 0, -2), part(1, 1 + beside, -2)];
     }));
     // A rail bridge carries the tracks, so the chase camera is never under one.
-    this.solids.set(square, [
+    this.groups.set(square, group([
       ...[...buildings, ...spans(decks.filter((d) => d.kind === 'rail'))].map(box(false)),
       ...[...spans(decks.filter((d) => d.kind !== 'rail')), ...piers].map(box(true)),
       // One sees between the bars, so they only matter to `duck`.
       ...frames.map((b) => ({ ...box(true)(b), open: true })),
       ...hills.map((h) => ({ ...box(true)(h), bore: h.bore, hall: h.hall })),
-    ]);
+    ], close));
   }
 
-  /** What stands within some distance, for many looks around the same place. */
-  around([x, y]: Place, reach: number): Sight {
+  /** What stands within some distance, for many looks around the same place. Without `bridges`, what `clear` then looks past is left out. */
+  around([x, y]: Place, reach: number, bridges = true): Sight {
     const some = new Sight();
     const key: Obstacles = { buildings: [], decks: [], blocks: [] };
-    some.solids.set(key, [...this.solids.values()].flatMap((all) => all.filter((s) => s.x0 <= x + reach && s.x1 >= x - reach && s.y0 <= y + reach && s.y1 >= y - reach)));
+    const found: Box[] = [];
+    for (const g of this.groups.values()) {
+      if (!near(g, x, y, reach)) continue;
+      for (const s of g.walls) if (near(s, x, y, reach)) found.push(s);
+      if (bridges) for (const s of g.bridges) if (near(s, x, y, reach)) found.push(s);
+    }
+    some.groups.set(key, group(found));
     return some;
   }
 
@@ -93,18 +121,19 @@ export class Sight {
   clear(from: Place, to: Place, bridges = true): boolean {
     const [x0, x1] = [Math.min(from[0], to[0]), Math.max(from[0], to[0])];
     const [y0, y1] = [Math.min(from[1], to[1]), Math.max(from[1], to[1])];
-    for (const solids of this.solids.values()) {
-      if (solids.some((s) => (bridges || !s.bridge) && !s.open && s.x0 <= x1 && s.x1 >= x0 && s.y0 <= y1 && s.y1 >= y0 && crosses(s.b, from, to))) {
-        return false;
-      }
+    const beside = (s: Bounds) => s.x0 <= x1 && s.x1 >= x0 && s.y0 <= y1 && s.y1 >= y0;
+    const blocks = (s: Box) => !s.open && beside(s) && crosses(s.b, from, to);
+    for (const g of this.groups.values()) {
+      if (beside(g) && (g.walls.some(blocks) || (bridges && g.bridges.some(blocks)))) return false;
     }
     return true;
   }
 
   /** The middle of the tunnel that a place is in, east and north. */
   bore([x, y]: Place): [number, number] | null {
-    for (const solids of this.solids.values()) {
-      const s = solids.find((o) => o.bore && o.x0 <= x && o.x1 >= x && o.y0 <= y && o.y1 >= y);
+    for (const g of this.groups.values()) {
+      if (!near(g, x, y, 0)) continue;
+      const s = g.bridges.find((o) => o.bore && o.x0 <= x && o.x1 >= x && o.y0 <= y && o.y1 >= y);
       if (s) return [(s.bore![0] + s.bore![2]) / 2, (s.bore![1] + s.bore![3]) / 2];
     }
     return null;
@@ -112,8 +141,8 @@ export class Sight {
 
   /** Whether a place is below ground, in a tunnel or a hall. */
   buried([x, y]: Place): boolean {
-    for (const solids of this.solids.values()) {
-      if (solids.some((o) => (o.bore || o.hall) && o.x0 <= x && o.x1 >= x && o.y0 <= y && o.y1 >= y)) return true;
+    for (const g of this.groups.values()) {
+      if (near(g, x, y, 0) && g.bridges.some((o) => (o.bore || o.hall) && o.x0 <= x && o.x1 >= x && o.y0 <= y && o.y1 >= y)) return true;
     }
     return false;
   }
@@ -121,8 +150,9 @@ export class Sight {
   /** The height of the ceiling of the hall that a place is in, or nothing. */
   ceiling([x, y]: Place): number | null {
     let low: number | null = null;
-    for (const solids of this.solids.values()) {
-      for (const o of solids) {
+    for (const g of this.groups.values()) {
+      if (!near(g, x, y, 0)) continue;
+      for (const o of g.bridges) {
         if (!o.hall || o.x0 > x || o.x1 < x || o.y0 > y || o.y1 < y || (low !== null && o.b.z >= low) || !crosses(o.b, [x, y, o.b.z], [x, y, o.b.z + 1])) continue;
         low = o.b.z;
       }
@@ -132,8 +162,8 @@ export class Sight {
 
   /** Whether a place is straight above or below part of a bridge. */
   spanned([x, y, z]: Place): boolean {
-    for (const solids of this.solids.values()) {
-      if (solids.some((s) => s.bridge && s.x0 <= x && s.x1 >= x && s.y0 <= y && s.y1 >= y && crosses(s.b, [x, y, s.b.z], [x, y, z < s.b.z ? s.b.z : s.b.top]))) {
+    for (const g of this.groups.values()) {
+      if (near(g, x, y, 0) && g.bridges.some((s) => s.x0 <= x && s.x1 >= x && s.y0 <= y && s.y1 >= y && crosses(s.b, [x, y, s.b.z], [x, y, z < s.b.z ? s.b.z : s.b.top]))) {
         return true;
       }
     }
@@ -148,9 +178,10 @@ export class Sight {
   duck(focus: Place, forward: [number, number], wanted: Offset, low: Offset, over: boolean): number {
     const reach = Math.max(Math.hypot(wanted[0], wanted[1]), Math.hypot(low[0], low[1])) + LONG_RAMP + AROUND;
     let most = 0;
-    for (const solids of this.solids.values()) {
-      for (const s of solids) {
-        if (!s.bridge || s.x0 > focus[0] + reach || s.x1 < focus[0] - reach || s.y0 > focus[1] + reach || s.y1 < focus[1] - reach) continue;
+    for (const g of this.groups.values()) {
+      if (!near(g, focus[0], focus[1], reach)) continue;
+      for (const s of g.bridges) {
+        if (!near(s, focus[0], focus[1], reach)) continue;
         const { z, top } = s.b;
         const height = focus[2] + wanted[2];
         // Wholly above the view, or below the rails.
@@ -162,6 +193,35 @@ export class Sight {
     }
     return most * most * (3 - 2 * most);
   }
+
+  /**
+   * How much room there is on each side of the train for a camera coming in low, for each stretch of track:
+   * from and to, in metres forward of the focus. `bend` is how far left the track lies `at` metres forward.
+   */
+  room(focus: Place, [fx, fy]: [number, number], stretches: [from: number, to: number][], height: number, at: number, bend: number): Room[] {
+    const rooms = stretches.map((): Room => ({ left: Infinity, right: Infinity }));
+    const reach = Math.max(...stretches.flat().map(Math.abs)) + 12;
+    for (const g of this.groups.values()) {
+      if (!g.close.length || !near(g, focus[0], focus[1], reach)) continue;
+      for (const { from, to, half, z, top } of g.close) {
+        const [ax, ay, bx, by] = [from[0] - focus[0], from[1] - focus[1], to[0] - focus[0], to[1] - focus[1]];
+        const [au, bu] = [ax * fx + ay * fy, bx * fx + by * fy];
+        if (Math.min(au, bu) > reach || Math.max(au, bu) < -reach || top < focus[2] - 0.5 || z > focus[2] + height + HEAD) continue;
+        const [av, bv] = [ay * fx - ax * fy, by * fx - bx * fy];
+        rooms.forEach((room, i) => {
+          const [lo, hi] = stretches[i];
+          if (Math.min(au, bu) > hi || Math.max(au, bu) < lo) return;
+          // Both ends of the part of it along this stretch
+          for (const end of [Math.min(Math.max(au, lo), hi), Math.min(Math.max(bu, lo), hi)]) {
+            const v = (au === bu ? av : av + ((bv - av) * (end - au)) / (bu - au)) - bend * Math.max(end / at, 0);
+            if (v > 0) room.left = Math.min(room.left, v - half);
+            else room.right = Math.min(room.right, -v - half);
+          }
+        });
+      }
+    }
+    return rooms;
+  }
 }
 
 /** A place beside the locomotive: metres forward and to the left of the focus, and above it */
@@ -171,6 +231,8 @@ export type Offset = [forward: number, left: number, up: number];
 const RAMP = 60;
 /** The same at a steel bridge, which is long and often taken at full speed, m */
 const LONG_RAMP = 100;
+/** Things this far above the camera are still beside its view, m */
+const HEAD = 1;
 /** Room kept along and across the line from the focus to the camera: half a locomotive, and some air, m */
 const [AROUND, ASIDE] = [9, 2.5];
 
@@ -253,7 +315,7 @@ const ROOM = 3;
  * With `ahead`, it must also do so once the train is that many metres further, so the view moves away in time.
  */
 export function clearOrbit(sight: Sight, focus: Place, behind: [number, number], wanted: Orbit, bridges = true, ahead = 0): Orbit {
-  const near = sight.around(focus, wanted.distance + ahead + 20);
+  const beside = sight.around(focus, wanted.distance + ahead + 20, bridges);
   const good = (o: Orbit, far: number, room: number) => {
     const camera = orbitPlace(focus, behind, o);
     const [x, y] = [camera[0] - focus[0], camera[1] - focus[1]];
@@ -261,7 +323,7 @@ export function clearOrbit(sight: Sight, focus: Place, behind: [number, number],
     return [0, far].every((on) => [-8, 0, 8].every((d) => [-room, 0, room].every((side) => {
       const [u, v] = [behind[0] * -on, behind[1] * -on];
       const from: Place = [focus[0] + u + behind[0] * d, focus[1] + v + behind[1] * d, focus[2]];
-      return near.clear(from, [camera[0] + u - (y / flat) * side, camera[1] + v + (x / flat) * side, camera[2]], bridges);
+      return beside.clear(from, [camera[0] + u - (y / flat) * side, camera[1] + v + (x / flat) * side, camera[2]], bridges);
     })));
   };
   // Where there is no room to spare, a view that is clear for now will do.

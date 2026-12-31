@@ -1,0 +1,91 @@
+# What makes the simulator fast or slow
+
+The map that the performance agent (`.claude/agents/performance-agent.md`) reads before it looks at a change, and a help for everyone else. It comes from the exploration in #169 and is corrected with every change that makes a line here wrong.
+
+Numbers are from one strong computer (Apple M5 Max, headless Chrome, 1440 × 800, dev build) while other programs ran. They are good for comparing sizes, not as promises. **(c)** means calculated, everything else was measured. Safari, small Macs and other systems were never measured.
+
+## In short
+
+- The game runs evenly. A picture takes 10 to 14 ms, of which our own JavaScript is 2 to 2.6 ms. The rest is the graphics card, about 2.2 ms for each million pixels on top of some 7 ms.
+- **What a player feels are single slow frames**, each with a cause: a long step while something is built, a lot sent to the graphics card at once, or a shader program made in the middle of a trip.
+- **What can still be saved is memory** (#187) and download (#188).
+- Triangles and draw calls are hardly felt here: hiding 4.4 million triangles gained nothing.
+
+## How to measure
+
+- **Compare variants in turn within one page.** Two separate runs of the same place differed by 40 to 75 %, three repeats in one page by 4 %. A smaller difference between two runs proves nothing.
+- Look at the slowest frames and the 99 % one, not only the middle one.
+- **Drive towards a place, do not start there.** Starting hides everything that happens on the way in.
+- `await sim.measure()` and `await sim.reload()` are described in `CLAUDE.md`. After a reload `sim.renderer.info.memory` must be the same.
+- JavaScript times do not show what the card does. Read a pixel back (`readPixels`) to wait for it.
+- One browser at a time, muted, at low priority, and never while somebody plays on the same computer.
+- Download sizes come from the published site: the dev server neither compresses nor bundles.
+
+## The parts
+
+| Part | Files | What it costs today | Where it goes wrong |
+|---|---|---|---|
+| Every picture | `frame` in `src/main.ts` | 0.3 to 0.6 ms before drawing | An error before `picture.render` stops the picture. Searches over the whole line |
+| Simulation | `src/sim` | 0.007 ms a frame, 0.015 at 2x | `step` runs 480 times a second for each of two trains. What motion does not need belongs in `slow` |
+| World coming and going | `src/render/sections.ts`, `world.ts` | 2 ms a frame | A single step can take as long as it likes: the limit is only looked at between steps |
+| To the graphics card | `src/render/card.ts`, `send` in `ground.ts` | 2 MB a frame, 16 while loading | Anything that gets there another way arrives all at once, in the frame that first shows it |
+| Shader programs | `programs` in `world.ts` | made before a thing is in the scene | A new light, or one that starts to cast shadows, makes every lit material new |
+| Land | `src/render/ground.ts`, `streets.ts` | the largest part of memory | Photos are 21 MB each on the card, the far photo of New Jersey 456 MB |
+| Trees, cars, buildings, track | `trees.ts`, `cars.ts`, `buildings.ts`, `track.ts` | short steps, few bytes | Small detail built far beyond where it is seen |
+| Stations by hand | `src/render/landmarks` | 60 to 80 draw calls each; pictures 36 MB Secaucus, 20 Newark, 12 New York (c) | All pictures drawn in one step |
+| Finished picture | `src/render/picture.ts`, `sky.ts` | 60 bytes for each pixel (c); shadow map 268 MB, half of it unused (#187) | A new target or attachment nobody reads |
+| Dials and menus | `src/ui` | one or two texts change a frame | Reading a layout back inside the loop |
+| Sound | `src/audio` | about 0.01 ms | A node that never ends |
+| Files | `tools/route`, `public/route`, `public/models` | about 25 MB before the first picture in New Jersey (c), 13.8 of it the far photo | Everything in `files` of `route.json` is waited for |
+
+## What to look at in a change
+
+**In every frame**
+- No walk over a whole track or line in `frame` or in a loop over signals or places: `route.locate` and `buriedIn` do that. `Tracks` in `signal-place.ts` looks only nearby.
+- Text goes through `Hud.set` or `SignalPanel.set`, which compare first. No `offsetWidth`, `getBoundingClientRect`, `getComputedStyle` or `innerHTML` in the loop.
+- What `start` in `main.ts` does, it does again on every new trip.
+- What is registered for a trip or a region goes with it: listeners, timers, entries in maps.
+
+**Built while driving**
+- Every step stays below about 4 ms, also the first one, on the largest squares of New Jersey (`60_61`, `49_57`, `25_30`, `48_56`). Lazy `made ??=` and `get(...)` hide long first steps: `stepwise` in `geometry.ts` cuts them up.
+- At most one picture drawn on a canvas in a step. No `fillRect` for each pixel: use `ImageData`.
+- In `paint` in `streets.ts`, `getImageData` after every second stroke must stay. Without it the browser draws everything at the end, at once.
+- What a new thing takes the place of goes only when that is in the scene (`added`), not when it is handed over.
+- A part made half and taken away leaves nothing behind.
+
+**Sent to the graphics card**
+- `keepOnCard` empties a shape's lists after they are sent. **What changes later needs `setUsage(THREE.DynamicDrawUsage)` before it is first drawn.** This froze the game once (#166) and passed every test.
+- Changing a few numbers in a list of 52 MB cost 11 ms, in one of 1.7 MB hardly anything. What changes belongs in a small list of its own.
+- Shapes used in more than one place go through `share`.
+- An `InstancedMesh` needs `computeBoundingSphere` after its places are set and before `keepOnCard`.
+- A mesh added outside `World.part` misses `keepOnCard`, `Card` and the waiting for programs.
+
+**Memory**
+- A picture takes width × height × 4 × 1.33 bytes on the card. Ask who frees it, and when the page lets go of its own copy: never before the upload, and not much later.
+- Large photos are never marked as sRGB: 29 ms instead of 3 to send. The shader converts them.
+- Nothing is held at 4 km that shows only within 600 m. `userData.reach` hides a thing, it does not free it.
+- A new region: the far photo takes width × height × 5.3 bytes on the card. Above about 100 MB, ask for tiles.
+
+**Each pixel**
+- A read from a picture in the ground's shader counts for most of the screen. What matters only nearby goes inside the `near` or `drawn` branch, with `textureGrad`.
+- `onBeforeCompile` gives the same text for every chunk, or there is a new program for each.
+- `alphaTest`, `discard` and see-through surfaces over large areas cost more on Apple's cards.
+- Small, flat, glowing and far things cast no shadow: it is drawn twice, and ends at 550 m.
+
+**Files**
+- What is added to `loadWorld` or to `files` in `build.py` holds up every first picture. Can it go in the squares?
+- If `data/published.json` changes: size of each changed region, its largest square (726 kB in New Jersey), `far.webp` and `route.json`.
+- A station made by hand stays behind `import()`.
+- What fails to load is asked for again, and must not keep the trip from starting.
+
+## Not worth touching
+
+Tried or measured, so that nobody has to do it again:
+
+- Fewer triangles, near or far, and hiding trees or their shadows: no measurable gain
+- Joining more things to save draw calls: a fraction of a millisecond, and worse for leaving things out
+- Skipping the shadow map in New York Penn; contact shadows, glow and sky as separate steps
+- The simulation, also at 2x; the sounds sent on every frame; writing the debug log
+- The size of our code: 270 kB, about 1 % of a first load
+- Packing `.bin` and `.glb`: the site's host does so already
+- Sharing pictures between stations: a few MB, for the price of three styles tied together

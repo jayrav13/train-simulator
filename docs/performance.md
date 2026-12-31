@@ -81,7 +81,7 @@ Numbers are from one strong computer (Apple M5 Max, headless Chrome, 1440 × 800
 - What is added to `loadWorld` or to `files` in `build.py` holds up every first picture. Can it go in the squares?
 - If `data/published.json` changes: size of each changed region, its largest square (726 kB in New Jersey), `far.webp` and `route.json`.
 - A station made by hand stays behind `import()`.
-- What fails to load is asked for again, and must not keep the trip from starting. Aerial photos are not asked for again yet (#189).
+- What fails to load is asked for again, and must not keep the trip from starting. Aerial photos are, five times at most (`AGAIN` in `ground.ts`).
 
 ## Not worth touching
 

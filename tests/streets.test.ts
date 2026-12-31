@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { REGIONS } from '../src/regions';
-import { BAY, bayRow, corners, pairs, split, surface, walk } from '../src/render/streets';
+import { BAY, bayRow, corners, distances, pairs, REACH, SIZE, split, surface, walk } from '../src/render/streets';
 import { readRegion } from './world';
 
 it('walks a line in even steps, with the direction at each', () => {
@@ -9,6 +9,61 @@ it('walks a line in even steps, with the direction at each', () => {
   expect(p[4]).toMatchObject({ x: 10, y: 0, s: 10 });
   expect(p[1].dx).toBeCloseTo(1);
   expect(p[7].dy).toBeCloseTo(1);
+});
+
+describe('the picture of the streets', () => {
+  const CHUNK = 500;
+  const make = (ways: number[][], x0 = 0, y0 = 0) => {
+    const making = distances(ways, x0, y0, CHUNK);
+    let step = making.next();
+    while (!step.done) step = making.next();
+    return step.value;
+  };
+  /** Metres inside a way at a place in the chunk, read as the graphics card does it */
+  const read = (data: Uint8Array, x: number, y: number, channel = 0) => {
+    const [u, v] = [(x / CHUNK) * (SIZE - 1), (y / CHUNK) * (SIZE - 1)];
+    const [i, j] = [Math.min(Math.floor(u), SIZE - 2), Math.min(Math.floor(v), SIZE - 2)];
+    const at = (a: number, b: number) => data[((j + b) * SIZE + i + a) * 4 + channel] / 255;
+    const [p, q] = [u - i, v - j];
+    const value = (at(0, 0) * (1 - p) + at(1, 0) * p) * (1 - q) + (at(0, 1) * (1 - p) + at(1, 1) * p) * q;
+    return (value - 0.5) * 2 * REACH * (CHUNK / (SIZE - 1));
+  };
+
+  it('keeps straight edges straight, whichever way they run', () => {
+    for (const degrees of [0, 1, 5, 21.7, 45, 70, 89, 90, 135]) {
+      const [dx, dy] = [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)];
+      const end = (k: number) => [2500 + dx * k * 10, 2500 + dy * k * 10];
+      const data = make([[0, 127, ...end(-200), ...end(200)]])!;
+      for (let s = -150; s < 150; s += 0.7) for (const side of [-1, 1]) for (const inside of [-0.32, 0, 0.5]) {
+        const o = side * (6.35 - inside);
+        expect(Math.abs(read(data, 250 + dx * s - dy * o, 250 + dy * s + dx * o) - inside)).toBeLessThan(0.02);
+      }
+    }
+  });
+
+  it('goes on in the next chunk without a step', () => {
+    const ways = [[0, 127, 3000, 1000, 7000, 3000], [2, 18, 4000, 4000, 6000, 3900]];
+    const [west, east] = [make(ways)!, make(ways, CHUNK)!];
+    for (let j = 0; j < SIZE; j++) for (let k = 0; k < 3; k++) expect(east[j * SIZE * 4 + k]).toBe(west[(j * SIZE + SIZE - 1) * 4 + k]);
+  });
+
+  it('ends streets round and car parks straight, and joins what meets', () => {
+    const data = make([[0, 100, 1000, 1000, 2000, 1000], [0, 100, 2000, 1000, 2000, 2000], [1, 100, 1000, 3000, 2000, 3000]])!;
+    expect(read(data, 96, 100)).toBeCloseTo(1, 1);
+    expect(read(data, 96, 300, 2)).toBeLessThan(-REACH * 0.9);
+    expect(read(data, 102, 300, 2)).toBeGreaterThan(2);
+    expect(read(data, 204, 97)).toBeCloseTo(0, 1);
+    expect(read(data, 200, 100)).toBeGreaterThan(2.8);
+  });
+
+  it('leaves nothing on top of a wall, and no picture where there is no way', () => {
+    const wall = [3, 40, 1500, 900, 1500, 1100];
+    const data = make([[0, 100, 1000, 1000, 2000, 1000], wall])!;
+    expect(read(data, 150, 100)).toBeLessThan(-REACH * 0.9);
+    expect(read(data, 155, 100)).toBeGreaterThan(2);
+    expect(make([wall])).toBeNull();
+    expect(make([[0, 100, 8000, 8000, 9000, 9000]])).toBeNull();
+  });
 });
 
 describe.each(REGIONS.map((r) => r.id))('streets of %s', (id) => {

@@ -3,7 +3,7 @@ import type { RouteFile } from '../route-file';
 import { addressOf, type WorldData } from './load';
 import { share } from './free';
 import { toScene, type Making } from './geometry';
-import { corners, EDGE, paint, split } from './streets';
+import { corners, EDGE, paint, PLACE, split } from './streets';
 import { HOLE, mouthsOf } from './tunnels';
 import type { Square } from './world-file';
 
@@ -262,7 +262,7 @@ function material(map: THREE.Texture, detail: THREE.Texture, streets: { value: T
           + 0.7 * wide * (1.0 - smoothstep(100.0, 500.0, away));
 
         if (drawn > 0.0) {
-          vec3 paved = textureGrad(streets, vPlain, px, py).rgb;
+          vec3 paved = textureGrad(streets, ${PLACE('vPlain')}, px, py).rgb;
           if (paved.r + paved.g + paved.b > 0.0) {
             float road = ${edge('r')};
             float path = ${edge('g')};

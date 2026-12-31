@@ -35,7 +35,7 @@ Build, take pictures from every place a player can be, look at them as someone w
 
 - Shapes for what is large and near, drawn pictures for what is flat or far
 - Wear makes it real: soot, stains, patched paint, a few lamps out or of another colour
-- Nothing within 1.7 m of the middle of any track from platform height up, and wires keep their height. A test checks both. Stops, signals and timetable are not touched
+- Nothing within 1.7 m of the middle of any track from platform height up, and wires keep their height. **Write a test for both,** after the model of `tests/new-york-penn.test.ts`: no general one looks at stations made by hand. Stops, signals and timetable are not touched
 
 ## Spend little
 
@@ -46,13 +46,14 @@ Build, take pictures from every place a player can be, look at them as someone w
 - Every step of building below 4 ms, one picture drawn in a step (`stepwise` in `src/render/geometry.ts`)
 - Look for more: simpler versions for the distance, nothing drawn that cannot be seen
 
-**Limits:** against the same place without the station at most 150 more draw calls, 400,000 more triangles and 40 MB more on the graphics card, no frame above 40 ms on the way in, and `sim.reload()` leaves nothing behind. Write the numbers in the pull request.
+**Limits:** against the same place without the station at most 150 more draw calls, 400,000 more triangles and 40 MB more on the graphics card. The middle and the 99 % frame stay as they were, standing at the platform and passing, measured in turn within one page with the station and without; the first three had 7 to 11 ms in the middle and 99 % below 15. No frame above 40 ms on the way in, and `sim.reload()` leaves nothing behind. Write the numbers in the pull request.
 
 ## Before you say it is done
 
 Each of these reached the owner once, or came close:
 
 - [ ] **Driven in and through, from both sides,** also at full speed without stopping, and not only started there (#166)
+- [ ] The station's own test for tracks and wires is there, and fails when a column is moved onto a track
 - [ ] What changes after it was drawn is marked `DynamicDrawUsage`
 - [ ] No sky or sunlight where there should be none, above all where the station meets a tunnel: a wall facing the wrong way is not seen, and one that casts no shadow lets the sun in (#144)
 - [ ] No two surfaces in the same plane, or they flicker: 2 cm between them is enough

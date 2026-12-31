@@ -2,8 +2,10 @@ import * as THREE from 'three';
 
 /** At most this many objects are left out in one frame, and in all before it gives up. */
 const [AT_ONCE, IN_ALL] = [20, 200];
-/** Once it has given up, it only tries every so many frames, without searching, as each failure costs three.js some memory. */
-const REST = 60;
+/** A search goes on in the next frame after this long, so that the dials and keys keep going, ms */
+const SPENT = 50;
+/** Once it has given up, it tries again after so many frames, and twice as many each time up to the second number, as each failure costs three.js some memory. */
+const [REST, LONGEST] = [60, 480];
 
 /** What to tell about something that cannot be drawn: `object` is null if no object is to blame. */
 export type Fault = { error: unknown; object: THREE.Object3D | null; text: string };
@@ -27,6 +29,20 @@ function owner(scene: THREE.Scene, layers: THREE.Layers) {
 }
 
 /**
+ * Three.js draws see-through things with two sides twice, with one side each, and only then gives the material
+ * both again: an error in between leaves it with the back for everything that uses it. Nothing here asks for that by itself.
+ */
+function mend(scene: THREE.Scene) {
+  scene.traverse((o) => {
+    for (const m of [(o as THREE.Mesh).material ?? []].flat()) {
+      if (!m.transparent || m.side !== THREE.BackSide) continue;
+      m.side = THREE.DoubleSide;
+      m.needsUpdate = true;
+    }
+  });
+}
+
+/**
  * Keeps one object that cannot be drawn from stopping the whole picture. Three.js stops at the first
  * error, on every frame again. Then this finds the object, leaves it out by taking it off all layers,
  * which nothing else here uses, and draws again. What hangs below it is still drawn.
@@ -35,11 +51,20 @@ export class Guard {
   /** Left out since the picture stopped. They are told once it is back, and put back if it does not come back. */
   private away: { object: THREE.Object3D; mask: number; error: unknown }[] = [];
   private resting = 0;
-  private givenUp = false;
+  /** How long it rests after giving up again, frames */
+  private rest = REST;
   private readonly told = new Set<string>();
 
   /** `tell` hears of each object left out, and once of each error for which there is none. */
-  constructor(private readonly tell: (fault: Fault) => void) {}
+  constructor(private readonly tell: (fault: Fault) => void, private readonly now = () => performance.now()) {}
+
+  /** Start afresh, as with a new trip: what was in the way may be gone. */
+  begin() {
+    this.putBack();
+    this.resting = 0;
+    this.rest = REST;
+    this.told.clear();
+  }
 
   /** Draw with `draw`, and say whether that worked in the end. A frame without errors costs nothing more. */
   run(scene: THREE.Scene, draw: () => void): boolean {
@@ -47,32 +72,34 @@ export class Guard {
     try {
       draw();
     } catch (error) {
-      if (!this.givenUp) return this.search(scene, draw, error);
-      this.resting = REST;
-      return false;
+      mend(scene);
+      return this.search(scene, draw, error);
     }
-    this.givenUp = false;
+    this.rest = REST;
     if (this.away.length) this.back();
     return true;
   }
 
   private search(scene: THREE.Scene, draw: () => void, error: unknown): boolean {
+    const start = this.now();
     // If it fails without any object too, none of them is to blame.
     if (this.watch(draw, true).failed) return this.giveUp(error);
-    for (let n = 0; ; n++) {
+    for (let n = 1; ; n++) {
       const { failed, last } = this.watch(draw);
       if (!failed) {
+        this.rest = REST;
         if (this.away.length) this.back();
         else this.once(error, 'It went by itself');
         return true;
       }
+      mend(scene);
       error = failed.error;
       const object = last && owner(scene, last);
       // The last one looked at is left out already: what fails comes after all of them, such as the lights.
       if (!object || object === scene || object.layers.mask === 0 || this.away.length >= IN_ALL) return this.giveUp(error);
-      if (n === AT_ONCE) return false; // Go on in the next frame.
       this.away.push({ object, mask: object.layers.mask, error });
       object.layers.disableAll();
+      if (n === AT_ONCE || this.now() - start > SPENT) return false; // Go on in the next frame.
     }
   }
 
@@ -82,12 +109,16 @@ export class Guard {
   }
 
   private giveUp(error: unknown) {
-    for (const { object, mask } of this.away) object.layers.mask = mask;
-    this.away = [];
-    this.givenUp = true;
-    this.resting = REST;
+    this.putBack();
+    this.resting = this.rest;
+    this.rest = Math.min(this.rest * 2, LONGEST);
     this.once(error, 'Nothing found to leave out, so the picture stands still');
     return false;
+  }
+
+  private putBack() {
+    for (const { object, mask } of this.away) object.layers.mask = mask;
+    this.away = [];
   }
 
   private once(error: unknown, end: string) {

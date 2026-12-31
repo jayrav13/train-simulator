@@ -154,6 +154,9 @@ export class Picture {
     renderer.info.autoReset = false;
   }
 
+  /** A new trip begins. */
+  begin() { this.guard.begin(); }
+
   /** Match the canvas. */
   resize() {
     const { width, height } = this.renderer.domElement;

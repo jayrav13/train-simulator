@@ -24,6 +24,7 @@ export function walls(file: RouteFile): (square: Square) => Making {
         // The street is on the left, so its side of the wall is seen from there.
         const [p, q] = [2, 6].map((k) => ({ x: x + n[k] / 100, y: y + n[k + 1] / 100, foot: n[k + 2] / 100, top: n[k + 3] / 100 }));
         const long = Math.hypot(q.x - p.x, q.y - p.y);
+        if (long < 0.005) continue; // less than the files can tell
         const [ox, oy] = [((q.y - p.y) / long) * THICK, (-(q.x - p.x) / long) * THICK];
         const over = (e: typeof p) => (e.top - e.foot > LOWEST ? OVER : 0);
         const at = (e: typeof p, z: number, back = 0) => toScene(e.x + ox * back, e.y + oy * back, z);

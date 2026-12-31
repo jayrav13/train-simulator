@@ -53,9 +53,11 @@ export class Frame {
         for (let i = 0; i < t.x.length; i++) {
           if (Math.abs(t.x[i] - ANCHOR[0]) > 500 || Math.abs(t.y[i] - ANCHOR[1]) > 500) { last = null; continue; }
           const here = this.where(t.x[i], t.y[i]);
-          if (last && here[0] > last[0]) {
-            for (let k = Math.max(Math.ceil(last[0]), from); k <= Math.min(here[0], to); k++) {
-              const o = last[1] + ((here[1] - last[1]) * (k - last[0])) / (here[0] - last[0]);
+          if (last && here[0] !== last[0]) {
+            // Side tracks are mapped in either direction.
+            const [a, b] = here[0] > last[0] ? [last, here] : [here, last];
+            for (let k = Math.max(Math.ceil(a[0]), from); k <= Math.min(b[0], to); k++) {
+              const o = a[1] + ((b[1] - a[1]) * (k - a[0])) / (b[0] - a[0]);
               const [e, was] = [expected(k - from), out[k - from]];
               if (Math.abs(o - e) < within && !(Math.abs(was - e) < Math.abs(o - e))) out[k - from] = o;
             }

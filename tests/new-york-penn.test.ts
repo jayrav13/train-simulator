@@ -6,7 +6,7 @@ import { cuts } from '../src/render/landmarks/new-york-penn/shell';
 import { CLEAR, Site } from '../src/render/landmarks/new-york-penn/site';
 import { readRegion } from './world';
 
-/** The station made by hand (#144) must leave every track free, as the trains and their wires are not its own. */
+/** The station made by hand (#144). That its finished shapes leave every track free is looked at in station-clearance.test.ts; this is about its plan. */
 describe('New York Penn Station', () => {
   const { file, line } = readRegion('new-jersey');
   const site = new Site(file, line);
@@ -27,13 +27,6 @@ describe('New York Penn Station', () => {
       // A piece this short would be a sign of two cuts for one place.
       at.slice(1).forEach((u, i) => expect(u - at[i]).toBeGreaterThan(0.05));
     }
-  });
-
-  it('keeps its columns clear of every track', () => {
-    expect(layout.columns.length).toBeGreaterThan(600);
-    const size = { platform: 0.44, track: 0.44, added: 0.6, yard: 0.62 };
-    const near = layout.columns.filter((c) => !site.clear(c.u, c.v, size[c.kind], size[c.kind]));
-    expect(near.map((c) => `${c.kind} at ${c.u.toFixed(0)}, ${c.v.toFixed(1)}: ${site.away(c.u, c.v).toFixed(2)} m`)).toEqual([]);
   });
 
   it('keeps stairs, lifts and rooms on their platforms and clear of every track', () => {

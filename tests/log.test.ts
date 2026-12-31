@@ -44,6 +44,16 @@ it('tells of faults from before it was switched on, once and with the time they 
   expect(log.text).toMatch(/^1:30\.0 \| .* \| again$/m);
 });
 
+it('tells of a fault that comes in every frame only now and then, and afresh in a new trip', () => {
+  const { log, sim } = setup();
+  log.toggle();
+  const told = Array.from({ length: 5000 }, () => log.fault('error: x')).filter(Boolean);
+  expect(told).toHaveLength(4);
+  expect([...log.text.matchAll(/error: x(.*)/g)].map((m) => m[1])).toEqual(['', ' (10 times)', ' (100 times)', ' (1000 times)']);
+  log.begin(sim);
+  expect(log.fault('error: x')).toBe(true);
+});
+
 it('says when each message came, where, and how long it stayed', () => {
   const { log, at } = setup();
   log.toggle();

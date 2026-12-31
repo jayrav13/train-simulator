@@ -42,6 +42,8 @@ export class Log {
   private up = new Map<string, { text: string; since: number }>();
   /** Faults from while it was off, for when it is switched on */
   private faults: string[] = [];
+  /** How often each fault came in this trip */
+  private readonly times = new Map<string, number>();
   private flushed = 0;
   private beat = 0;
   /** The browser refused to store it, so it lasts only until the page closes */
@@ -105,6 +107,7 @@ export class Log {
     this.sim = sim;
     this.up.clear();
     this.beat = this.flushed = 0;
+    this.times.clear();
     if (this.enabled) this.describe(sim);
   }
 
@@ -118,10 +121,18 @@ export class Log {
     if (this.enabled) this.add(this.line(what));
   }
 
-  /** Something that went wrong and is told only once: kept while the log is off, as people switch it on after they see it. */
-  fault(what: string) {
-    if (this.enabled) this.note(what);
-    else if (this.faults.length < FAULTS) this.faults.push(this.line(what));
+  /**
+   * Something that went wrong: kept while the log is off, as people switch it on after they see it. As it may come
+   * in every frame, only the first time in a trip is told, then the 10th, the 100th and so on. Says whether this one was.
+   */
+  fault(what: string): boolean {
+    const n = (this.times.get(what) ?? 0) + 1;
+    this.times.set(what, n);
+    if (!/^10*$/.test(String(n))) return false;
+    const text = n > 1 ? `${what} (${n} times)` : what;
+    if (this.enabled) this.note(text);
+    else if (this.faults.length < FAULTS) this.faults.push(this.line(text));
+    return true;
   }
 
   private line(what: string) {

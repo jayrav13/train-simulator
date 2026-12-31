@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { Cues, type Cue, type Heard } from '../src/audio/cues';
+import { Cues, sound, type Cue, type Heard } from '../src/audio/cues';
 import { groupOf, Sounds } from '../src/audio/sounds';
+import type { Mix } from '../src/audio/mix';
 import { journeys } from '../src/network';
 import { prepare, REGIONS } from '../src/regions';
 import { Driver } from '../src/sim/driver';
@@ -209,5 +210,32 @@ describe('muting', () => {
   it('puts warnings and the train apart', () => {
     expect((['drop', 'over', 'penalty', 'arrive'] as const).map(groupOf)).toEqual(Array(4).fill('system'));
     expect((['notch', 'emergency', 'vent'] as const).map(groupOf)).toEqual(Array(3).fill('train'));
+  });
+});
+
+describe('sounds that fail', () => {
+  const fail = () => { throw new Error('broken'); };
+  const loud = {} as Mix;
+  /** What was told of, and what the train was last asked to sound like */
+  const frame = (cues: () => Cue[], mix: () => Mix | null, run: (m: Mix | null) => void = () => {}) => {
+    const told: string[] = [];
+    const heard: (Mix | null)[] = [];
+    sound((name, act) => { try { act(); } catch { told.push(name); } }, { play: () => {}, run: (m) => { heard.push(m); run(m); } }, cues, mix);
+    return { told, heard };
+  };
+
+  it('plays on when nothing fails', () => {
+    expect(frame(() => ['notch'], () => loud)).toEqual({ told: [], heard: [loud] });
+  });
+
+  it('falls silent in a pause, and runs on, when the cues fail', () => {
+    expect(frame(fail, () => null)).toEqual({ told: ['cues'], heard: [null] });
+    expect(frame(fail, () => loud)).toEqual({ told: ['cues'], heard: [loud] });
+  });
+
+  it('silences the train when its own sounds fail', () => {
+    expect(frame(() => [], fail)).toEqual({ told: ['train sounds'], heard: [null] });
+    expect(frame(() => [], () => loud, (m) => { if (m) fail(); })).toEqual({ told: ['train sounds'], heard: [loud, null] });
+    expect(frame(() => [], () => loud, fail).told).toEqual(['train sounds', 'silence']);
   });
 });

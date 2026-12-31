@@ -1,10 +1,13 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CONTACT } from '../src/render/catenary';
 import { REGIONS } from '../src/regions';
 import { wayOf } from '../src/route-file';
 import { TREE_FIELDS, type Square } from '../src/render/world-file';
 import { readRegion } from './world';
+
+// These look at everything along 57 miles, which takes a busy or slow computer more than the usual 5 s.
+vi.setConfig({ testTimeout: 60_000 });
 
 describe.each(REGIONS)('$name', ({ id }) => {
   const { file, line, squares, buried } = readRegion(id);

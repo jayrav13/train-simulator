@@ -95,6 +95,8 @@ describe.each(REGIONS)('$name', ({ id }) => {
           const long = Math.hypot(x - u, y - v);
           const [px, py] = [x + ((x - u) / long) * 2, y + ((y - v) / long) * 2];
           if (d.sections[e][4] - ground(px, py) < 4) continue;
+          // A ramp that begins there takes it down.
+          if (scenery.decks.some((r) => r.kind === 'ramp' && Math.hypot((r.sections[0][0] + r.sections[0][2]) / 2 - x, (r.sections[0][1] + r.sections[0][3]) / 2 - y) < 0.5)) continue;
           const steps = roads.filter((other) => other !== d).flatMap((other) => other.sections.slice(1).flatMap((b, i) => {
             const a = other.sections[i];
             const corners = [[a[0], a[1]], [b[0], b[1]], [b[2], b[3]], [a[2], a[3]]];

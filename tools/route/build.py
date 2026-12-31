@@ -462,6 +462,9 @@ def profile(q, away, dem):
 def signals(osm, tagged, north, q, hidden, conf):
     """Signals facing a train that follows q along a track: real ones from OSM, gaps filled by rule."""
     found = {}
+    # Names for signals that have none on the map, by a point on each for this direction
+    heading = "north" if north else "south"
+    homes = {k: project([v[heading][0]], [v[heading][1]])[0] for k, v in conf.get("homes", {}).items() if heading in v}
     for e in osm:
         if e["type"] != "node" or e["tags"].get("railway") != "signal":
             continue
@@ -474,8 +477,10 @@ def signals(osm, tagged, north, q, hidden, conf):
         s, d = nearest_s(q, project([e["lat"]], [e["lon"]]))[0]
         if (faces == "both" or (with_way == way_north) == north) and d < 5 and 10 < s < len(q) * STEP - 100:
             here = project([e["lat"]], [e["lon"]])
-            name = e["tags"].get("ref") or next((k for k, v in conf.get("homes", {}).items() if np.hypot(*(project([v[0]], [v[1]]) - here)[0]) < 90), None)
+            name = e["tags"].get("ref") or next((k for k, p in homes.items() if np.hypot(*(p - here[0])) < 15), None)
             found[round(float(s), 1)] = {"name": name or "", "kind": "home" if name else "block", "source": "osm"}
+    if missing := homes.keys() - {v["name"] for v in found.values()}:
+        raise SystemExit(f"homes: no signal facing {heading} within 15 m of {', '.join(sorted(missing))}")
     margin = conf["endSignalMargin"]
     end = (len(q) - 1) * STEP - (margin["north" if north else "south"] if isinstance(margin, dict) else margin)
     real = [0, *sorted(found), end]

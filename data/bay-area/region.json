@@ -27,7 +27,7 @@
     { "station": "Millbrae", "track": "2", "width": 9, "length": 213 },
     { "station": "South San Francisco", "track": "1", "width": 14, "length": 213, "between": true }
   ],
-  "homes": { "Diridon": [37.3318, -121.9033], "Coast": [37.3595, -121.9504] },
+  "homes": { "Diridon": { "north": [37.33102, -121.90305], "south": [37.32857, -121.90283] }, "Coast": { "north": [37.35410, -121.93782] } },
   "marginBefore": 900,
   "marginAfter": 150,
   "blockLength": 1830,

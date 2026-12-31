@@ -74,6 +74,36 @@ describe.each(REGIONS)('$name', ({ id }) => {
       expect(wrong).toEqual([]);
     });
 
+    it('roads that end in the air at another bridge meet it at its height', () => {
+      const { chunk, cells, keys } = file.terrain;
+      const slots = new Map(keys.map((k, i) => [k.join('_'), cells[i]]));
+      const land = new Map(squares.flatMap((s) => s.ground.map((g) => [g.key, g.heights])));
+      const ground = (x: number, y: number) => {
+        const [kx, ky] = [Math.floor(x / chunk), Math.floor(y / chunk)];
+        const cell = slots.get(`${kx}_${ky}`);
+        return cell ? land.get(`${kx}_${ky}`)![Math.round((y - ky * chunk) / cell) * (chunk / cell + 1) + Math.round((x - kx * chunk) / cell)] : Infinity;
+      };
+      const roads = scenery.decks.filter((d) => d.kind === 'road');
+      const faults: string[] = [];
+      for (const d of roads) {
+        for (const [e, o] of [[0, 1], [d.sections.length - 1, d.sections.length - 2]]) {
+          const [[x, y], [u, v]] = [e, o].map((i) => [0, 1].map((k) => (d.sections[i][k] + d.sections[i][k + 2]) / 2));
+          const long = Math.hypot(x - u, y - v);
+          const [px, py] = [x + ((x - u) / long) * 2, y + ((y - v) / long) * 2];
+          if (d.sections[e][4] - ground(px, py) < 4) continue;
+          const steps = roads.filter((other) => other !== d).flatMap((other) => other.sections.slice(1).flatMap((b, i) => {
+            const a = other.sections[i];
+            const corners = [[a[0], a[1]], [b[0], b[1]], [b[2], b[3]], [a[2], a[3]]];
+            const turns = corners.map(([cx, cy], k) => { const [nx, ny] = corners[(k + 1) % 4]; return (nx - cx) * (py - cy) - (ny - cy) * (px - cx) > 0; });
+            return turns.every((t) => t === turns[0]) ? [Math.abs((a[4] + b[4]) / 2 - d.sections[e][4])] : [];
+          }));
+          if (steps.length && Math.min(...steps) > 1) faults.push(`${x.toFixed(0)}, ${y.toFixed(0)}: ${Math.min(...steps).toFixed(1)} m`);
+        }
+      }
+      // 22nd Street ends below a freeway that it does not join (#125).
+      expect(faults.filter((f) => !f.startsWith('-43694, 47070'))).toEqual([]);
+    });
+
     it('road decks pass well above every track', () => {
       let crossings = 0;
       for (const d of scenery.decks) {

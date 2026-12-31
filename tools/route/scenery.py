@@ -323,6 +323,29 @@ def far_bridges(osm, ways, geometry, tracks, tree, dem, bored, crossing, taken):
     return decks, blocks
 
 
+def join_heights(roads, geometry):
+    """Bridges over the line that meet at a point get one height there: the highest that any of them needs. The others
+    rise to it evenly from their ends."""
+    places = {}
+    for r in roads:
+        for n, p in zip(r["w"]["nodes"], geometry(r["w"])):
+            places.setdefault(n, []).append((r, r["line"].project(Point(p))))
+    shared = [v for v in places.values() if len({id(r) for r, _ in v}) > 1]
+    for _ in range(20):
+        most = 0
+        for met in shared:
+            top = max(np.interp(v, r["at"], r["z"]) for r, v in met)
+            for r, v in met:
+                at, short = r["at"], top - np.interp(v, r["at"], r["z"])
+                # An end stays where it is, unless they meet right there.
+                first, last = v < 0.5, v > at[-1] - 0.5
+                r["z"] = r["z"] + short * (np.interp(at, [0, at[-1]], [first, last]) if first or last else np.interp(at, [0, v, at[-1]], [0, 1, 0]))
+                most = max(most, short)
+        if most < 0.05:
+            return
+    raise SystemExit("bridges that meet found no height in common")
+
+
 def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses, ways, bored):
     grounded, on_map = {}, ways
     for w in ways:
@@ -330,7 +353,7 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses, way
             for n in set(w["nodes"]):
                 grounded.setdefault(n, []).append(w)
 
-    decks, blocks, taken, drawn = [], [], [], []
+    decks, blocks, taken, drawn, over = [], [], [], [], []
     tracks = unary_union(lines)
     ways = [e for e in osm if e["type"] == "way" and "highway" in e["tags"] and e["tags"].get("bridge", "no") != "no"]
     foot = {"footway", "path", "cycleway", "steps"}
@@ -363,9 +386,15 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses, way
         for k, below in enumerate(tree.query_ball_point(xy, width / 2 + 3)):
             short = max([0, *(rail_z[below] + clear + ROAD_DEPTH - z[k])])
             z[k] += short if short > 0.1 else 0
-        kind = "foot" if t["highway"] in foot else "road"
-        decks.append(slab(xy, z, width / 2, kind, ROAD_DEPTH, lanes=lanes, oneway=t.get("oneway") == "yes"))
+        over.append({"w": w, "line": line, "xy": xy, "at": at, "z": z, "width": width, "lanes": lanes, "out": out, "ends": ends, "rail": rail_z[i],
+                     "kind": "foot" if t["highway"] in foot else "road"})
         taken.append(line)
+    join_heights([r for r in over if r["kind"] == "road"], geometry)
+    for r in over:
+        w, line, xy, at, z, width, lanes, out, ends, kind = (r[k] for k in ("w", "line", "xy", "at", "z", "width", "lanes", "out", "ends", "kind"))
+        g, t, tops = geometry(w), w["tags"], [z[0], z[-1]]
+        name = t.get("name", w["id"])
+        decks.append(slab(xy, z, width / 2, kind, ROAD_DEPTH, lanes=lanes, oneway=t.get("oneway") == "yes"))
         if kind == "road":
             drawn.append((w, line, at, z))
         for k in (0, -1):
@@ -389,7 +418,7 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, clear, overpasses, way
                 half = np.interp(far[:n], [0, max(far[n - 1], 1)], [width / 2, (wide or width) / 2])[:, None]
                 decks.append(slab(p[:n], h[:n], half, "ramp", 9.0, lanes=lanes, oneway=t.get("oneway") == "yes"))
         blocks += piers(line, at, z, width, tracks, tree, dem, bored)
-        print(f"road bridge: {name}, {line.length:.0f} m, deck {tops[0] - rail_z[i]:.1f} m above the rail"
+        print(f"road bridge: {name}, {line.length:.0f} m, deck {tops[0] - r['rail']:.1f} m above the rail"
               f"{', raised' if max(np.array(tops) - ends) > 0.3 else ''}")
     more = far_bridges(osm, on_map, geometry, tracks, tree, dem, bored, drawn, unary_union([overpasses, *taken]))
     decks += more[0]

@@ -16,7 +16,14 @@ it('has sound ids, and lines and signals that exist', () => {
     for (const l of region.lines) for (const stop of l.stops) expect(stations).toContain(stop);
     for (const s of region.stations) {
       expect(['regular', 'limited', 'closed']).toContain(s.service);
-      if (s.holds) expect(file.directions.north.signals.map((x) => x.name)).toContain(s.holds.signal);
+      for (const way of ['north', 'south'] as const) {
+        const { stations: there, signals } = file.directions[way];
+        const at = there.findIndex((x) => x.id === s.id);
+        // Wherever a trip can leave that way, the signal at the end of the platform is held.
+        if (!s.holds || at === there.length - 1) continue;
+        const first = signals.find((x) => x.s > there[at].mark)!;
+        expect(first.name, `${s.name}, ${way}`).toBe(s.holds.signal);
+      }
     }
     for (const j of journeys(region)) expect(prepare(file, j).trip.calls.at(-1)!.station).toBe(j.to);
   }

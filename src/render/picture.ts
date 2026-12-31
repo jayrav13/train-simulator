@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { Guard, type Fault } from './guard';
 
 /** Corners and gaps within this distance darken each other, m. */
 const REACH = 1.8;
@@ -135,7 +136,11 @@ export class Picture {
   private readonly grow = pass({ map: null, texel: new THREE.Vector2() }, GROW);
   private readonly finish = pass({ map: null, open: null, glow: null }, FINISH);
 
-  constructor(private readonly renderer: THREE.WebGLRenderer) {
+  private readonly guard: Guard;
+
+  /** `tell` hears of what could not be drawn. */
+  constructor(private readonly renderer: THREE.WebGLRenderer, tell: (fault: Fault) => void) {
+    this.guard = new Guard(tell);
     const target = (o: THREE.RenderTargetOptions) => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
     this.hdr = target({ depthBuffer: true, samples: 4, depthTexture: new THREE.DepthTexture(1, 1, THREE.FloatType) });
     this.open = [0, 1].map(() => target({ type: THREE.UnsignedByteType, format: THREE.RedFormat }));
@@ -166,9 +171,12 @@ export class Picture {
     };
     renderer.info.reset();
     renderer.autoClear = true;
-    renderer.setRenderTarget(hdr);
-    renderer.render(scene, camera);
+    const drawn = this.guard.run(scene, () => {
+      renderer.setRenderTarget(hdr);
+      renderer.render(scene, camera);
+    });
     renderer.autoClear = false;
+    if (!drawn) return; // The last picture stays on the screen.
 
     const o = uniforms(this.occlusion);
     const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));

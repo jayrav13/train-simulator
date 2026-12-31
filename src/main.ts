@@ -79,7 +79,10 @@ async function main() {
   installHaze();
   const scene = new THREE.Scene();
   const sky = new Sky(scene, renderer);
-  const picture = new Picture(renderer);
+  const picture = new Picture(renderer, ({ error, object, text }) => {
+    console.error(text, error, object);
+    log.note(text);
+  });
 
   const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 12_000);
   const cameras = new Cameras(camera, renderer.domElement);

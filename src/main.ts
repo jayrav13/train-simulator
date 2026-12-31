@@ -80,7 +80,10 @@ async function main() {
   installHaze();
   const scene = new THREE.Scene();
   const sky = new Sky(scene, renderer);
-  const picture = new Picture(renderer);
+  const picture = new Picture(renderer, ({ error, object, text }) => {
+    console.error(text, error, object);
+    log.fault(text);
+  });
 
   const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 12_000);
   const cameras = new Cameras(camera, renderer.domElement);
@@ -172,6 +175,7 @@ async function main() {
     hud.begin();
     lineMap.begin(sim, region.id);
     log.begin(sim);
+    picture.begin();
     if (auto) sim.autopilot = new Driver(sim.train, sim.next);
     // A new trip starts at normal speed.
     clock = new Clock(() => sim.step());

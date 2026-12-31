@@ -1,4 +1,4 @@
-import type { Building, Deck, Tunnel } from '../route-file';
+import type { Building, Deck, Steel, Tunnel } from '../route-file';
 import type { Route } from '../sim/route';
 import type { Square } from './world-file';
 
@@ -13,10 +13,14 @@ const PARAPET = 1.5;
 const HILL = 40;
 /** Top of a tunnel above the rails, m, as in tunnels.ts */
 const CROWN = 7.2;
+/** An arch or lift span as a box around its bars: wider than their middles, below the rails, and above its top, m */
+const [BARS, SILL, CAP] = [0.6, 2, 2.8];
+/** The towers of a lift span stand this far beyond its ends, m, as in steel.ts */
+const TOWERS = 9.4;
 
-interface Obstacles { buildings: Solid[]; decks: (Pick<Deck, 'depth' | 'sections'> & { kind?: Deck['kind'] })[]; blocks: Square['blocks']; tunnels?: Tunnel[] }
+interface Obstacles { buildings: Solid[]; decks: (Pick<Deck, 'depth' | 'sections'> & { kind?: Deck['kind'] })[]; blocks: Square['blocks']; tunnels?: Tunnel[]; steel?: Steel[] }
 
-type Box = { b: Solid; x0: number; x1: number; y0: number; y1: number; bridge: boolean; bore?: Tunnel['sections'][number]; hall?: boolean };
+type Box = { b: Solid; x0: number; x1: number; y0: number; y1: number; bridge: boolean; bore?: Tunnel['sections'][number]; hall?: boolean; open?: boolean };
 
 /** Finds whether buildings or bridges stand between two places. */
 export class Sight {
@@ -26,7 +30,7 @@ export class Sight {
 
   /** `crown` gives the height of a hall's ceiling above the rails where it is not that of a tunnel. */
   add(square: Obstacles, crown?: (t: Tunnel) => number | undefined) {
-    const { buildings, decks, blocks, tunnels = [] } = square;
+    const { buildings, decks, blocks, tunnels = [], steel = [] } = square;
     const spans = (some: Obstacles['decks']) => some.flatMap(({ depth, sections }) => sections.slice(1).map((b, i): Solid => {
       const a = sections[i];
       return {
@@ -40,6 +44,16 @@ export class Sight {
       return {
         p: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => [x + u * along * c - v * across * s, y + u * along * s + v * across * c]),
         z, top,
+      };
+    });
+    // Arches and lift spans, with the towers: the chase camera goes through between their sides.
+    const frames = steel.map(({ kind, ends: [[ax, ay, az], [bx, by, bz]], half, high }): Solid => {
+      const length = Math.hypot(bx - ax, by - ay);
+      const [dx, dy] = [(bx - ax) / length, (by - ay) / length];
+      const [more, side] = [kind === 'lift' ? TOWERS : BARS, half + BARS];
+      return {
+        p: [[-more, -side], [length + more, -side], [length + more, side], [-more, side]].map(([u, v]) => [ax + dx * u - dy * v, ay + dy * u + dx * v]),
+        z: Math.min(az, bz) - SILL, top: Math.max(az, bz) + high + CAP,
       };
     });
     const box = (bridge: boolean) => (b: Solid): Box => {
@@ -61,6 +75,8 @@ export class Sight {
     this.solids.set(square, [
       ...[...buildings, ...spans(decks.filter((d) => d.kind === 'rail'))].map(box(false)),
       ...[...spans(decks.filter((d) => d.kind !== 'rail')), ...piers].map(box(true)),
+      // One sees between the bars, so they only matter to `duck`.
+      ...frames.map((b) => ({ ...box(true)(b), open: true })),
       ...hills.map((h) => ({ ...box(true)(h), bore: h.bore, hall: h.hall })),
     ]);
   }
@@ -78,7 +94,7 @@ export class Sight {
     const [x0, x1] = [Math.min(from[0], to[0]), Math.max(from[0], to[0])];
     const [y0, y1] = [Math.min(from[1], to[1]), Math.max(from[1], to[1])];
     for (const solids of this.solids.values()) {
-      if (solids.some((s) => (bridges || !s.bridge) && s.x0 <= x1 && s.x1 >= x0 && s.y0 <= y1 && s.y1 >= y0 && crosses(s.b, from, to))) {
+      if (solids.some((s) => (bridges || !s.bridge) && !s.open && s.x0 <= x1 && s.x1 >= x0 && s.y0 <= y1 && s.y1 >= y0 && crosses(s.b, from, to))) {
         return false;
       }
     }
@@ -114,10 +130,10 @@ export class Sight {
     return low;
   }
 
-  /** Whether a place is straight above or below part of a bridge. */
+  /** Whether a place is straight above or below part of a bridge. Between the bars of a steel one the view may go up and down. */
   spanned([x, y, z]: Place): boolean {
     for (const solids of this.solids.values()) {
-      if (solids.some((s) => s.bridge && s.x0 <= x && s.x1 >= x && s.y0 <= y && s.y1 >= y && crosses(s.b, [x, y, s.b.z], [x, y, z < s.b.z ? s.b.z : s.b.top]))) {
+      if (solids.some((s) => s.bridge && !s.open && s.x0 <= x && s.x1 >= x && s.y0 <= y && s.y1 >= y && crosses(s.b, [x, y, s.b.z], [x, y, z < s.b.z ? s.b.z : s.b.top]))) {
         return true;
       }
     }
@@ -128,19 +144,29 @@ export class Sight {
    * How far the chase camera must have come down for the bridges around it, 0 to 1. It is 1 while a bridge
    * is in the way of either view, and falls off with how far the train is from where that begins or ends.
    * `forward` is the way the train faces. With `over`, bridges well below the camera are passed over.
+   * `through` says where the train runs through the steel bridge with some outline, in metres of track ahead of the
+   * focus, or nothing for one on another track. Steel is minded by that alone: it never enters the view from the
+   * side where the track curves away. Without `through`, no steel is minded.
    */
-  duck(focus: Place, forward: [number, number], wanted: Offset, low: Offset, over: boolean): number {
-    const reach = Math.max(Math.hypot(wanted[0], wanted[1]), Math.hypot(low[0], low[1])) + RAMP + AROUND;
+  duck(focus: Place, forward: [number, number], wanted: Offset, low: Offset, over: boolean, through?: (outline: Solid['p']) => [from: number, to: number] | null): number {
+    const far = Math.max(Math.hypot(wanted[0], wanted[1]), Math.hypot(low[0], low[1])) + AROUND;
+    // From further out the way down is longer, and so is the time for it.
+    const long = LONG_RAMP * Math.sqrt(Math.max(far / NEAR, 1));
     let most = 0;
     for (const solids of this.solids.values()) {
       for (const s of solids) {
-        if (!s.bridge || s.x0 > focus[0] + reach || s.x1 < focus[0] - reach || s.y0 > focus[1] + reach || s.y1 < focus[1] - reach) continue;
+        if (!s.bridge) continue;
+        const ramp = s.open ? long : RAMP;
+        const reach = far + ramp;
+        if (s.x0 > focus[0] + reach || s.x1 < focus[0] - reach || s.y0 > focus[1] + reach || s.y1 < focus[1] - reach) continue;
         const { z, top } = s.b;
         const height = focus[2] + wanted[2];
         // Wholly above the view, or below the rails.
         if (z > Math.max(height, focus[2]) + 0.6 || top < focus[2] - 1.5 || (over && height > top + 1)) continue;
-        const gap = Math.min(away(s.b.p, focus, forward, wanted), away(s.b.p, focus, forward, low));
-        most = Math.max(most, 1 - gap / RAMP);
+        const span = s.open ? through?.(s.b.p) : undefined;
+        if (s.open && !span) continue;
+        const gap = span ? Math.max(span[0] - Math.max(wanted[0], low[0], 0) - AROUND, Math.min(wanted[0], low[0], 0) - AROUND - span[1], 0) : Math.min(away(s.b.p, focus, forward, wanted), away(s.b.p, focus, forward, low));
+        most = Math.max(most, 1 - gap / ramp);
         if (most >= 1) return 1;
       }
     }
@@ -153,6 +179,10 @@ export type Offset = [forward: number, left: number, up: number];
 
 /** Distance along the line over which the camera comes down before a bridge and rises after it, m */
 const RAMP = 60;
+/** The same at a steel bridge, which is long and often taken at full speed, m */
+const LONG_RAMP = 100;
+/** For a view up to this far from the train, m */
+const NEAR = 50;
 /** Room kept along and across the line from the focus to the camera: half a locomotive, and some air, m */
 const [AROUND, ASIDE] = [9, 2.5];
 
@@ -188,6 +218,15 @@ export function away(p: [number, number][], focus: Place, [fx, fy]: [number, num
     }
   }
   return Math.max(from - AROUND, -to - AROUND, 0);
+}
+
+/** Where a route runs in at one end of a steel bridge and out at the other, given its outline, or nothing if it passes by. */
+export function runsThrough(route: Route, [a, b, c, d]: [number, number][]): [from: number, to: number] | null {
+  const [ax, ay, bx, by] = [(a[0] + d[0]) / 2, (a[1] + d[1]) / 2, (b[0] + c[0]) / 2, (b[1] + c[1]) / 2];
+  const [from, to] = route.locate([[ax, ay], [bx, by]]);
+  const p = route.position((from + to) / 2);
+  const beside = Math.abs((p.x - ax) * (by - ay) - (p.y - ay) * (bx - ax)) / Math.hypot(bx - ax, by - ay);
+  return to > from && beside < Math.hypot(d[0] - a[0], d[1] - a[1]) / 2 ? [from, to] : null;
 }
 
 /** Whether a straight line meets a prism. */

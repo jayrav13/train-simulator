@@ -10,6 +10,8 @@ const LINES = 3000;
 export const LOG_DAYS = 30;
 /** How often it is written to storage, and how often it says where the train is when nothing else happens, s */
 const [FLUSH, BEAT] = [2, 10];
+/** At most this many faults are kept while it is off */
+const FAULTS = 50;
 /** A frame this long is noticed as a stutter, s */
 const SLOW = 0.25;
 
@@ -38,6 +40,8 @@ export class Log {
   private sim: Simulation | null = null;
   /** What is on the screen, and since when on the trip's clock */
   private up = new Map<string, { text: string; since: number }>();
+  /** Faults from while it was off, for when it is switched on */
+  private faults: string[] = [];
   private flushed = 0;
   private beat = 0;
   /** The browser refused to store it, so it lasts only until the page closes */
@@ -68,6 +72,7 @@ export class Log {
     this.up.clear();
     this.add(this.enabled ? `== Log on ${this.date()}. ${this.about()}` : '== Log off');
     if (this.enabled && this.sim) this.describe(this.sim);
+    if (this.enabled) for (const f of this.faults.splice(0)) this.add(`before | ${f}`);
     try {
       if (this.enabled) this.storage().setItem(ON, '1');
       else this.storage().removeItem(ON);
@@ -110,16 +115,25 @@ export class Log {
 
   /** Something that happened, with where the train was. */
   note(what: string) {
-    if (!this.enabled) return;
-    if (!this.sim) { this.add(`   ${what}`); return; }
+    if (this.enabled) this.add(this.line(what));
+  }
+
+  /** Something that went wrong and is told only once: kept while the log is off, as people switch it on after they see it. */
+  fault(what: string) {
+    if (this.enabled) this.note(what);
+    else if (this.faults.length < FAULTS) this.faults.push(this.line(what));
+  }
+
+  private line(what: string) {
+    if (!this.sim) return `   ${what}`;
     const { train, safety, time, next } = this.sim;
     const { controls: c } = train;
     const percent = (x: number) => `${Math.round(x * 100)}`;
     const brake = c.emergency ? 'EMG' : train.penalty ? 'PEN' : percent(c.brake);
-    this.add([
+    return [
       clock(time), `${((next.mark - train.front) / 1609.344).toFixed(2)} mi`, `${(train.speed / MPH).toFixed(1)} mph`,
       `T${train.route.limitOver(train.rear, train.front)} S${safety.cab.mph}`, `P${percent(c.throttle)} B${brake} L${percent(c.independent)}`, what,
-    ].join(' | '));
+    ].join(' | ');
   }
 
   /** Look at the screen once per frame. `real` is how long the last frame took, s. */

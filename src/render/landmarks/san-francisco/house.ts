@@ -1,7 +1,8 @@
 import type { Making } from '../../geometry';
 import { Kit, meshes, round } from './kit';
 import { HUE, type Look } from './look';
-import { FOOT, HOUSE, TOP } from './plan';
+import { write } from './letters';
+import { FOOT, HOUSE, NAME, TOP } from './plan';
 import { uv } from './sheet';
 import type { Site } from './site';
 
@@ -30,7 +31,7 @@ export function* house(site: Site, look: Look): Making {
     const doors = middles.some((m) => m >= o[0] && m < o[1]);
     kit.cross(look.glass, front, o, [TOP - 0.12, glass], -1, undefined, doors ? BAY.doors : BAY.glass);
   }
-  // A green beam over the glass, a column at every bay, and room above the beam for letters, should the owner want them.
+  // A green beam over the glass, and a column at every bay.
   kit.box(look.plain, [front - 0.12, front + 0.12], v, [glass, beam], HUE.green);
   for (let i = 0; i <= bays; i++) {
     const o = v[0] + i * wide;
@@ -46,6 +47,15 @@ export function* house(site: Site, look: Look): Making {
   kit.quad(look.ribs, [u0, o0, roof[0]], [u1, o0, roof[1]], [u1, o1, roof[1]], [u0, o1, roof[0]], HUE.sheet, [0, 0, (o1 - o0) / 1.2, 3], 1.2);
   kit.quad(look.ribs, [u1, o0, roof[1] - 0.1], [u0, o0, roof[0] - 0.1], [u0, o1, roof[0] - 0.1], [u1, o1, roof[1] - 0.1], HUE.cream, [0, 0, (o1 - o0) / 1.2, 3], 1.2);
   kit.box(look.plain, [u0 - 0.06, u0 + 0.02], [o0, o1], [roof[0] - 0.24, roof[0] + 0.03], HUE.green);
+  // The name along its edge, on two rails that small posts hold up. Not known from the real one (#249).
+  const name = { ...NAME, u: u0 + 0.1, h: roof[0] + NAME.clear };
+  const half = write(kit, look.plain, 'SAN FRANCISCO', name) / 2;
+  for (const h of [name.h + 0.14, name.h + NAME.high - 0.3]) kit.bar(look.plain, [name.u + NAME.deep + 0.03, name.v - half, h], [name.u + NAME.deep + 0.03, name.v + half, h], 0.06, HUE.greenDark);
+  for (let i = 0; i <= 6; i++) {
+    const o = name.v + half * (i / 3 - 1) * 0.97;
+    kit.bar(look.plain, [name.u + NAME.deep + 0.09, o, roof[0]], [name.u + NAME.deep + 0.09, o, name.h + NAME.high - 0.27], 0.06, HUE.greenDark);
+  }
+  yield;
   // Its two ends, and its back where the corner square lies behind it: glass as well.
   for (const [o, face] of [[v[0], -1], [v[1], 1]] as const) {
     kit.wall(look.glass, [front, back], o, [TOP - 0.12, glass], face, undefined, [0.004, 0, 0.74, 1]);

@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "tests", "*.ts"]
+  "include": ["src", "tests", "tools/roads", "*.ts"]
 }

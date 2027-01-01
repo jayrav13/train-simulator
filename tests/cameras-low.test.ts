@@ -81,6 +81,18 @@ describe.each(REGIONS)('low chase camera on the way through $name', ({ id }) => 
     return [...stations, ...mouths].flatMap(([name, from, to]) => [1, -1].map((sign) => ({ way, name, route, from: Math.max(from, 40), to: Math.min(to, route.length - 5), sign, does: sign > 0 ? 'running' : 'backing up' })));
   });
 
+  if (secaucus) it.each(['north', 'south'] as Direction[])('zooms out to an overview while the train stands below the building at Secaucus, going %s', (way) => {
+    const route = routeFor(file, way);
+    const { mark } = route.data.stations.find((st) => st.name.startsWith('Secaucus'))!;
+    for (const pitch of [0.22, 0.6, 1.2]) {
+      // It hardly moves for 15 s, and the player scrolls out after 3.
+      let last = { low: 1, far: 0 };
+      for (const { low, eye, focus } of ride(route, sight, mark, mark + 0.015, 0.001, {}, { at: mark + 0.003, to: { pitch, distance: 200 } })) last = { low, far: Math.hypot(...eye.map((v, i) => v - focus[i])) };
+      expect(last.low).toBeCloseTo(0, 3);
+      expect(last.far).toBeGreaterThan(150);
+    }
+  });
+
   if (!rides.length) return it('has no tunnels and no stations made by hand', () => { expect(line.tunnels).toEqual([]); });
   it.each(rides)('keeps clear of columns and walls, $does $way at $name, $from to $to', ({ name, route, from, to, sign }) => {
     const limit = Math.max(route.limitAt((from + to) / 2) * 0.44704, 8);
@@ -89,7 +101,9 @@ describe.each(REGIONS)('low chase camera on the way through $name', ({ id }) => 
     const views: [Look, number][] = [[{ yaw: 0.35 }, 5], [{ yaw: 0.35 }, limit], [{ yaw: -0.35 }, limit]];
     if (name !== 'a tunnel mouth') views.push([{ yaw: 2.8 }, limit]);
     // Below a building it goes in from everywhere, also from high up, as the train would be hidden for long.
-    if (name === 'Secaucus') views.push(...[{ yaw: 0.35, distance: 60 }, { yaw: 1.4, pitch: 0.6 }, { yaw: -1.4, pitch: 0.6 }, { yaw: 0.35, pitch: 1.2, distance: 60 }].map((look): [Look, number] => [look, limit]));
+    if (name === 'Secaucus') views.push(...[{ yaw: 0.35, distance: 60 }, { yaw: 1.4, pitch: 0.6 }, { yaw: -1.4, pitch: 0.6 }, { yaw: 0.35, pitch: 1.2, distance: 60 },
+      // Flat ones too: halfway down they would ride through its pillars and signs.
+      { yaw: -1.57, pitch: 0.1, distance: 30 }, { yaw: 1.57, pitch: 0.1, distance: 30 }, { yaw: 0.8, pitch: 0.1, distance: 25 }, { yaw: -0.8, pitch: 0.1, distance: 25 }, { yaw: 0.35, pitch: 0.05 }].map((look): [Look, number] => [look, limit]));
     for (const [look, speed] of views) {
       let [last, step]: (number[] | null)[] = [null, null];
       for (const { front, low, eye, focus } of ride(route, sight, sign > 0 ? from : to, sign > 0 ? to : from, sign * speed, look)) {

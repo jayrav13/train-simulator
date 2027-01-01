@@ -217,7 +217,7 @@ export class Sight {
   /**
    * How far the chase camera must have come down for the bridges around it, 0 to 1. It is 1 while a bridge
    * is in the way of either view, and falls off with how far the train is from where that begins or ends.
-   * `forward` is the way the train faces. With `over`, bridges well below the camera are passed over, and a building over the line only by an overview.
+   * `forward` is the way the train faces. With `over`, bridges well below the camera are passed over, and a building over the line only by an overview, which may begin also below it.
    * `through` says where the train runs through the steel bridge with some outline, in metres of track ahead of the
    * focus, or nothing for one on another track. Steel is minded by that alone: it never enters the view from the
    * side where the track curves away. Without `through`, as for an overview, no steel is minded.
@@ -234,10 +234,11 @@ export class Sight {
         const { z, top } = s.b;
         const height = focus[2] + wanted[2];
         // Wholly above the view, or below what it looks at. In between it counts in part, as on a slope it comes and goes.
-        // Under the ceiling of a tunnel or hall there is nothing beside the walls to look in from, however high it is.
-        const part = s.bore || s.hall ? 1 : Math.min(1, Math.max(height, focus[2]) + 1.6 - z, top - focus[2]);
+        // Under the ceiling of a tunnel or hall there is nothing beside the walls to look in from, however high it is. A building
+        // is long and full of things, which only the low view keeps clear of: halfway down it would ride through them.
+        const part = s.bore || s.hall || s.roof ? 1 : Math.min(1, Math.max(height, focus[2]) + 1.6 - z, top - focus[2]);
         // Nor can it ask for more than it counts.
-        if (part <= Math.max(most, 0) || (over && (s.roof ? !through : height > top + 1))) continue;
+        if (part <= Math.max(most, 0) || (s.roof ? !through : over && height > top + 1)) continue;
         // What is so far off that it could not add to what is there already is passed over before the arithmetic.
         if (!s.open && most > 0 && !near(s, focus[0], focus[1], far + ASIDE + ramp * (1 - most / part))) continue;
         const span = s.open ? through?.(s.b.p) : undefined;

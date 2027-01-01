@@ -71,9 +71,9 @@ it('gives up after a few times and says so once', async () => {
   expect(failed).toHaveBeenCalledTimes(1);
 });
 
-it.each([true, false])('keeps looking ahead against the buffers, with the cab: %s', (cab) => {
+it.each([['front', true], ['front', false], ['nose', false]] as const)('keeps looking ahead against the buffers, camera %s with the cab: %s', (mode, cab) => {
   const cameras = new Cameras(new THREE.PerspectiveCamera(), { addEventListener: () => {} } as unknown as HTMLElement);
-  [cameras.mode, cameras.cab] = ['front', cab];
+  [cameras.mode, cameras.cab] = [mode, cab];
   const loco = new THREE.Object3D();
   const end = new THREE.Vector3(100, 5, -300);
   const way = new THREE.Vector3(1, 0, -2).normalize();

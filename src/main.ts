@@ -461,7 +461,7 @@ async function main() {
   button('#direction-button', changeDirection);
   button('#menu-button', showMenu);
   const actions: Record<string, () => void> = {
-    Digit1: look('chase'), Digit2: look('front'), Digit3: look('trackside'),
+    Digit1: look('chase'), Digit2: look('front'), Digit3: look('trackside'), Digit4: look('nose'),
     KeyO: changeRail,
     KeyR: changeDirection,
     KeyL: toggleAuto,

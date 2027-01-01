@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Train } from '../sim/train';
-import { Look } from './cab/look';
+import { Look, type Limits } from './cab/look';
 import { closest, EYE, SIGHT } from './cab/plan';
 import { place as inCab } from './cab/shape';
 import { ease } from './ease';
@@ -56,7 +56,20 @@ const [DIP, LEAD] = [4, 0.4];
 /** How far apart the places are at which the bend of the track is looked up, m */
 const BEND = 10;
 
-export type CameraMode = 'chase' | 'front' | 'trackside';
+/** Camera 4: how far ahead of the nose it is, and how high above the rails, m. Nothing of the train is in front of it. */
+export const [NOSE, EYES] = [0.4, 2.9];
+/** It looks a little down, rad, and further in a low window, so that the rails show above the panel of the game from this far ahead of the nose, m */
+const [LEVEL, CLOSE] = [-0.01, 8];
+/**
+ * How far it turns, rad, as `LOOK` is for the cab: no part of the picture looks further back than `left` and `right`
+ * from straight ahead, where the front of the locomotive begins.
+ */
+export const OPEN: Limits = (({ degToRad: rad }) => ({ head: rad(80), left: rad(110), right: rad(110), down: rad(-35), up: rad(25) }))(THREE.MathUtils);
+/** How far up camera 4 looks straight ahead, rad: `free` is the share of the height above the panel, `slope` half the height of the picture at 1 m */
+export const level = (free: number, slope: number) => Math.min(LEVEL, Math.atan((2 * free - 1) * slope) - Math.atan2(EYES, CLOSE - NOSE));
+
+/** Camera 2 is `front`, from the cab, and 4 is `nose`, with nothing around it. */
+export type CameraMode = 'chase' | 'front' | 'trackside' | 'nose';
 
 export class Cameras {
   mode: CameraMode = 'chase';
@@ -67,8 +80,9 @@ export class Cameras {
   free = 0.8;
   /** Whether the trip is paused or covered. The driver then looks where the player left it, as at a stand. */
   paused = false;
-  /** Where the driver in the cab looks */
+  /** Where the driver in the cab looks, or camera 4, and which camera that was last for */
   private readonly look = new Look();
+  private looking: CameraMode = 'chase';
   /** The chase view the player chose, the one in use while something is in the way, and the one drawn */
   private readonly wanted: Orbit = { yaw: 0.35, pitch: 0.22, distance: 38 };
   private target = this.wanted;
@@ -127,8 +141,8 @@ export class Cameras {
     for (const end of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) el.addEventListener(end, () => this.look.hold(false));
     el.addEventListener('pointermove', (e) => {
       if (!e.buttons) return this.look.hold(false);
-      if (this.mode === 'front') {
-        if (this.cab) this.look.drag(e.movementX, e.movementY);
+      if (this.mode === 'front' || this.mode === 'nose') {
+        if (this.cab || this.mode === 'nose') this.look.drag(e.movementX, e.movementY);
         return;
       }
       this.turn({ yaw: this.wanted.yaw - e.movementX * 0.005, pitch: THREE.MathUtils.clamp(this.wanted.pitch + e.movementY * 0.005, ...PITCH) });
@@ -139,9 +153,9 @@ export class Cameras {
     }, { passive: false });
   }
 
-  /** The player asks for a camera. The one in the cab, asked for again, looks ahead. */
+  /** The player asks for a camera. One that looks ahead does so again when asked for again. */
   choose(mode: CameraMode) {
-    if (mode === 'front' && this.mode === 'front') this.look.ahead();
+    if (mode === this.mode) this.look.ahead();
     this.mode = mode;
   }
 
@@ -360,8 +374,19 @@ export class Cameras {
     // Coming back from another view, take the best one at once rather than from where it was left.
     if (this.mode !== 'chase') this.fresh = true;
     if (this.mode !== 'trackside') this.stood = false;
-    if (this.mode !== 'front') this.look.reset();
-    if (this.mode === 'front') {
+    if (this.mode !== this.looking) this.look.reset();
+    this.looking = this.mode;
+    const stopped = this.paused || Math.abs(train.speed) < STILL;
+    if (this.mode === 'nose') {
+      fov = 60;
+      camera.position.copy(nose.position).addScaledVector(heading, NOSE).y += EYES;
+      camera.lookAt(this.focus.copy(camera.position).add(heading));
+      const slope = Math.tan(THREE.MathUtils.degToRad(fov / 2));
+      const tilt = level(this.free, slope);
+      this.look.update(dt, stopped, tilt, slope, slope * camera.aspect, OPEN);
+      if (this.look.yaw) camera.rotateY(this.look.yaw);
+      camera.rotateX(tilt + this.look.pitch);
+    } else if (this.mode === 'front') {
       fov = 60;
       if (this.cab) {
         // From the seat, looking along the track. The head is lowered so far that the screens show just above the panel.
@@ -369,7 +394,7 @@ export class Cameras {
         camera.lookAt(this.focus.copy(camera.position).add(heading));
         const slope = Math.tan(THREE.MathUtils.degToRad(fov / 2));
         const tilt = Math.atan((2 * this.free - 1) * slope) - SIGHT;
-        this.look.update(dt, this.paused || Math.abs(train.speed) < STILL, tilt, slope, slope * camera.aspect);
+        this.look.update(dt, stopped, tilt, slope, slope * camera.aspect);
         if (this.look.yaw) camera.rotateY(this.look.yaw);
         camera.rotateX(tilt + this.look.pitch);
         near = Math.min(NEAR, closest(slope * camera.aspect, this.look.turned));

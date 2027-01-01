@@ -44,7 +44,7 @@ A region's world loads around the train as it runs: about 4 km each way, in squa
 | O | Rail condition and weather: dry, wet, leaves |
 | Space | Emergency brake (press again to reset once stopped, then wait for the pipe to recharge) |
 | R | Reverser (stopped only) |
-| 1 / 2 / 3 | Chase camera, engineer's seat in the cab, trackside camera |
+| 1 / 2 / 3 / 4 | Chase camera, engineer's seat in the cab, trackside camera, front of the train without the cab |
 | Mouse drag, wheel | Orbit and zoom the chase camera. It moves by itself if a building or bridge hides the locomotive |
 | Mouse drag in the cab | Look around. The view turns back ahead when the train moves off, a few seconds after you let go while it moves, or with 2 |
 | L | Autopilot on / off, also from the menu. Any driving key takes over. Career trips it drives are not saved |

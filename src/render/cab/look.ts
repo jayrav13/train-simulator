@@ -12,20 +12,23 @@ const THERE = 1e-4;
 
 const clamp = (v: number, low: number, high: number) => Math.min(Math.max(v, low), high);
 
+/** How far a view turns: see `LOOK`, which is for the driver in the seat */
+export type Limits = Readonly<Record<keyof typeof LOOK, number>>;
+
 /**
- * The nearest turn of the head, to the left and up from straight ahead, that a seated driver can make and that shows
- * only what is there. `tilt` is how far up the view straight ahead looks; `high` and `wide` are half the height and
+ * The nearest turn of the head, to the left and up from straight ahead, that `limits` allow: for a seated driver, one
+ * that shows only what is there. `tilt` is how far up the view straight ahead looks; `high` and `wide` are half the height and
  * half the width of the picture at 1 m. Straight ahead is always allowed.
  */
-export function within(yaw: number, pitch: number, tilt: number, high: number, wide: number): [yaw: number, pitch: number] {
-  const p = clamp(pitch, Math.min(LOOK.down - tilt, 0), Math.max(LOOK.up - tilt, 0));
+export function within(yaw: number, pitch: number, tilt: number, high: number, wide: number, limits: Limits = LOOK): [yaw: number, pitch: number] {
+  const p = clamp(pitch, Math.min(limits.down - tilt, 0), Math.max(limits.up - tilt, 0));
   // The corner of the picture that reaches furthest back: the lower ones looking down, the upper ones looking up
   const reach = Math.atan2(wide, Math.cos(tilt + p) - high * Math.abs(Math.sin(tilt + p)));
-  const most = (back: number) => clamp(back - reach, 0, LOOK.head);
-  return [clamp(yaw, -most(LOOK.right), most(LOOK.left)), p];
+  const most = (back: number) => clamp(back - reach, 0, limits.head);
+  return [clamp(yaw, -most(limits.right), most(limits.left)), p];
 }
 
-/** Where the driver looks: turned by a drag, and ahead again by itself. It is all in the time of the player, not of the trip. */
+/** Where the driver looks, or the camera at the front of the train: turned by a drag, and ahead again by itself. It is all in the time of the player, not of the trip. */
 export class Look {
   /** How far the head is turned now, to the left and up from straight ahead, rad */
   yaw = 0;
@@ -69,13 +72,13 @@ export class Look {
   }
 
   /** `stands`: the train does not move, or the trip is paused. The rest is as in `within`. */
-  update(dt: number, stands: boolean, tilt: number, high: number, wide: number) {
+  update(dt: number, stands: boolean, tilt: number, high: number, wide: number, limits: Limits = LOOK) {
     const off = this.stood && !stands;
     this.stood = stands;
     if (!this.turned && !this.wanted[0] && !this.wanted[1]) return;
     this.idle = this.held || stands ? 0 : this.idle + dt;
     if (off || this.idle > AFTER) this.ahead();
-    this.wanted = within(...this.wanted, tilt, high, wide);
+    this.wanted = within(...this.wanted, tilt, high, wide, limits);
     const rate = this.returning ? RETURN : FOLLOW;
     const step = (value: number, i: 0 | 1) => {
       const [next, speed] = ease(value, this.speed[i], this.wanted[i], dt, rate);
@@ -84,6 +87,6 @@ export class Look {
       return there ? this.wanted[i] : next;
     };
     // Also on its way, and when the window changes, it shows nothing else.
-    [this.yaw, this.pitch] = within(step(this.yaw, 0), step(this.pitch, 1), tilt, high, wide);
+    [this.yaw, this.pitch] = within(step(this.yaw, 0), step(this.pitch, 1), tilt, high, wide, limits);
   }
 }

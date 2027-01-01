@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AFTER, Look, within } from '../src/render/cab/look';
 import { EYE, LOOK, SIGHT } from '../src/render/cab/plan';
-import { Cameras } from '../src/render/cameras';
+import { type CameraMode, Cameras } from '../src/render/cameras';
 import { Still } from '../src/render/still';
 import type { TrainView } from '../src/render/train-view';
 import type { Train } from '../src/sim/train';
@@ -127,17 +127,17 @@ describe('turning the head', () => {
   });
 });
 
-describe('camera 2', () => {
+describe('cameras 2 and 4', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
-  const seat = () => {
+  const seat = (mode: CameraMode = 'front') => {
     let now = 1000;
     vi.stubGlobal('performance', { now: () => now });
     const hands = new Map<string, (e: unknown) => void>();
     const el = { addEventListener: (name: string, f: (e: unknown) => void) => hands.set(name, f), setPointerCapture: () => {} };
     const cameras = new Cameras(new THREE.PerspectiveCamera(50, 1.8), el as unknown as HTMLElement);
-    cameras.choose('front');
-    cameras.cab = true;
+    cameras.choose(mode);
+    cameras.cab = mode === 'front';
     const loco = new THREE.Object3D();
     const view = { loco, nose: () => ({ position: new THREE.Vector3(0, 0, 10), ahead: new THREE.Vector3(0, 0, 40) }) } as unknown as TrainView;
     const train = { speed: 0 };
@@ -171,15 +171,15 @@ describe('camera 2', () => {
     expect(turn()).toEqual(straight);
   });
 
-  it('draws while the head turns, and lets the picture rest after', () => {
-    const { cameras, frames, send } = seat();
+  it.each(['front', 'nose'] as const)('draws while the head turns, and lets the picture rest after: %s', (mode) => {
+    const { cameras, frames, send } = seat(mode);
     frames(60);
     expect(frames(300)).toBeLessThan(8);
     send('pointerdown'); send('pointermove', { movementX: 100 }); send('pointerup', { buttons: 0 });
     expect(frames(20)).toBe(20);
     frames(100);
     expect(frames(300)).toBeLessThan(8);
-    cameras.choose('front');
+    cameras.choose(mode);
     frames(600);
     expect(frames(300)).toBeLessThan(8);
   });
@@ -203,8 +203,26 @@ describe('camera 2', () => {
     expect(turn()).toEqual(straight);
   });
 
-  it('keeps the view while the trip is paused on the move, and turns back when it goes on', () => {
-    const { cameras, train, frames, turn, send } = seat();
+  it('each begins ahead, whichever way the other one looked', () => {
+    const { cameras, frames, turn, send } = seat('nose');
+    frames(1);
+    const straight = turn();
+    const drag = () => { send('pointerdown'); send('pointermove', { movementX: 100 }); send('pointerup', { buttons: 0 }); frames(60); };
+    drag();
+    expect(turn()).not.toEqual(straight);
+    cameras.cab = true;
+    cameras.choose('front');
+    frames(1);
+    const seated = turn();
+    drag();
+    expect(turn()).not.toEqual(seated);
+    cameras.choose('nose');
+    frames(1);
+    expect(turn()).toEqual(straight);
+  });
+
+  it.each(['front', 'nose'] as const)('keeps the view while the trip is paused on the move, and turns back when it goes on: %s', (mode) => {
+    const { cameras, train, frames, turn, send } = seat(mode);
     train.speed = 30;
     cameras.paused = true;
     frames(1);

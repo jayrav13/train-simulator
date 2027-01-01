@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BELL, HORN, KNOBS, PLATES } from './plan';
 import { DIALS, SHEET, SPOTS, type Box, type Dial } from './sheet';
 
 type Pen = CanvasRenderingContext2D;
@@ -68,21 +69,13 @@ const label = (c: Pen, text: string, x: number, y: number, size: number, color =
   c.fillText(text, x, y);
 };
 
-/** The plate that a lever comes out of: a slot with marks beside it, screwed down at its corners. */
-function slot(c: Pen, [x, y, w, h]: Box, name: string) {
+/** A dark plate, screwed down at its corners */
+function sheet(c: Pen, [x, y, w, h]: Box) {
   c.fillStyle = '#2b2c2e';
   c.fillRect(x, y, w, h);
   c.strokeStyle = '#47494c';
   c.lineWidth = 3;
   c.strokeRect(x + 3, y + 3, w - 6, h - 6);
-  c.fillStyle = '#050506';
-  c.fillRect(x + w / 2 - 17, y + 50, 34, 100);
-  c.strokeStyle = '#5a5c5f';
-  c.lineWidth = 2;
-  c.strokeRect(x + w / 2 - 18, y + 49, 36, 102);
-  c.fillStyle = '#c4c6c2';
-  for (let i = 0; i <= 10; i++) c.fillRect(x + w / 2 + 23, y + 53 + i * 9.4, i % 5 ? 7 : 12, 2);
-  label(c, name, x + w / 2, y + 22, 13, '#c4c6c2', 'center');
   for (const [sx, sy] of [[11, 12], [w - 11, 12], [11, h - 12], [w - 11, h - 12]]) {
     c.fillStyle = '#0c0c0d';
     c.beginPath(); c.arc(x + sx, y + sy, 6, 0, 7); c.fill();
@@ -91,6 +84,55 @@ function slot(c: Pen, [x, y, w, h]: Box, name: string) {
     c.fillStyle = '#2c2d2f';
     c.fillRect(x + sx - 3.6, y + sy - 0.8, 7.2, 1.6);
   }
+}
+
+/** The plate that a lever comes out of: a slot with marks beside it. */
+function slot(c: Pen, box: Box, name: string) {
+  const [x, y, w] = box;
+  sheet(c, box);
+  hole(c, x + w / 2, y + 50, 34);
+  c.fillStyle = PRINT;
+  for (let i = 0; i <= 10; i++) c.fillRect(x + w / 2 + 23, y + 53 + i * 9.4, i % 5 ? 7 : 12, 2);
+  label(c, name, x + w / 2, y + 22, 13, PRINT, 'center');
+}
+
+const PRINT = '#c4c6c2';
+/** A slot around x, for a drum to close */
+function hole(c: Pen, x: number, y: number, wide: number) {
+  c.fillStyle = '#050506';
+  c.fillRect(x - wide / 2, y, wide, 100);
+  c.strokeStyle = '#5a5c5f';
+  c.lineWidth = 2;
+  c.strokeRect(x - wide / 2 - 1, y - 1, wide + 2, 102);
+}
+/** A short line outwards from a place, at an angle from straight ahead to the right */
+function mark(c: Pen, x: number, y: number, angle: number, from: number, to: number) {
+  const [s, k] = [Math.sin(angle), -Math.cos(angle)];
+  c.strokeStyle = PRINT;
+  c.lineWidth = 2;
+  c.beginPath();
+  c.moveTo(x + s * from, y + k * from);
+  c.lineTo(x + s * to, y + k * to);
+  c.stroke();
+}
+
+/** The plates of what turns instead: the reverser, and the bell with the slot of the horn beside it. Angles are as in `KNOBS`. */
+function turning(c: Pen) {
+  const pixel = (name: 'reverser' | 'calls') => SPOTS[name][2] / PLATES[name].width;
+  const { reverser, calls } = SPOTS;
+  sheet(c, reverser);
+  const [x, y] = [reverser[0] + reverser[2] / 2 + 0.009 * pixel('reverser'), reverser[1] + reverser[3] / 2];
+  for (const a of [KNOBS.reverser.from, (KNOBS.reverser.from + KNOBS.reverser.to) / 2, KNOBS.reverser.to]) mark(c, x, y, -a, 20, 27);
+  label(c, 'FWD', reverser[0] + reverser[2] / 2 - 4, reverser[1] + 20, 13, PRINT, 'center');
+  label(c, 'REV', reverser[0] + reverser[2] / 2, reverser[1] + reverser[3] - 11, 13, PRINT, 'center');
+
+  sheet(c, calls);
+  const middle = calls[0] + calls[2] / 2;
+  const [hx, bx, by] = [middle + HORN.off * pixel('calls'), middle + BELL.off * pixel('calls'), calls[1] + calls[3] / 2 - BELL.along * pixel('calls')];
+  hole(c, hx, calls[1] + 44, 24);
+  label(c, 'HORN', hx, calls[1] + 164, 13, PRINT, 'center');
+  label(c, 'BELL', bx, by - 42, 13, PRINT, 'center');
+  for (const a of [KNOBS.bell.from, KNOBS.bell.to]) mark(c, bx, by, -a, 26, 33);
 }
 
 /** One drawing for each step, as each takes a moment. */
@@ -149,6 +191,7 @@ export function* faces(): Generator<undefined, THREE.CanvasTexture> {
   slot(c, throttle, 'POWER');
   slot(c, brake, 'BRAKE');
   slot(c, independent, 'LOCO');
+  turning(c);
   c.clearRect(...dot);
   c.fillStyle = '#fff';
   c.beginPath();

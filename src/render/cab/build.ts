@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { BACK, BLIND, BLOCKS, DRUM, edge, FACE, glass, LEVERS, PANE, PANELS, SIDE, TILT, type P } from './plan';
+import { BACK, BLIND, BLOCKS, CONTROLS, DRUM, edge, FACE, glass, KNOBS, PANE, PANELS, SIDE, TILT, type P, type Part } from './plan';
 import { place, Shape, type Finish } from './shape';
 import { frameOf } from './slate';
 
@@ -94,10 +94,45 @@ function* shell(s: Shape) {
     s.folded([round(0.024, -0.001), round(0.02, -0.016), round(-0.006, -0.016), round(-0.006, 0.05)], { hue: HUE.rubber, gloss: 0.15, open: 0.5 });
     yield;
   }
+  yield* beside(s);
   // What closes the cab below and behind. It is hardly seen: see `LOOK`.
   s.sheet([BACK.wall, 9].map((w) => [-at, at].map((u) => place([u, BACK.floor, w]))), { hue: HUE.rubber, open: 0.2 });
   s.sheet([BACK.floor, 3.6].map((v) => [-at, at].map((u) => place([u, v, BACK.wall]))), { ...wall, open: 0.1 });
   s.sheet([[3.4, 8.7], [3.52, 8.3], [3.55, BACK.wall]].map(([v, w]) => [-at, 0, at].map((u) => place([u, v, w]))), { hue: HUE.roof, open: 0.35 });
+  yield;
+}
+
+/** The little there is on the walls between the windscreen and the doors: a joint between two panels, a handle to hold on to beside the door, and on the driver's side a small box. */
+function* beside(s: Shape) {
+  const open = (p: THREE.Vector3) => 0.5 * deep(p);
+  for (const side of [-1, 1]) {
+    const on = (w: number, v: number, off: number): P => [side * (SIDE.at - off), v, w];
+    // It leans like the windscreen: a dark gap, with the edge of the nearer panel catching a little light
+    const line = (from: number, to: number, off: number, finish: Finish) =>
+      s.sheet([2.2, 3.6].map((v) => [from, to].map((w) => place(on(8.235 - 0.35 * (v - 2.8) + w, v, off)))), finish);
+    line(-0.002, 0.002, 0.0008, { hue: HUE.rubber, open: 0.3 });
+    line(-0.0042, -0.002, 0.001, { hue: HUE.roof, open: (p) => 0.62 * deep(p), gloss: 0.2 });
+    // The handle: a bar bent back into the wall at both ends, each in a round foot with a rim
+    const [w, low, high, away, bend] = [7.97, 2.62, 2.98, 0.045, 0.026];
+    const way = new THREE.CurvePath<THREE.Vector3>();
+    const at = (v: number, off: number) => place(on(w, v, off));
+    way.add(new THREE.LineCurve3(at(low, 0), at(low, away - bend)));
+    way.add(new THREE.QuadraticBezierCurve3(at(low, away - bend), at(low, away), at(low + bend, away)));
+    way.add(new THREE.LineCurve3(at(low + bend, away), at(high - bend, away)));
+    way.add(new THREE.QuadraticBezierCurve3(at(high - bend, away), at(high, away), at(high, away - bend)));
+    way.add(new THREE.LineCurve3(at(high, away - bend), at(high, 0)));
+    s.add(new THREE.TubeGeometry(way as unknown as THREE.Curve<THREE.Vector3>, 30, 0.0088, 12), new THREE.Matrix4(), { hue: HUE.frame, open, gloss: 0.4 });
+    for (const v of [low, high]) s.add(new THREE.CylinderGeometry(0.016, 0.018, 0.005, 28).rotateZ((side * Math.PI) / 2), new THREE.Matrix4().setPosition(at(v, 0.0025)), { hue: HUE.frame, open, gloss: 0.3 });
+    yield;
+  }
+  // The box: a lid on a slightly smaller body, four screws, and a pipe for its wires down to the desk
+  const [w, v] = [8.125, 2.66];
+  const at = (ahead: number, up: number, off: number) => new THREE.Matrix4().setPosition(place([SIDE.at - off, v + up, w + ahead]));
+  const grey = { hue: 0x8b8a84, open, gloss: 0.18 };
+  box(s, [0.032, 0.122, 0.082], at(0, 0, 0.016), grey, 0.005);
+  box(s, [0.01, 0.13, 0.09], at(0, 0, 0.036), grey, 0.004);
+  for (const a of [-1, 1]) for (const b of [-1, 1]) s.add(new THREE.CylinderGeometry(0.0036, 0.0036, 0.002, 16).rotateZ(Math.PI / 2), at(a * 0.036, b * 0.056, 0.0415), { hue: HUE.steel, open, gloss: 0.4, metal: 0.8 });
+  bar(s, [SIDE.at - 0.014, v - 0.06, w], [SIDE.at - 0.014, 2.2, w], 0.0075, { ...grey, hue: HUE.plastic });
   yield;
 }
 
@@ -139,7 +174,7 @@ function* desk(s: Shape) {
     s.add(new THREE.TorusGeometry(0.0082, 0.0017, 8, 24).rotateX(Math.PI / 2), moved([p[0], p[1] + 0.001, p[2] - 0.002], turn), { hue: HUE.steel, open: 0.8, gloss: 0.5, metal: 0.9 });
     s.add(new THREE.CylinderGeometry(0.0066, 0.0072, 0.006, 24), moved([p[0], p[1] + 0.001, p[2] - 0.0015], turn), { hue, open: 0.75, gloss: 0.35 });
   };
-  button(0.126, 0.03, 0x8c6a22); button(0.126, 0.062, 0x7b2329); button(0.126, 0.094, 0xa9a79d); button(0.126, 0.126, 0xa9a79d);
+  [0x8c6a22, 0x7b2329, 0xa9a79d, 0xa9a79d].forEach((hue, i) => { button(0.09, 0.03 + 0.032 * i, hue); });
   // The button that answers the alerter
   const [u, v, w] = [0.29, 2.505, 8.42];
   s.add(new THREE.CylinderGeometry(0.014, 0.017, 0.012, 24), moved([u, v, w]), { hue: HUE.steel, gloss: 0.4, metal: 0.9 });
@@ -170,8 +205,8 @@ const crosswise = (s: Shape, half: number, thick: number, at: number, finish: Fi
   [thick, half * 0.12], [thick * 0.9, half * 0.5], [thick * 0.76, half - 0.003], [thick * 0.72, half - 0.0012], [thick * 0.62, half], [0, half],
 ], new THREE.Matrix4().makeRotationZ(Math.PI / 2).setPosition(0, at, 0), finish);
 
-/** A lever as it stands on the middle of its drum, straight up. It is turned by the shader's matrix. */
-const LEVER: Record<keyof typeof LEVERS, (s: Shape, long: number) => void> = {
+/** A lever as it stands on the middle of its drum, straight up, or a knob as it stands on its plate, straight ahead. The shader puts it in its place. */
+const MADE: Record<Part, (s: Shape, long: number) => void> = {
   // Black plastic: a sleeve, a collar, and a grip that widens to a flat, rounded top
   throttle(s, long) {
     drum(s, 0.017, { hue: HUE.plastic, open: 0.6, gloss: 0.35 });
@@ -192,19 +227,52 @@ const LEVER: Record<keyof typeof LEVERS, (s: Shape, long: number) => void> = {
     s.add(new RoundedBoxGeometry(0.0062, long - DRUM.radius + 0.004, 0.004, 2, 0.001), new THREE.Matrix4().makeTranslation(0, (long + DRUM.radius) / 2 - 0.002, 0), { hue: HUE.brass, open: reached, gloss: 0.4, metal: 0.8 });
     crosswise(s, 0.023, 0.0088, long, { hue: HUE.plastic, open: 0.9, gloss: 0.42 });
   },
+  // A slim one for two fingers: a round stem with a small, flat grip
+  horn(s, long) {
+    drum(s, 0.0115, { hue: HUE.plastic, open: 0.6, gloss: 0.35 });
+    turned(s, [[0.0042, DRUM.radius - 0.004], [0.004, long - 0.016]], new THREE.Matrix4(), { hue: HUE.steel, open: reached, gloss: 0.45, metal: 0.8 }, 20);
+    turned(s, [[0, long - 0.018], [0.0062, long - 0.018], [0.0068, long - 0.016], [0.0082, long - 0.006], [0.0088, long + 0.002], [0.0082, long + 0.0055], [0.006, long + 0.0075], [0, long + 0.008]],
+      new THREE.Matrix4().makeScale(1, 1, 0.72), { hue: HUE.plastic, open: 0.9, gloss: 0.42 });
+  },
+  // A hub of bare metal on a ring, and an arm out of its side with a black ball
+  reverser(s, long) {
+    const bare = { hue: HUE.steel, open: 0.75, gloss: 0.45, metal: 0.85 };
+    turned(s, [[0.0145, 0], [0.0145, 0.0025], [0.0135, 0.0034], [0.0098, 0.0036], [0.0094, 0.012], [0.0084, 0.0136], [0, 0.0142]], new THREE.Matrix4(), bare, 36);
+    const out = new THREE.Matrix4().makeRotationX(Math.PI / 2 - 0.2).setPosition(0, 0.0085, 0);
+    turned(s, [[0.0036, 0.006], [0.0033, long - 0.006]], out, bare, 18);
+    turned(s, [[0.0052, long - 0.0095], [0.0056, long - 0.008], ...Array.from({ length: 15 }, (_, i): [number, number] => {
+      const a = 0.6 + ((Math.PI - 0.6) * i) / 14;
+      return [0.0096 * Math.sin(a), long - 0.0096 * Math.cos(a)];
+    })], out, { hue: HUE.plastic, open: 0.85, gloss: 0.5 }, 32);
+  },
+  // A round skirt in a metal ring, with a bar across it to turn it by, and a line on its front end
+  bell(s, long) {
+    turned(s, [[0.0142, 0], [0.0142, 0.0022], [0.013, 0.003], [0.0118, 0.003]], new THREE.Matrix4(), { hue: HUE.steel, open: 0.75, gloss: 0.45, metal: 0.85 }, 36);
+    turned(s, [[0.0118, 0], [0.0116, 0.0052], [0.0108, 0.0062], [0, 0.0062]], new THREE.Matrix4(), { hue: HUE.plastic, open: 0.75, gloss: 0.4 }, 36);
+    s.add(new RoundedBoxGeometry(0.0078, 0.0125, 2 * long - 0.004, 3, 0.0022), new THREE.Matrix4().makeTranslation(0, 0.0105, 0), { hue: HUE.plastic, open: 0.9, gloss: 0.42 });
+    s.add(new THREE.BoxGeometry(0.0014, 0.0004, 0.009), new THREE.Matrix4().makeTranslation(0, 0.0168, long - 0.0085), { hue: 0xc4c6c2, open: 0.9 });
+  },
 };
 
-/** Everything of the cab that is not on a screen: what stands still as one shape, and the levers. */
-export function* shapes(): Generator<undefined, { still: THREE.BufferGeometry; levers: Record<keyof typeof LEVERS, THREE.BufferGeometry> }> {
+/** Where a control stands in the cab at a share of its way, from nothing to full */
+export function standing(name: Part, share: number, into = new THREE.Matrix4()): THREE.Matrix4 {
+  const { at, from, to } = CONTROLS[name];
+  const angle = from + (to - from) * share;
+  if (name in KNOBS) into.makeRotationX(-TILT).multiply(new THREE.Matrix4().makeRotationY(angle));
+  else into.makeRotationX(angle);
+  return into.setPosition(place(at));
+}
+
+/** Everything of the cab that is not on a screen: what stands still as one shape, and what the driver moves as another, each part around its own middle. */
+export function* shapes(): Generator<undefined, { still: THREE.BufferGeometry; moving: THREE.BufferGeometry }> {
   const s = new Shape();
   yield* shell(s);
   yield* desk(s);
-  const levers = {} as Record<keyof typeof LEVERS, THREE.BufferGeometry>;
-  for (const name of Object.keys(LEVERS) as (keyof typeof LEVERS)[]) {
-    const lever = new Shape();
-    LEVER[name](lever, LEVERS[name].long);
-    levers[name] = lever.geometry();
+  const moving = new Shape();
+  for (const name of Object.keys(CONTROLS) as Part[]) {
+    moving.moves++;
+    MADE[name](moving, CONTROLS[name].long);
   }
   yield;
-  return { still: s.geometry(), levers };
+  return { still: s.geometry(), moving: moving.geometry() };
 }

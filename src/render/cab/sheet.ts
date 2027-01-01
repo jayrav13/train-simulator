@@ -10,7 +10,8 @@ export const SHEET = {
 
 export const SPOTS = {
   main: [0, 0, 540, 380], signal: [544, 0, 210, 380], plain: [770, 8, 16, 16],
-  throttle: [800, 8, 100, 200], brake: [908, 8, 100, 200], independent: [908, 400, 100, 200], dot: [770, 32, 24, 24], soft: [780, 220, 128, 128],
+  throttle: [800, 8, 100, 200], brake: [908, 8, 100, 200], independent: [908, 400, 100, 200], dot: [770, 32, 24, 24],
+  reverser: [918, 214, 78, 182], calls: [784, 362, 117, 188], soft: [780, 220, 128, 128],
   data: [0, 384, 330, 350], rear: [340, 384, 400, 300], radio: [0, 738, 340, 280], letters: [346, 744, 672, 256],
 } satisfies Record<string, Box>;
 

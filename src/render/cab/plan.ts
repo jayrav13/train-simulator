@@ -31,39 +31,62 @@ export const FACE = { down: 0.87, near: 0.493, height: 0.23 };
 /** What stands on the face: its middle, width, and height, m, and its upper edge below that of the desk */
 export interface Panel { u: number; width: number; height: number; top: number }
 export const PANELS = {
-  radio: { u: 0.005, width: 0.17, height: 0.14, top: 0.02 },
-  data: { u: 0.245, width: 0.165, height: 0.175, top: 0.012 },
+  radio: { u: -0.031, width: 0.17, height: 0.14, top: 0.02 },
+  data: { u: 0.209, width: 0.165, height: 0.175, top: 0.012 },
   main: { u: 0.6, width: 0.27, height: 0.19, top: 0.012 },
   signal: { u: 0.815, width: 0.105, height: 0.19, top: 0.012 },
   rear: { u: 1.155, width: 0.2, height: 0.15, top: 0.016 },
 } satisfies Record<string, Panel>;
 
-/** The two blocks that the levers come out of, set into the desk: the middle of the upper side, and their size, m */
+/** The blocks that the levers come out of, set into the desk: the middle of the upper side, and their size, m */
 export const TILT = 0.24;
 export const BLOCKS = {
-  power: { at: [0.413, 2.677, 8.612], width: 0.082, length: 0.128 },
+  power: { at: [0.39, 2.677, 8.612], width: 0.128, length: 0.128 },
   brakes: { at: [0.972, 2.677, 8.592], width: 0.158, length: 0.128 },
+  calls: { at: [1.097, 2.677, 8.566], width: 0.084, length: 0.128 },
 } as const satisfies Record<string, { at: P; width: number; length: number }>;
 
-/** A slotted plate on a block for each lever: which block, how far right of its middle, and its width */
+/** A plate on a block for each lever, and one for the horn and the bell: which block, how far right of its middle, and its width */
 export const PLATES = {
-  throttle: { on: 'power', off: 0, width: 0.062 },
+  reverser: { on: 'power', off: -0.0325, width: 0.0476 },
+  throttle: { on: 'power', off: 0.023, width: 0.062 },
   brake: { on: 'brakes', off: -0.037, width: 0.062 },
   independent: { on: 'brakes', off: 0.037, width: 0.062 },
+  calls: { on: 'calls', off: 0, width: 0.0725 },
 } as const;
 /** The drum that closes the slot, and turns with the lever: its radius, and how far its middle is below the plate */
 export const DRUM = { radius: 0.05, below: 0.0415 };
 
+/** Where the slot of the horn and the knob of the bell are on their plate, from its middle, m */
+export const [HORN, BELL] = [{ off: -0.0175 }, { off: 0.0165, along: -0.022 }];
+
 /** How far a lever turns to either side of straight out of its plate, radians, and how far its grip is from where it turns, m */
 const THROW = 0.5;
-const lever = (name: keyof typeof PLATES, long: number) => {
-  const { on, off } = PLATES[name];
-  const [u, v, w] = BLOCKS[on].at;
-  const at: P = [u + off, v - DRUM.below * Math.cos(TILT), w + DRUM.below * Math.sin(TILT)];
-  return { at, long, from: -TILT - THROW, to: -TILT + THROW };
+/** Something that the driver moves: where it turns, how long it is, and its angle at nothing and at full */
+export interface Control { at: P; long: number; from: number; to: number; /** How long it takes from one end to the other, s */ takes: number }
+/** In the slot of a plate, `off` from the middle of the plate */
+const lever = (plate: keyof typeof PLATES, long: number, [from, to]: readonly [number, number] = [-THROW, THROW], off = 0, takes = 1 / 3): Control => {
+  const [u, v, w] = BLOCKS[PLATES[plate].on].at;
+  const at: P = [u + PLATES[plate].off + off, v - DRUM.below * Math.cos(TILT), w + DRUM.below * Math.sin(TILT)];
+  return { at, long, from: from - TILT, to: to - TILT, takes };
 };
-/** The levers: where each turns, how long it is, and how far it leans back at nothing and forward at full */
-export const LEVERS = { throttle: lever('throttle', 0.112), brake: lever('brake', 0.112), independent: lever('independent', 0.1) };
+/** On a plate, `off` from its middle to the right and `along` it, away from the driver */
+const knob = (plate: keyof typeof PLATES, long: number, [from, to]: readonly [number, number], off: number, along: number, takes: number): Control => {
+  const [u, v, w] = BLOCKS[PLATES[plate].on].at;
+  return { at: [u + PLATES[plate].off + off, v + along * Math.sin(TILT), w + along * Math.cos(TILT)], long, from, to, takes };
+};
+/** The levers lean back at nothing and forward at full. The one for the horn is pulled, and springs back. */
+export const LEVERS = {
+  throttle: lever('throttle', 0.112), brake: lever('brake', 0.112), independent: lever('independent', 0.1),
+  horn: lever('calls', 0.083, [0.2, -0.36], HORN.off, 0.09),
+};
+/** These turn on their plate, by an angle from straight ahead to the left: the reverser from backwards to forwards, the bell from off to on. */
+export const KNOBS = {
+  reverser: knob('reverser', 0.039, [2.5, 0.5], 0.009, 0, 0.3),
+  bell: knob('calls', 0.0145, [0, -1.05], BELL.off, BELL.along, 0.12),
+};
+export const CONTROLS = { ...LEVERS, ...KNOBS };
+export type Part = keyof typeof CONTROLS;
 
 /** The lowest part of the face that the panel of the game leaves in sight: this far below the edge of the desk */
 const SEEN = 0.128;

@@ -20,7 +20,10 @@ export class Shape {
   private readonly normal: number[] = [];
   private readonly color: number[] = [];
   private readonly light: number[] = [];
+  private readonly part: number[] = [];
   private readonly index: number[] = [];
+  /** Which of the things that move the next shapes belong to, from 1. Nothing else moves. */
+  moves = 0;
   private readonly ink = new THREE.Color();
 
   private corner(p: THREE.Vector3, n: THREE.Vector3, { hue, open = 1, gloss = 0.1, metal = 0 }: Finish) {
@@ -29,6 +32,7 @@ export class Shape {
     this.normal.push(n.x, n.y, n.z);
     this.color.push(this.ink.r, this.ink.g, this.ink.b);
     this.light.push(typeof open === 'number' ? open : open(p), gloss, metal);
+    this.part.push(this.moves);
   }
 
   /** A surface through rows of points, smooth in both directions. Its front does not matter: both sides are drawn. */
@@ -69,6 +73,7 @@ export class Shape {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.normal, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.color, 3));
     g.setAttribute('light', new THREE.Float32BufferAttribute(this.light, 3));
+    g.setAttribute('part', new THREE.Float32BufferAttribute(this.part, 1));
     g.setIndex(this.index);
     return g;
   }

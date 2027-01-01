@@ -578,10 +578,10 @@ async function main() {
     const { world } = place;
     attempt('stop marker', () => marker.update(sim, camera.position));
     attempt('sky', () => sky.update(train.rail, camera.position, train.time, world.depth(camera.position)));
-    attempt('cab', () => { if (cab.update(cameras.mode === 'front' ? view.loco : null, sim, sky.outside, real)) still.wake(); });
-    if (world.update(camera.position, cameras.subject, loading.open, sim, attempt)) still.wake();
     const horn = running && keyboard.holding('KeyF');
-    hud.update(sim, fps, { horn, bell: run.listener.bell, rate: clock.rate });
+    attempt('cab', () => { if (cab.update(cameras.mode === 'front' ? view.loco : null, sim, { horn, bell: listener.bell }, sky.outside, real)) still.wake(); });
+    if (world.update(camera.position, cameras.subject, loading.open, sim, attempt)) still.wake();
+    hud.update(sim, fps, { horn, bell: listener.bell, rate: clock.rate });
     if (running) log.watch(hud.shown, real);
     signalPanel.update(sim);
     attempt('map', () => lineMap.update(real, covered));

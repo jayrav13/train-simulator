@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BLIND, EYE, glass, LEAN, PANE, SIDE, SWEEP } from './plan';
+import { BLIND, CONTROLS, EYE, glass, LEAN, PANE, SIDE, SWEEP } from './plan';
 import { place } from './shape';
 
 /**
@@ -78,21 +78,26 @@ const LIGHT = `
 
 const uniforms = light as unknown as Record<string, THREE.IUniform>;
 
+/** Where each thing that moves stands in the cab. The first place is for all that does not. */
+export const places = Array.from({ length: 1 + Object.keys(CONTROLS).length }, () => new THREE.Matrix4());
+
 /** Paint, rubber and metal */
 export const paint = () => new THREE.ShaderMaterial({
-  name: 'cab paint', uniforms: { ...uniforms, lever: { value: new THREE.Matrix4() } }, side: THREE.DoubleSide,
+  name: 'cab paint', uniforms: { ...uniforms, places: { value: places } }, side: THREE.DoubleSide,
   vertexShader: `
     attribute vec3 color;
     attribute vec3 light;
-    uniform mat4 lever; // where a lever stands in the cab; nothing for what does not move
+    attribute float part;
+    uniform mat4 places[${places.length}];
     varying vec3 vAt, vNormal, vHue;
     varying vec3 vLight;
     void main() {
       vHue = color;
       vLight = light;
-      vec4 p = lever * vec4(position, 1.0);
+      mat4 stands = places[int(part + 0.5)];
+      vec4 p = stands * vec4(position, 1.0);
       vAt = p.xyz;
-      vNormal = mat3(lever) * normal;
+      vNormal = mat3(stands) * normal;
       gl_Position = projectionMatrix * modelViewMatrix * p;
     }`,
   fragmentShader: `

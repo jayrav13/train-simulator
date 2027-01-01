@@ -275,8 +275,8 @@ describe.each(REGIONS)('$name', ({ id }) => {
       for (const p of scenery.platforms) {
         if (p.hall) continue;
         const near = buildings.filter((b) => b.p.some(([x, y]) => Math.hypot(x - p.p[0][0], y - p.p[0][1]) < 500));
-        const taken = p.axis.filter(([x, y]) => near.some((b) => inside(x, y, b.p)));
-        expect(taken.length / Math.max(p.axis.length, 1), p.name).toBeLessThan(0.5);
+        const pieces = p.top.map((t) => [0, 1].map((k) => t.reduce((sum, q) => sum + q[k], 0) / t.length));
+        expect(pieces.filter(([x, y]) => near.some((b) => inside(x, y, b.p))).length / pieces.length, p.name).toBeLessThan(0.5);
       }
     });
 

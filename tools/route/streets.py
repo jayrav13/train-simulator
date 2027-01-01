@@ -18,6 +18,7 @@ MEDIAN = 4.0  # the halves of a divided road are paved together where no more th
 SHORTEST = 8.0  # of a marked stretch
 BAY = 2.7  # width of a parking bay, m
 DEEP = 5.5  # and its depth
+BANK = 0.14  # no car park is steeper than this, as a part of its length or width
 FROM_LANE = NARROW["parking_aisle"] / 2 + DEEP / 2  # middle of the lane to the middle of a bay
 PARKING = {"residential", "unclassified", "tertiary", "living_street"}  # streets with cars along them
 FROM_KERB = 1.2  # to the middle of a parked car, m
@@ -140,10 +141,10 @@ def ground(painted):
     return [p.buffer(w / 2 + 0.5) for k, w, p in painted if k != PATH]
 
 
-def bays(ways, geometry, near, solid, trees):
+def bays(ways, geometry, near, solid, trees, ground):
     """Rows of parking bays along the driving lanes of car parks, which are what the map has of most of them. Each is
     a line through the middle of its bays, with the lane on its left. `near` is where they are wanted, `solid` what
-    they keep clear of, and a tree stands on an island between bays."""
+    they keep clear of, and a tree stands on an island between bays. None are on a bank: `ground` gives heights."""
     # The few shapes that follow the whole line are slow to compare one by one, so they are prepared for it.
     whole = [g for g in solid if get_num_coordinates(g) > 500]
     for g in [near, *whole]:
@@ -185,6 +186,15 @@ def bays(ways, geometry, near, solid, trees):
     good[np.unique(STRtree(others).query(outlines, predicate="intersects")[0])] = False
     if len(trees):
         good[np.unique(STRtree(points(trees)).query(outlines, predicate="dwithin", distance=0.5)[0])] = False
+    at = np.flatnonzero(good)
+    if len(at):
+        z = ground(*corners[at].reshape(-1, 2).T).reshape(-1, 4)
+        # From one end of a car to the other, and from one side to the other
+        long = np.abs(z[:, [0, 1]] - z[:, [3, 2]]).max(1) / (DEEP - 0.2)
+        wide = np.abs(z[:, [0, 3]] - z[:, [1, 2]]).max(1) / (BAY - 0.2)
+        steep = np.maximum(long, wide) > BANK
+        print(f"{steep.sum()} of {len(at)} parking bays left out on banks")
+        good[at[steep]] = False
     # Where lanes run close together, their bays would lie over each other: the first keeps its place.
     clash = {}
     for i, j in STRtree(outlines).query(outlines, predicate="intersects").T:

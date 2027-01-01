@@ -50,7 +50,7 @@
   "blockLength": 1830,
   "endSignalMargin": { "north": -14, "south": 350 },
   "minRadius": 150,
-  "look": { "wires": "pennsylvania", "platformHeight": 1.22, "canopyWidth": 6, "board": {"ground": "#17181c", "stripes": ["#f08a24", "#1565b0", "#7b2a86"]} },
+  "look": { "wires": "pennsylvania", "platformHeight": 1.22, "canopyWidth": 6 },
   "paths": {
     "north": {
       "name": "1, then 2",

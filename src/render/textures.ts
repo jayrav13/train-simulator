@@ -266,18 +266,3 @@ export const depot = () => canvas(1024, 512, (c) => {
   opening(588, 314, 104, 168);
   c.fillRect(588, 406, 104, 76);
 });
-
-/** Width of a name board's picture against its height */
-export const BOARD = 1024 / 212;
-/** A station's name, in the colours of its railroad. */
-export const sign = (name: string, { ground, stripes }: { ground: string; stripes: string[] }) => canvas(1024, 212, (c) => {
-  c.fillStyle = ground;
-  c.fillRect(0, 0, 1024, 212);
-  const thick = 21 / stripes.length;
-  stripes.forEach((color, i) => { c.fillStyle = color; c.fillRect(0, 177 + i * thick, 1024, thick); });
-  c.fillStyle = '#ffffff';
-  c.font = '600 138px "Helvetica Neue", Helvetica, Arial, sans-serif';
-  c.textAlign = 'center';
-  c.textBaseline = 'middle';
-  c.fillText(name, 512, 96, 972);
-});

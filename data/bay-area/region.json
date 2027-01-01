@@ -40,5 +40,5 @@
   "endSignalMargin": { "north": -14, "south": 200 },
   "minRadius": 135,
   "wireReach": 60,
-  "look": { "wires": "modern", "platformHeight": 0.2, "canopyWidth": 4.6, "board": {"ground": "#23272c", "stripes": ["#c4262e"]} }
+  "look": { "wires": "modern", "platformHeight": 0.2, "canopyWidth": 4.6 }
 }

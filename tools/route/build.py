@@ -1253,11 +1253,12 @@ def main():
         # Those of a hall below ground are drawn in full on the map.
         near = [a for a in areas if a not in deep_areas and min(line.distance(a) for line in main_lines) < 100]
         areas = [*deep_areas, *scenery.reach_out(near, main_lines, conf["platformReach"])]
-    # Those that are not on the map are described by hand, beside a main track and away from the others.
+    # Those that are not on the map are described by hand, beside a main track and away from the others. Their middle is
+    # at the station's own point, or at `at`, as two sides of a station can lie apart along the line.
     for w in conf.get("platforms", []):
         along = tracks[w["track"]]["q"]
-        middle = nearest_s(along, stop_xy[list(stops).index(w["station"])])[0, 0]
-        at = np.arange(middle - w["length"] / 2, middle + w["length"] / 2, STEP)
+        middle = nearest_s(along, project([w["at"][0]], [w["at"][1]]) if "at" in w else stop_xy[list(stops).index(w["station"])])[0, 0]
+        at = np.linspace(middle - w["length"] / 2, middle + w["length"] / 2, round(w["length"] / STEP) + 1)
         beside = LineString(np.column_stack([np.interp(at, np.arange(len(along)) * STEP, along[:, k]) for k in (0, 1)]))
         others = unary_union([LineString(t["q"]) for n, t in tracks.items() if n != w["track"]])
         pick = min if w.get("between") else max

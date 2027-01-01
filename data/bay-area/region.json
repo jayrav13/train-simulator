@@ -26,8 +26,13 @@
   "platforms": [
     { "station": "Millbrae", "track": "1", "width": 11, "length": 213 },
     { "station": "Millbrae", "track": "2", "width": 9, "length": 213 },
-    { "station": "South San Francisco", "track": "1", "width": 14, "length": 213, "between": true }
+    { "station": "South San Francisco", "track": "1", "width": 14, "length": 213, "between": true },
+    { "station": "22nd Street", "track": "1", "at": [37.7570044, -122.3923673], "width": 9.5, "length": 159 },
+    { "station": "22nd Street", "track": "2", "at": [37.7568422, -122.3923636], "width": 6.5, "length": 167 }
   ],
+  "skipPlatforms": [651840813, 651840814],
+  "raised": [[[37.7548, -122.3925], [37.7584, -122.3925]]],
+  "heights": [[37.7547894, -122.3924553, 7.65], [37.7569234, -122.3923652, 7.7], [37.7584, -122.3924678, 7.75]],
   "homes": { "Diridon": { "north": [37.33102, -121.90305], "south": [37.32857, -121.90283] }, "Coast": { "north": [37.35410, -121.93782] } },
   "marginBefore": 900,
   "marginAfter": 150,

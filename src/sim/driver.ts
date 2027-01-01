@@ -53,6 +53,9 @@ export class Driver {
 
   private get target() { return Math.min(this.stop.mark, this.stopSignal); }
 
+  /** Easing the brake, or about to. */
+  private get slow() { return this.train.speed < this.easeBelow + 1; }
+
   /** On slippery rail it starts sooner, and sooner still on a downgrade. */
   private get plan(): number {
     const { train, most } = this;
@@ -85,14 +88,17 @@ export class Driver {
   private needed(): number {
     const { train, braking, easeBelow, ease } = this;
     // What is set now works only in a moment, so this looks at where the train will be by then.
-    const late = braking ? this.change : this.lag;
+    // At the end both look equally far, or the one would take back what the other decides.
     const now = train.speed;
-    const v = braking ? Math.max(now + this.gaining * late, 0) : now;
+    const close = braking || this.slow;
+    const late = close ? this.change : this.lag;
+    const v = close ? Math.max(now + this.gaining * late, 0) : now;
     const gone = ((now + v) / 2) * late;
     const need = (distance: number, target: number, least = 0.3) =>
       v <= target ? 0 : (v * v - target * target) / (2 * Math.max(distance - gone, least));
     const left = this.target - train.front;
-    let a = v > easeBelow ? need(left - easeBelow ** 2 / (2 * ease), easeBelow) : need(left, 0);
+    // Easing is for when there is room for it. Otherwise the place itself counts.
+    let a = Math.max(need(left - easeBelow ** 2 / (2 * ease), easeBelow), need(left, 0));
     for (const l of train.route.data.speedLimits) {
       // A hair too fast in the last metres before a limit, which it is anyway 2 mph under, is no reason to brake hard.
       if (l.s > train.front) a = Math.max(a, need(l.s - train.front, (l.mph - 2) * MPH, v));
@@ -140,9 +146,9 @@ export class Driver {
     if (this.recover()) return;
     const left = this.target - train.front;
     c.sand = train.vehicles[0].slipping;
-    if (left < 0.5 || (train.speed < 0.3 && left < 3)) {
-      // Standing, it holds the train firmly. Far past the place, as after taking over there, it is in no mood to be gentle.
-      const rate = left < -3 ? this.most : this.ease;
+    if (left < 0.5 || (train.speed < 0.3 && left < 1)) {
+      // Standing, it holds the train firmly. Too fast to ease, it brakes for what is left, and past the place as hard as it can.
+      const rate = Math.max(this.ease, train.speed ** 2 / (2 * Math.max(left, 0.3)));
       Object.assign(c, { throttle: 0, brake: train.speed < 0.05 ? 1 : this.brakeFor(rate) });
       return;
     }
@@ -150,8 +156,14 @@ export class Driver {
     const limit = (Math.min(train.route.limitOver(train.rear, train.front), this.cabLimit) - 2) * MPH;
     const { plan } = this;
     if (need > plan) this.braking = true;
+    else if (this.slow) {
+      // Creeping up to the place. On a climb the train slows by itself, and the lightest brake is more than it may need:
+      // it goes on for what that gives, and off only when next to nothing is left to do.
+      const more = need - this.drag / this.inertia;
+      if (need < 0.07 || more < 0.04) this.braking = false;
+      else if (need > 0.12 && more > 0.16) this.braking = true;
     // Once it brakes, it goes on to the end rather than letting go and braking again, unless there is far more room than it needs.
-    else if (need < plan * (train.speed > this.easeBelow + 1 ? 0.6 : 0.35)) this.braking = false;
+    } else if (need < plan * 0.6) this.braking = false;
 
     // Brake for what is ahead or for being over the limit now, whichever needs more.
     const ahead = this.braking ? this.brakeFor(need) : 0;

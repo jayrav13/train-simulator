@@ -67,6 +67,7 @@ A worktree has its own `public/route` and `.cache`. After your upload the others
 - What stands on finished land asks the finished land (`ground`), never the elevation data: a ramp was 4 m deep in the ground (#273)
 - Platforms follow the rails. As one flat slab they were up to 2.6 m off (#92)
 - What a worker of `spread` changes in memory is lost. Return it
+- "No change gives the same bytes" does not prove a trial: it once kept every old wire support, and that looked perfect (#276). After work on `trial.py`, change a rule, build it both ways, and compare the squares
 - A stop that moved by 2 m sent camera 3 300 m away (#273): mind the camera tests
 
 ## The pull request

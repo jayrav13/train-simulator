@@ -7,6 +7,7 @@ buildings far from the places are left out. They go into .cache/trial/<region>, 
 squares, and never into public/route. What a trial leaves out: photos (also the gravel below moved tracks), the far land, the map
 beside the train (map.json), and whatever a change does further away than `AROUND`. So a full build stays the last step."""
 
+import hashlib
 import json
 import math
 import re
@@ -36,6 +37,20 @@ def wanted():
     return places
 
 
+def begin():
+    """Stops at once where a trial cannot work, before anything is downloaded."""
+    if not (OUT / "route.bin").exists():
+        raise SystemExit(f"A trial takes all but a few squares from the last full build, and there is none of {REGION}: npm run route:download, or npm run route -- {REGION}")
+    if not any(CACHE.glob("nir_*.jpg")):
+        raise SystemExit(f"A trial plants trees from the photos in .cache/route/{REGION}, and there are none: copy that folder from a checkout that has built, or run npm run route -- {REGION}")
+
+
+def version():
+    """What the last full build is, as `version` in tools/publish/routes.mjs says it. try.mjs compares a trial with no other."""
+    files = sorted(f.relative_to(ROOT).as_posix() for f in OUT.rglob("*") if f.is_file() and not f.name.startswith("."))
+    return hashlib.sha256("".join(f"{f} {hashlib.sha256((ROOT / f).read_bytes()).hexdigest()}\n" for f in files).encode()).hexdigest()[:16]
+
+
 def plain(name):
     return "".join(c for c in unicodedata.normalize("NFD", name.lower()) if c.isalnum())
 
@@ -61,8 +76,6 @@ class Trial:
     def __init__(self, places, at, keys, cells, square, to_degrees):
         """`at` is where the places are, `keys` the chunks of the region and `cells` how fine each is. `to_degrees` gives latitude and longitude."""
         self.places, self.at, self.square = places, np.array(at), square
-        if not (OUT / "route.bin").exists():
-            raise SystemExit(f"A trial takes all but a few squares from the last full build, and there is none of {REGION}")
         self.old = pack.read_route((OUT / "route.bin").read_bytes())
         if self.old["terrain"]["keys"] != [list(k) for k in keys] or self.old["terrain"]["cells"] != cells:
             raise SystemExit("The line has moved so far that other land belongs to it than in the last full build: only a full build can show that")
@@ -99,10 +112,16 @@ class Trial:
         return [k for k in keys if any(own((k[0] + a, k[1] + b)) for a in range(-ring, ring + 1) for b in range(-ring, ring + 1))]
 
     def within(self, p, far):
-        """Which places are this close to the squares that are built."""
+        """Which places are at most this far from the squares that are built, so with 0 those in them."""
         k = np.array(sorted(self.squares)) * self.square
         off = np.maximum(np.maximum(k[None] - p[:, None], p[:, None] - k[None] - self.square), 0)
-        return (np.hypot(*off.transpose(2, 0, 1)) < far).any(1)
+        return (np.hypot(*off.transpose(2, 0, 1)) <= far).any(1)
+
+    def photographed(self, blocks):
+        """Stops if a photo is missing that trees are found in. Fetched again it may be another than that of the last full build."""
+        missing = [f for k in blocks for f in (f"nir_{k[0]}_{k[1]}.jpg", f"photo_{k[0]}_{k[1]}.jpg") if not (CACHE / f).exists()]
+        if missing:
+            raise SystemExit(f".cache/route/{REGION} lacks {', '.join(missing)}: copy it from a checkout that has built, or run npm run route -- {REGION}")
 
     def begin(self):
         """A folder with all that the last full build has."""
@@ -120,6 +139,7 @@ class Trial:
         out = dict(new)
         for name, at in (("supports", lambda m: m[0]), ("hung", lambda m: m[0]), ("bare", lambda m: m[0]), ("under", lambda m: (m[0] + m[1]) / 2)):
             out[name] = sorted([m for m in old[name] if not mine(at(m))] + [m for m in new[name] if mine(at(m))], key=lambda m: m[:2])
+        print(f"of the line, in those squares: {sum(mine(m[0]) for m in new['supports'])} supports of wires, {sum(map(mine, (m[0] for m in old['supports'])))} in the last full build")
         # Only whether a track runs into a building depends on what else is there.
         known = {json.dumps([t["x"], t["y"], t["z"]]): t for t in old["sides"]}
         ends = [self.within(np.column_stack([t["x"], t["y"]])[[0, -1]], 0).any() for t in new["sides"]]
@@ -132,7 +152,7 @@ class Trial:
         return [[*k, sizes.get(tuple(k), n)] for *k, n in self.old["world"]["squares"]]
 
     def end(self, tmp, moved):
-        (tmp / MARK).write_text(json.dumps({"places": self.places, "at": self.at.round(1).tolist(), "squares": sorted(self.squares)}) + "\n")
+        (tmp / MARK).write_text(json.dumps({"from": version(), "places": self.places, "at": self.at.round(1).tolist(), "squares": sorted(self.squares)}) + "\n")
         shutil.rmtree(DONE, ignore_errors=True)
         DONE.parent.mkdir(parents=True, exist_ok=True)
         tmp.rename(DONE)

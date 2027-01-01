@@ -2,8 +2,9 @@
 // Looks at a trial build (trial.py), which it makes first if places are named: runs the tests that look at the built land on it, and
 // `npm run roads` on the last full build and on the trial, and says what got better and worse, place by place.
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { changes } from './places.mjs';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { version } from '../publish/routes.mjs';
+import { changes, elsewhere } from './places.mjs';
 
 const TESTS = ['terrain', 'streets', 'scenery', 'station-clearance', 'stations', 'outlines', 'piers', 'signal-place', 'track-ends', 'hall', 'new-york-penn', 'cameras-line', 'cameras-low', 'cameras-stops'];
 const [region, ...near] = process.argv.slice(2);
@@ -31,14 +32,18 @@ if (near.length) {
     console.log(`\nThe trial build failed after ${since()}`);
     process.exit(1);
   }
-  console.log(lines.filter((l) => /^trial around|no room for|left out|squares built|^Left out|^The line itself/.test(l)).join('\n'));
+  console.log(lines.filter((l) => /^trial around|no room for|left out|squares built|^of the line|^Left out|^The line itself/.test(l)).join('\n'));
 }
 const mark = `.cache/trial/${region}/trial.json`;
 if (!existsSync(mark)) {
   console.error(`There is no trial of ${region}. Run: npm run route:try -- ${region} --near <place>`);
   process.exit(1);
 }
-const { places, squares } = JSON.parse(readFileSync(mark, 'utf8'));
+const { from, places, squares } = JSON.parse(readFileSync(mark, 'utf8'));
+if (from !== version(region)) {
+  console.error(`The trial of ${region} was made beside another full build than the one in public/route now. Run: npm run route:try -- ${region} --near <place>`);
+  process.exit(1);
+}
 console.log(`\nTrial of ${region} around ${places.join(', ')}, ${squares.length} squares. ${since()}`);
 
 const list = (name) => `.cache/trial/${region}-${name}.json`;
@@ -68,13 +73,16 @@ if (!result) {
   console.log(tests.said);
   process.exit(1);
 }
-// Of other regions nothing was built, so what fails there is not of this trial.
-const failed = result.testResults.flatMap((f) => [
-  ...f.assertionResults.filter((t) => t.status === 'failed').map((t) => `${t.fullName}\n    ${t.failureMessages.join('\n').split('\n').filter((l) => !/^\s+at /.test(l)).slice(0, 14).join('\n    ')}`),
-  ...(f.status === 'failed' && !f.assertionResults.length ? [`${f.name}\n    ${f.message}`] : []),
+const networks = Object.fromEntries(readdirSync('data', { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => [d.name, JSON.parse(readFileSync(`data/${d.name}/network.json`, 'utf8'))]));
+const all = result.testResults.flatMap((f) => [
+  ...f.assertionResults.filter((t) => t.status === 'failed').map((t) => ({ name: t.fullName, says: `${t.fullName}\n    ${t.failureMessages.join('\n').split('\n').filter((l) => !/^\s+at /.test(l)).slice(0, 14).join('\n    ')}` })),
+  ...(f.status === 'failed' && !f.assertionResults.length ? [{ name: '', says: `${f.name}\n    ${f.message}` }] : []),
 ]);
+// Of other regions nothing was built, so what fails there is not of this trial.
+const failed = all.filter((f) => !elsewhere(f.name, region, networks));
 console.log(`\nTests of the built land: ${result.numPassedTests} passed, ${failed.length} failed. ${since()}`);
-for (const f of failed) console.log(`\n  ${f}`);
+for (const f of failed) console.log(`\n  ${f.says}`);
+if (all.length > failed.length) console.log(`\n${all.length - failed.length} more failed in other regions, which this trial did not touch.`);
 if (failed.length) console.log('\nA gap between two chunks right at the edge of the squares that were built is only where the trial meets the older build.');
 console.log('\nA trial shows nothing of what the change does elsewhere: a full build stays the last step.');
 process.exit(failed.length ? 1 : 0);

@@ -271,15 +271,15 @@ describe.each(REGIONS)('$name', ({ id }) => {
       const below = new Map<string, [number, number, number][]>();
       for (const t of [...Object.values(file.tracks), ...line.sides]) t.x.forEach((x, i) => {
         if (!buried(x, t.y[i])) return;
-        const key = `${Math.floor(x / 20)},${Math.floor(t.y[i] / 20)}`;
-        below.set(key, [...below.get(key) ?? [], [x, t.y[i], t.z[i]]]);
+        // In every square that it reaches into, so that a wall has to look in one only
+        const keys = [[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([a, b]) => `${Math.floor((x + a * 3.5) / 20)},${Math.floor((t.y[i] + b * 3.5) / 20)}`);
+        for (const key of new Set(keys)) below.set(key, [...below.get(key) ?? [], [x, t.y[i], t.z[i]]]);
       });
       const faults: string[] = [];
       for (const b of squares.flatMap((s) => s.buildings)) {
         if (b.kind === 'roof' || b.over) continue; // open below
         for (const [x, y] of around(b.p)) {
-          const near = [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => below.get(`${Math.floor(x / 20) + i},${Math.floor(y / 20) + j}`) ?? []));
-          const hit = near.find(([u, v, z]) => Math.hypot(u - x, v - y) < 3.5 && b.z < z + 3 && b.top > z);
+          const hit = below.get(`${Math.floor(x / 20)},${Math.floor(y / 20)}`)?.find(([u, v, z]) => Math.hypot(u - x, v - y) < 3.5 && b.z < z + 3 && b.top > z);
           if (hit) { faults.push(`${x.toFixed(0)}, ${y.toFixed(0)}: its foot is ${(b.z - hit[2]).toFixed(1)} m above the rails`); break; }
         }
       }

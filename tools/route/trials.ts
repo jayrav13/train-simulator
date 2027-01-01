@@ -1,4 +1,5 @@
-import { createReadStream, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import type { Plugin } from 'vite';
 
@@ -19,10 +20,16 @@ export function trials(): Plugin {
         if (!existsSync(join(folder, 'route.bin'))) throw new Error(`There is no trial of ${region}. Run: npm run route -- ${region} --near <place>`);
         server.middlewares.use(`/route/${region}/`, (request, response, next) => {
           const file = resolve(folder, `.${new URL(request.url ?? '/', 'http://localhost').pathname}`);
-          if (!file.startsWith(folder + sep) || !existsSync(file)) return next();
-          response.setHeader('Content-Type', TYPES[file.split('.').pop()!] ?? 'application/octet-stream');
-          response.setHeader('Cache-Control', 'no-store');
-          createReadStream(file).pipe(response);
+          if (!file.startsWith(folder + sep)) return next();
+          // A new trial may take the folder away at any moment. Never the file of the full build instead: the two do not go together.
+          readFile(file).then((bytes) => {
+            response.setHeader('Content-Type', TYPES[file.split('.').pop()!] ?? 'application/octet-stream');
+            response.setHeader('Cache-Control', 'no-store');
+            response.end(bytes);
+          }, () => {
+            response.statusCode = 404;
+            response.end();
+          });
         });
       }
     },

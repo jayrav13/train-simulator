@@ -3,6 +3,7 @@
 import gc
 import os
 import resource
+import threading
 import time
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
@@ -29,6 +30,15 @@ def memory():
     return " and ".join(f"{resource.getrusage(who).ru_maxrss / size:.1f}" for who in (resource.RUSAGE_SELF, resource.RUSAGE_CHILDREN))
 
 
+def _mind(parent):
+    """Ends a helper whose build was stopped alone: it would wait for work for good, and keep its memory."""
+    def look():
+        while os.getppid() == parent:
+            time.sleep(1)
+        os._exit(1)
+    threading.Thread(target=look, daemon=True).start()
+
+
 def _do(item):
     try:
         return True, _work(item)
@@ -46,7 +56,7 @@ def spread(work, items):
         return [work(i) for i in items]
     _work = work
     gc.freeze()  # or looking for garbage would copy all the memory that they share
-    with ProcessPoolExecutor(n, mp_context=get_context("fork")) as pool:
+    with ProcessPoolExecutor(n, mp_context=get_context("fork"), initializer=_mind, initargs=(os.getpid(),)) as pool:
         done = list(pool.map(_do, items))
     gc.unfreeze()
     for fine, what in done:
@@ -57,5 +67,5 @@ def spread(work, items):
 
 def shares(sizes):
     """The processors for each region that is built side by side with others, by how much there is to do in it: {name: how many}."""
-    cores, whole = os.cpu_count() or 1, sum(sizes.values()) or 1
-    return {name: max(int(cores * size / whole), 1) for name, size in sizes.items()}
+    whole = sum(sizes.values()) or 1
+    return {name: max(int(WORKERS * size / whole), 1) for name, size in sizes.items()}

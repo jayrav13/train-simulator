@@ -1130,6 +1130,8 @@ def wide_view(points, dem):
 
 def main():
     conf, asked = CONF, trial.wanted()
+    if asked:
+        trial.begin()
     CACHE.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(2) as ex:
         list(ex.map(lambda f: print(f()), [fetch.fetch_osm, fetch.fetch_coarse, fetch.fetch_streets, fetch.fetch_tanks]))
@@ -1415,6 +1417,7 @@ def main():
         osm, ways = only.keep(osm), only.keep(ways)
         laid_out, cut_up = only.chunks(keys), only.chunks(keys, 1)
         blocks = sorted({(k[0] // 2, k[1] // 2) for k in cut_up})
+        only.photographed(blocks)
         tmp = only.begin()
     else:
         fetch.fetch_photos(blocks, (OX, OY))
@@ -1810,7 +1813,7 @@ def main():
     print(f"  world {sum(n for *_, n in index) / 1e6:.2f} MB in {len(index)} squares")
     linemap.write(geometry)
     stage("files written")
-    print(f"at most {work.memory()} GB of memory, in this process and its largest helper")
+    print(f"at most {work.memory()} GB of memory, in this process and its largest helper, of up to {work.WORKERS} at once")
 
 
 if __name__ == "__main__":
@@ -1820,4 +1823,6 @@ if __name__ == "__main__":
         size = lambda region: f.stat().st_size if (f := CACHE.with_name(region) / "streets.json").exists() else 1
         share = work.shares({region: size(region) for region in REGIONS})
         running = [subprocess.Popen([sys.executable, __file__, region], env={**os.environ, "ROUTE_WORKERS": str(share[region])}) for region in REGIONS]
-        sys.exit(max(p.wait() for p in running))
+        # A list, to wait for all of them. One that was killed ends with a number below 0.
+        failed = [region for region, code in zip(REGIONS, [p.wait() for p in running]) if code]
+        sys.exit(f"Not built: {', '.join(failed)}, whose files are still those of the build before" if failed else 0)

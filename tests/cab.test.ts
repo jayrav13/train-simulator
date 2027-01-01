@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { prepare, regionOf } from '../src/regions';
 import { shapes } from '../src/render/cab/build';
-import { clear, closest, edge, EYE, glass, LEVERS, PANE, SIGHT } from '../src/render/cab/plan';
+import { within } from '../src/render/cab/look';
+import { clear, closest, edge, EYE, glass, LEVERS, PANE, SIDE, SIGHT } from '../src/render/cab/plan';
 import { readings } from '../src/render/cab/readings';
 import { place } from '../src/render/cab/shape';
 import { NEAR } from '../src/render/cameras';
@@ -83,6 +84,58 @@ it.each([[900, 600], [1200, 650], [1440, 800], [1920, 950], [2560, 940], [3840, 
     } else if (ahead <= 0 || !inPane(-left / ahead, up / ahead)) wrong.push(`${x.toFixed(2)}, ${y.toFixed(2)} open`);
   }
   expect(wrong).toEqual([]);
+});
+
+/** Whether a direction, to the right, up and ahead, goes through the window in one of the doors */
+function inSide(right: number, up: number, ahead: number) {
+  const share = (Math.sign(right) * SIDE.at - EYE[0]) / right;
+  const [v, w] = [EYE[1] + up * share, EYE[2] + ahead * share];
+  return v > SIDE.bottom && v < SIDE.top && w > SIDE.from && w < SIDE.to;
+}
+
+describe('looking around', () => {
+  const work = shapes();
+  let step = work.next();
+  while (!step.done) step = work.next();
+  const shell = new THREE.Mesh(step.value.still, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  // The eye stays where it is, so each direction is looked along once, for all views.
+  const ray = new THREE.Raycaster();
+  const ways: { way: THREE.Vector3; away: number }[] = [];
+  for (let up = -75; up <= 60; up += 2.5) for (let left = -180; left < 180; left += 2.5) {
+    const way = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - up), THREE.MathUtils.degToRad(left));
+    ray.set(place(EYE), way);
+    const hit = ray.intersectObject(shell)[0] as THREE.Intersection | undefined;
+    const out = (way.z > 0 && inPane(-way.x / way.z, way.y / way.z)) || inSide(-way.x, way.y, way.z);
+    ways.push({ way, away: hit?.distance ?? (out ? Infinity : 0) });
+  }
+
+  it.each([[900, 600], [1200, 750], [1440, 800], [1920, 950], [2560, 940], [3840, 1080], [5120, 1080]])('shows no gap, and nothing cut away, as far as the head turns, at %i x %i', (width, height) => {
+    const camera = new THREE.PerspectiveCamera(60, width / height, 0.01, 100);
+    const slope = Math.tan(Math.PI / 6);
+    const tilt = Math.atan((1 - 260 / height) * slope) - SIGHT;
+    const near = Math.min(NEAR, closest(slope * camera.aspect, true));
+    const wrong = new Set<string>();
+    let looked = 0;
+    // On a curve the cab does not point quite along the track, which is what one looks along.
+    for (const skew of [-0.1, 0, 0.1]) for (let yaw = -1.5; yaw <= 1.5; yaw += 0.25) for (let pitch = -0.6; pitch <= 0.6; pitch += 0.2) {
+      const [y, p] = within(yaw, pitch, tilt, slope, slope * camera.aspect);
+      camera.rotation.set(0, 0, 0);
+      camera.rotateY(Math.PI + skew + y);
+      camera.rotateX(tilt + p);
+      camera.updateMatrixWorld();
+      const ahead = camera.getWorldDirection(new THREE.Vector3());
+      const q = new THREE.Vector3();
+      for (const { way, away } of ways) {
+        if (way.dot(ahead) < 0.05) continue;
+        q.copy(way).project(camera);
+        if (Math.abs(q.x) > 1 || Math.abs(q.y) > 1) continue;
+        looked++;
+        if (away * way.dot(ahead) < near) wrong.add(`${away ? 'cut' : 'open'}: ${way.toArray().map((v) => v.toFixed(2)).join(', ')} turned ${y.toFixed(2)}, ${p.toFixed(2)}, skew ${skew}`);
+      }
+    }
+    expect(looked).toBeGreaterThan(50_000);
+    expect([...wrong].slice(0, 10)).toEqual([]);
+  });
 });
 
 it('builds shapes without a hole in the numbers', () => {

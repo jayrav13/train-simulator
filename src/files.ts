@@ -59,8 +59,9 @@ async function read(r: Response, size: number | undefined, heard?: (bytes: numbe
 /**
  * A file, and never another version of it than the one this page was built with. `heard` is told of each piece as it comes.
  * What the browser kept can be wrong too, such as an answer from the middle of a publish: then it is asked for afresh once.
+ * `signal` breaks it off.
  */
-export async function bytesOf(path: string, size?: number, heard?: (bytes: number) => void): Promise<Bytes> {
+export async function bytesOf(path: string, size?: number, heard?: (bytes: number) => void, signal?: AbortSignal): Promise<Bytes> {
   // Browsers only work out contents on safe connections. Without that, nothing is kept beyond what the host allows.
   const content = globalThis.crypto?.subtle ? contents.get(path) : undefined;
   let gone = false;
@@ -75,7 +76,7 @@ export async function bytesOf(path: string, size?: number, heard?: (bytes: numbe
   throw new Error(`Missing or wrong file (${path}).${import.meta.env.DEV ? ' Run: npm run route' : ''}`);
 
   async function attempt(cache: RequestCache) {
-    const r = await fetch(addressOf(path), { cache });
+    const r = await fetch(addressOf(path), { cache, signal });
     // Vite answers unknown paths with index.html, so a missing file looks like HTML.
     const there = r.ok && !(r.headers.get('content-type') ?? '').includes('text/html');
     gone = there || r.status === 404;
@@ -99,14 +100,21 @@ export const jsonOf = async <T>(path: string) => JSON.parse(new TextDecoder().de
 /** Downloads that begin before anybody asks for them, group after group, so that the connection does not stand still while the world is made. */
 export class Early {
   private readonly coming = new Map<string, Promise<Bytes>>();
+  /** Asked for by somebody before it was begun here */
+  private readonly taken = new Set<string>();
   private stopped = false;
 
-  constructor(groups: { paths: string[]; atOnce: number }[]) { void this.run(groups); }
+  /** `after` is what must have come first. */
+  constructor(groups: { paths: string[]; atOnce: number }[], after: Promise<unknown> = Promise.resolve()) {
+    // Without that, nothing is begun. Whoever waits for it hears of the error.
+    after.then(() => this.run(groups), () => this.stop());
+  }
 
   /** What came early, or is on its way, or else is asked for now */
   take(path: string, size?: number) {
     const early = this.coming.get(path);
     this.coming.delete(path);
+    if (!this.stopped) this.taken.add(path);
     return early ?? bytesOf(path, size);
   }
 
@@ -124,6 +132,7 @@ export class Early {
       const left = [...paths];
       await Promise.all(Array.from({ length: atOnce }, async () => {
         for (let path = left.shift(); path !== undefined && !this.stopped; path = left.shift()) {
+          if (this.taken.has(path)) continue;
           const file = bytesOf(path);
           this.coming.set(path, file);
           // Whoever has taken it hears of the error. To others it is as if it had not been tried, and nothing more is begun on a bad connection.

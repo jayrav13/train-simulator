@@ -3,11 +3,12 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { Keyboard } from '../src/input/keyboard';
 import { journeys, openRuns, type Journey } from '../src/network';
 import { prepare, REGIONS } from '../src/regions';
+import type { Station } from '../src/sim/route';
 import type { RouteFile } from '../src/route-file';
 import { Driver } from '../src/sim/driver';
 import { Simulation } from '../src/sim/simulation';
 import { DT } from '../src/sim/train';
-import { named, placeNames, wrap, type Measure } from '../src/ui/map/names';
+import { named, placeNames, title, wrap, type Measure } from '../src/ui/map/names';
 import { describe, marks, standing, upcoming, type Drive } from '../src/ui/map/stops';
 import { around, look, place, scaleOf, SPAN, strength, widest, wish } from '../src/ui/map/view';
 
@@ -211,6 +212,54 @@ it('never lays one name over another, and never loses the next stop', () => {
   expect(left).toBeGreaterThan(0);
 });
 
+/** Widths of the letters as a browser on a Mac draws them, in hundredths of their height */
+const LETTERS = new Map('064,147,259,362,463,561,664,756,863,964, 20,A67,B63,C70,D69,E57,F54,G72,H72,I25,J54,K64,L54,M85,N71,O75,P60,Q75,R63,S62,T59,U70,V66,W95,X67,Y65,Z63,a53,b58,c53,d58,e54,f34,g58,h57,i23,j23,k52,l23,m84,n56,o56,p58,q58,r35,s50,t34,u56,v51,w77,x51,y52,z49'
+  .split(',').map((t) => [t[0], Number(t.slice(1)) / 100]));
+const exact: Measure = (text, font) => [...text].reduce((w, c) => w + LETTERS.get(c)! * parseInt(font.slice(4)), 0);
+
+it('keeps every name inside the map, for every station of every line, both ways', () => {
+  let left = 0;
+  const faults = new Set<string>();
+  for (const region of REGIONS) for (const run of openRuns(region).filter((j) => [region.lines[0].stops[0], region.lines[0].stops.at(-1)].includes(j.from))) {
+    const { route } = prepare(files[region.id], run);
+    const { stations } = route.data;
+    const sim = drive(region.id, run.from, run.to, 'open', { station: run.from, speed: 30 });
+    for (const size of SIZES) for (const next of stations.slice(1)) for (const away of [8000, 3000, 1000, 300, 0, -300]) for (const zoom of [0.4, 1, 4, 1000]) {
+      const front = Math.max(next.mark - away, 0);
+      const most = widest(route, size.height);
+      const view = look(route, front, Math.min(Math.max(wish(false, away, most) * zoom, SPAN.least), most), size);
+      const spot = (s: Station | number) => { const p = route.position(typeof s === 'number' ? s : s.mark); return place(view, p.x, p.y); };
+      sim.train.front = front;
+      const dots = marks(sim, null, next).map(({ station, ...m }) => { const [x, y] = spot(station); return { ...m, name: station.name, x, y }; })
+        .filter(({ x, y }) => x > -20 && x < size.width + 20 && named(y, size.height));
+      for (const n of placeNames(exact, dots, { width: size.width, top: 6, bottom: size.height - 24, train: spot(front) }, view.m > 90)) {
+        const wide = Math.max(...n.lines.map((t) => exact(t, n.font)), exact(n.note, '500 12px x'));
+        const [from, to] = n.right ? [n.x, n.x + wide] : [n.x - wide, n.x];
+        if (!n.right) left++;
+        if (from < 4 || to > size.width - 4) faults.add(`${run.to}: ${n.lines.join(' ')}, ${from.toFixed(0)} to ${to.toFixed(0)} of ${size.width}`);
+      }
+    }
+  }
+  expect([...faults]).toEqual([]);
+  expect(left).toBeGreaterThan(0);
+});
+
+it('keeps a name inside the map wherever its dot is', () => {
+  for (const { width, height } of SIZES) for (const name of ['New York Penn Station', 'South San Francisco', 'Newark Liberty Airport']) for (let x = -19; x < width + 20; x++) for (const tight of [true, false]) {
+    const [n] = placeNames(exact, [{ name, x, y: 100, kind: 'next', note: 'Next station', rank: 110 }], { width, top: 6, bottom: height - 24, train: [x - 8, 95] }, tight);
+    const wide = Math.max(...n.lines.map((t) => exact(t, n.font)), exact(n.note, '500 12px x'));
+    expect(n.right ? n.x : n.x - wide, `${name} at ${x} of ${width}`).toBeGreaterThanOrEqual(4);
+    expect(n.right ? n.x + wide : n.x, `${name} at ${x} of ${width}`).toBeLessThanOrEqual(width - 4);
+  }
+});
+
+it('has a title for every station that fits beside the button', () => {
+  // 104 px are free in the narrowest panel, some of them left for other systems' letters
+  for (const { stations } of REGIONS) for (const { name } of stations) expect(exact(title(name), '600 13px x'), title(name)).toBeLessThan(101);
+  // Still one for each
+  for (const { stations } of REGIONS) expect(new Set(stations.map((s) => title(s.name))).size).toBe(stations.length);
+});
+
 it('names the next stop wherever its dot is, at the latest at the upper edge', () => {
   for (const { width, height } of SIZES) for (let y = -10; y < height + 10; y += 0.5) for (const name of ['Rahway', 'Newark Penn Station']) {
     if (!named(y, height)) continue;
@@ -228,6 +277,14 @@ it('begins a name beside the train, not under it', () => {
   expect(start([48, 95])).toBe(59);
   expect(start([48, 60])).toBe(51);
   expect(start([30, 95])).toBe(51);
+});
+
+it('breaks a name that would begin under the train into two lines instead', () => {
+  for (const [name, at] of [['Mountain View', 50], ['Redwood City', 60], ['New York Penn Station', 60]] as const) {
+    const [n] = placeNames(exact, [{ name, x: at, y: 100, kind: 'next', note: '', rank: 110 }], { width: 174, top: 6, bottom: 260, train: [at + 14, 100] }, false);
+    expect(n.right && n.x, name).toBe(at + 28);
+    expect(n.lines, name).toHaveLength(2);
+  }
 });
 
 it('breaks a long name into two lines of about the same length', () => {

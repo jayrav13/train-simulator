@@ -80,8 +80,12 @@ export class World {
 
   /** `compile` makes the programs that draw something. */
   static async create(data: WorldData, renderer: THREE.WebGLRenderer, compile: Compile) {
-    const [ground, special] = await Promise.all([Ground.create(data, renderer), landmarks(data)]);
-    return new World(data, ground, new Trees(renderer), special, compile);
+    const { photo } = data;
+    const ground = Ground.create(data, renderer);
+    const world = new World(data, ground, new Trees(renderer), await landmarks(data), compile);
+    // What comes early waits for the far photo too, as together they would only slow each other down.
+    await photo;
+    return world;
   }
 
   /** Road crossings with gates and bells in the squares now loaded, in route coordinates */
@@ -95,13 +99,12 @@ export class World {
   private constructor(data: WorldData, private readonly ground: Ground, private readonly trees: Trees, private readonly special: Landmark[], private readonly compile: Compile) {
     const { region, file, line, early } = data;
     this.early = early;
-    // From here on everything is asked for by what needs it.
-    early?.stop();
     this.group.add(ground.far, trees.group);
     this.prepare(this.group);
     for (const m of [...ground.materials, ...trees.materials]) this.materials.add(m);
     const wires = catenary({ file, line }, special.flatMap((l) => l.roofs ?? []));
-    this.resize = wires.resize;
+    const ownBuffer = (x: number, y: number) => special.some((l) => l.replaces?.buffer?.(x, y));
+    this.resize = (height) => { wires.resize(height); for (const l of special) l.resize?.(height); };
     this.poles = wires.poles;
     const deep = depth({ file, line });
     this.depth = (eye) => special.reduce<number | undefined>((d, l) => d ?? l.depth?.(eye), undefined) ?? deep(eye);
@@ -121,7 +124,7 @@ export class World {
       (s: Square, at: [number, number]) => ground.make(s, at), markings(file), cars(file), bridges(), walls(file), steel(), (s: Square) => bores(plain(s)), (s: Square) => stops(plain(s)), fences, (s: Square) => houses(plain(s)), (s: Square) => trees.make(s),
     ];
     this.sections = new Sections([
-      ...[...track({ file, line }), ...wires.stretches, ...buffers({ file, line })].map(({ centre, make }) => this.part(
+      ...[...track({ file, line }, ownBuffer), ...wires.stretches, ...buffers({ file, line }, ownBuffer)].map(({ centre, make }) => this.part(
         LINE_REACH, (x, z) => Math.hypot(centre.x - x, centre.z - z), make)),
       ...special.flatMap((l) => l.parts).map(({ centre, make, reach }) => this.part(
         reach, (x, z) => Math.hypot(centre.x - x, centre.z - z), make)),
@@ -244,6 +247,7 @@ export class World {
       await progress(share);
       if (share === 1) break;
     }
+    await this.ground.whole;
     this.settling = false;
   }
 
@@ -273,7 +277,7 @@ export class World {
     // The first picture is there: what came early for it and nobody took goes.
     if (!hidden) this.early?.clear();
     // While a place is loaded, photos are fetched for that, not for where the camera still is.
-    if (!this.settling) attempt('ground', () => this.ground.update(eye));
+    if (!this.settling) attempt('ground', () => this.ground.update(eye, hidden));
     attempt('trees', () => this.trees.update(eye, subject));
     this.special.forEach((l, i) => { if (l.update) attempt(`landmark ${i + 1}`, () => { if (l.update!(eye, sim)) this.changed = true; }); });
     const changed = this.changed || this.ground.changed;

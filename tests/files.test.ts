@@ -109,6 +109,43 @@ it('starts early downloads in order, hands each over once, and lets go of the re
   expect(asked.length).toBe(6); // the first was still kept
 });
 
+it('starts early downloads only after what must come first, and not what somebody asked for meanwhile', async () => {
+  site = Object.fromEntries(['a', 'b', 'c'].map((k) => [k, k]));
+  await open(now());
+  const names = () => asked.map((u) => u.slice(1, 2));
+  const pause = () => new Promise((r) => { setTimeout(r, 20); });
+  let first = () => {};
+  const early = new files.Early([{ paths: ['a', 'b', 'c'], atOnce: 1 }], new Promise<void>((r) => { first = r; }));
+  await early.take('b');
+  await pause();
+  expect(names()).toEqual(['b']);
+  first();
+  await pause();
+  expect(names()).toEqual(['b', 'a', 'c']);
+
+  asked.length = 0;
+  kept.clear();
+  const never = new files.Early([{ paths: ['a'], atOnce: 1 }], Promise.reject(new Error('gone')));
+  await pause();
+  expect(asked).toEqual([]);
+  expect(await never.take('a')).toEqual(text('a'));
+});
+
+it('breaks off what a region needs when nobody wants it any more', async () => {
+  const { Base } = await import('../src/render/load');
+  const signals: AbortSignal[] = [];
+  vi.stubGlobal('fetch', (_: string, { signal }: RequestInit) => {
+    signals.push(signal!);
+    return new Promise((_ok, no) => { signal!.addEventListener('abort', () => { no(new DOMException('', 'AbortError')); }); });
+  });
+  const base = new Base('x', { files: { 'line.json': 1, 'far.bin': 1, 'photo/far.webp': 1 } } as ConstructorParameters<typeof Base>[1]);
+  const ended = expect(base.all).rejects.toThrow();
+  expect(signals.map((s) => s.aborted)).toEqual([false, false, false]);
+  base.stop();
+  await ended;
+  expect(signals.every((s) => s.aborted)).toBe(true);
+});
+
 it('works out contents from the files themselves, and changes only the addresses of those that changed', () => {
   const root = mkdtempSync(join(tmpdir(), 'contents-'));
   try {

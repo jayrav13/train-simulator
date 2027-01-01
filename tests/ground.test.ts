@@ -169,7 +169,14 @@ it('lets go of each photo only once the graphics card has it, and never asks for
       sent.set(source, source.version);
     },
   } as unknown as THREE.WebGLRenderer;
-  const ground = await Ground.create({ region: 'new-jersey', file, line, far: new Float32Array(nx * ny), photo: new Uint8Array(1) } as Parameters<typeof Ground.create>[0], renderer);
+  let arrive: (photo: Uint8Array<ArrayBuffer>) => void = () => {};
+  const photo = new Promise<Uint8Array<ArrayBuffer>>((r) => { arrive = r; });
+  // The land is there before its coarse photo, and that reaches the card before anything is drawn.
+  const ground = Ground.create({ region: 'new-jersey', file, line, far: new Float32Array(nx * ny), photo }, renderer);
+  expect([ground.materials.length > 0, sent.size]).toEqual([true, 0]);
+  arrive(new Uint8Array(1));
+  await ground.whole;
+  expect(sent.size).toBe(1);
   const { x, y } = Object.values(file.tracks)[0];
   for (let i = 0; i < x.length / 8; i += 40) {
     ground.update(new THREE.Vector3(x[i], 0, -y[i]));

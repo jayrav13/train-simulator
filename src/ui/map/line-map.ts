@@ -3,7 +3,7 @@ import type { Simulation } from '../../sim/simulation';
 import { clamp } from '../../sim/units';
 import { artOf, type Art } from './brush';
 import { loadMap } from './data';
-import { brief } from './names';
+import { title } from './names';
 import { Painter } from './painter';
 import { describe, standing, upcoming } from './stops';
 import { SPAN, widest, wish } from './view';
@@ -66,7 +66,9 @@ export class LineMap {
     this.here = this.next = null;
     this.span = this.most = 0;
     this.stale = true;
-    this.to.textContent = `To ${brief(sim.destination.name)}`;
+    // The arrow beside it says "to".
+    this.to.textContent = title(sim.destination.name);
+    this.to.title = `To ${sim.destination.name}`;
     this.setAuto(true);
     if (this.region !== region) this.leave();
     if (this.region) return;

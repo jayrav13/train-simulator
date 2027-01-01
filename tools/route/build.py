@@ -568,6 +568,48 @@ def smooth_plan(p):
     return q, (dx * ey - dy * ex) / np.hypot(dx, dy) ** 3
 
 
+def run_ins(tracks):
+    """Where a main track ends at a switch on another one, which goes on: the last piece, curved evenly into that track.
+    Smoothing leaves the end a few metres before the switch and beside the other rails."""
+    pieces = []
+    for ref, t in tracks.items():
+        for turned in (False, True):
+            q, z, bridge, tunnel = (t[k][::-1] if turned else t[k] for k in ("q", "z", "bridge", "tunnel"))
+            for host in tracks.values():
+                line, height = (host[k][::-1] if turned else host[k] for k in ("q", "z"))
+                (sa, off), (sb, before) = nearest_s(line, q[[-1, -3]])
+                total = chainage(line)
+                if host is t or off > 1.5 or total[-1] - sa < 100:
+                    continue
+                if off < 0.02:
+                    break  # it ends on the other track already
+                # Beside the other track, the distance to it shrinks by this much a metre. An even curve goes on
+                # for twice as long as it would take straight ahead, and then lies on that track. From close by that
+                # is too short for a curve: the track then bends off a little where the piece begins.
+                long = 2 * off / max((before - off) / (sa - sb), 1e-9)
+                long = max(long, 10, np.sqrt(2 * off * CONF["minRadius"]))
+                if long > 80:
+                    raise SystemExit(f"ROUTE INVALID\ntrack {ref} ends {off:.1f} m beside another, {long:.0f} m from meeting it")
+                s = sa + np.append(np.arange(STEP, long, STEP), long)
+                on = np.column_stack([np.interp(s, total, line[:, k]) for k in (0, 1)])
+                at = np.array([np.interp(sa, total, line[:, k]) for k in (0, 1)])
+                ahead = np.column_stack([np.interp(s + 1, total, line[:, k]) - np.interp(s - 1, total, line[:, k]) for k in (0, 1)])
+                ahead /= np.hypot(*ahead.T)[:, None]
+                left = np.column_stack([-ahead[:, 1], ahead[:, 0]])
+                side = np.sign((q[-1] - at) @ left[0])
+                on += left * (side * off * (1 - (s - sa) / long) ** 2)[:, None]
+                n = len(s)
+                # Level with the track it goes on from, and 3 cm below the other one by the time they meet: two rails in one
+                # place would flicker.
+                level = np.interp(s, total, height)
+                level += (z[-1] - np.interp(sa, total, height)) * (1 - (s - sa) / long) - 0.03 * np.minimum((s - sa) / 8, 1)
+                pieces.append({"q": np.vstack([q[-1:], on]), "z": np.append(z[-1:], level), "spans": [],
+                               "bridge": np.repeat(bridge[-1], n + 1), "tunnel": np.repeat(tunnel[-1], n + 1)})
+                print(f"track {ref} runs into another one over {long:.0f} m, from {off:.2f} m beside it, radius {long**2 / (2 * off):.0f} m")
+                break
+    return pieces
+
+
 def weld(q, curv, host, shared):
     """Lay the path of trains exactly on the track they use, where it is the same on the map: each is smoothed by itself,
     which leaves them some decimetres apart in curves. `shared` is that part of the map."""
@@ -1077,6 +1119,7 @@ def main():
             for a, b in np.flatnonzero(np.diff(np.concatenate([[0], alone, [0]]))).reshape(-1, 2):
                 a, b = max(a - 3, 0), min(b + 3, len(off))
                 sides.append({"q": t["q"][a:b], "z": t["z"][a:b] - 0.03, "bridge": t["bridge"][a:b], "spans": [], "tunnel": t["tunnel"][a:b]})
+        sides += run_ins(tracks)
         for t in sides:
             if not hall.any():
                 far, i = ref_tree.query(t["q"])

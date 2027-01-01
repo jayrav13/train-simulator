@@ -24,6 +24,8 @@ When aims pull apart: smoothness first, then what is seen from the train at the 
 ## 2. Design
 
 - The station has its own coordinates: metres along the platforms, metres across, height above the rails. Everything is written in numbers that can be compared with the sources (`plan.ts`), and one place turns them into the world (`site.ts` or `frame.ts`)
+- The point where its coordinates begin is a point of the map, such as a mapped buffer, not the end of a track in the route
+- A station knows the rails, not the ground or the kerbs of the streets around: what stands in a street is a guess, so look at it from above before keeping it
 - Its own character. Do not make it match the others
 - The name can be read from cameras 1 and 2, stopped and rolling in. Real boards often hang along the track and are seen edge-on from a train: let some hang across the platform
 - One small hidden treat, kind and harmless, told only in the pull request
@@ -32,6 +34,8 @@ When aims pull apart: smoothness first, then what is seen from the train at the 
 ## 3. Build, in rounds
 
 Build, take pictures from every place a player can be, look at them as someone who knows the real one, write down what is wrong, fix the worst first. At least six rounds: the first three stations had fewer, and it shows.
+
+For pictures: the train ahead stands at the platform of a terminal, so take it away before a jump there (`sim.world.traffic = null`), or the camera is inside it. A camera placed by hand beyond the end of the route shows black. Saving a file reloads the page: change nothing while a run takes pictures.
 
 - Shapes for what is large and near, drawn pictures for what is flat or far
 - Wear makes it real: soot, stains, patched paint, a few lamps out or of another colour
@@ -63,6 +67,9 @@ Each of these reached the owner once, or came close:
 - [ ] What moves calls `updateMatrix()` and sets `matrixWorldNeedsUpdate`, as things in the world keep their place, and `update` returns `true` when it did, or it stands still while the trip is paused
 - [ ] Stopped at the platform, camera 1 shows the train: columns, girders, name boards and walls close to a track are in `sight.close`, and no name board fills the picture (#191)
 - [ ] Nothing hangs in the air, and nothing is cut by the ground (#167)
+- [ ] Every text on a sign is there, looked at from near. `fillText` with a width that is no finite number draws nothing, and says nothing (#237)
+- [ ] A board on a post has a plate on either side of the post, or the post stands before the name from one way (#237)
+- [ ] At a terminal the station's own buffers stand just beyond the end of each rail (`replaces.buffer`), read from the route and never written down: a shape on the rails fails the clearance test, and the map build may move the ends (#237)
 - [ ] The map, the stop, the timetable and the other regions are as before
 - [ ] Looked at in Chrome and in Safari's engine
 - [ ] `npm run check`, Info, `assets/CREDITS.md` if anything came from outside

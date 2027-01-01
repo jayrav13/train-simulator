@@ -6,7 +6,7 @@ import { loadMap } from './data';
 import { title } from './names';
 import { Painter } from './painter';
 import { describe, standing, upcoming } from './stops';
-import { SPAN, widest, wish } from './view';
+import { roomy, SPAN, widest, wish } from './view';
 
 const KEY = 'train-simulator.map.v1';
 /** Each press of a zoom button or key */
@@ -37,6 +37,8 @@ export class LineMap {
   private span = 0;
   private wanted = 0;
   private most = 0;
+  /** How much more it shows for a bend on the way to the next stop, and where the train was when that was worked out */
+  private more = { by: 1, front: NaN };
   private here: Station | null = null;
   private next: Station | null = null;
   /** What the last drawing showed */
@@ -48,6 +50,7 @@ export class LineMap {
     new ResizeObserver(([{ contentRect: { width, height } }]) => {
       Object.assign(this.size, { width, height });
       this.most = 0;
+      this.more.front = NaN;
       this.stale = true;
     }).observe(this.chart);
     // Not for the camera behind it, nor for the zoom of the page
@@ -135,11 +138,23 @@ export class LineMap {
       this.here = here;
       this.next = next;
       this.stale = true;
+      this.more.front = NaN;
       const text = describe(sim, here, next);
       if (this.canvas.getAttribute('aria-label') !== text) this.canvas.setAttribute('aria-label', text);
     }
     this.most ||= widest(sim.route, size.height);
-    if (this.auto) this.wanted = wish(here !== null, next && next.mark - front, this.most);
+    if (this.auto) {
+      this.wanted = wish(here !== null, next && next.mark - front, this.most);
+      if (!here && next) {
+        // Only now and then, as it tries out several views.
+        const { more } = this;
+        if (!(Math.abs(front - more.front) < this.wanted * 0.003)) {
+          more.front = front;
+          more.by = roomy(sim.route, front, next.mark, this.wanted, this.most, size);
+        }
+        this.wanted *= more.by;
+      }
+    }
     this.wanted = Math.min(this.wanted, this.most);
     this.span = !this.span || this.calm.matches ? this.wanted : this.span * (this.wanted / this.span) ** (1 - Math.exp(-real * 4));
 

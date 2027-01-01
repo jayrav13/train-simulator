@@ -54,8 +54,14 @@ export interface View {
 
 export const place = ({ matrix: [a, b, c, d, e, f] }: View, x: number, y: number): [number, number] => [a * x + c * y + e, b * x + d * y + f];
 
-/** The view for a train at `front`: the way of travel is up, and the line keeps to the left, as names stand on its right. */
-export function look(route: Route, front: number, span: number, { width, height }: Size): View {
+/** Kept free between the way to the next stop and the sides of the map, px */
+const SIDE = 14;
+
+/**
+ * The view for a train at `front`: the way of travel is up, and the line keeps to the left, as names stand on its right.
+ * Where the way to the stop at `to` bends far out to one side, that comes first.
+ */
+export function look(route: Route, front: number, span: number, { width, height }: Size, to?: number): View {
   const m = span / height;
   const [first, last] = ends(route, front);
   // Up is the direction of the stretch in sight, so that small bends do not shake the map; for the whole line, that from end to end.
@@ -80,13 +86,46 @@ export function look(route: Route, front: number, span: number, { width, height 
     right = Math.max(right, x);
   }
   const least = 20 - left / m;
-  const x = clamp(width * 0.27 - (left + right) / 2 / m, least, Math.max(least, width * 0.6));
+  let x = clamp(width * 0.27 - (left + right) / 2 / m, least, Math.max(least, width * 0.6));
+  if (to !== undefined && to > front) {
+    [left, right] = [0, 0];
+    const far = Math.min(to - front, span);
+    for (let i = 1; i <= 40; i++) {
+      const s = across(at(route, front + (far * i) / 40));
+      left = Math.min(left, s);
+      right = Math.max(right, s);
+    }
+    const [low, high] = [SIDE - left / m, width - SIDE - right / m];
+    x = clamp(low < high ? clamp(x, low, high) : (low + high) / 2, SIDE, width - SIDE);
+  }
   const y = ahead / m;
   return {
     m, up,
     matrix: [cos / m, -sin / m, -sin / m, -cos / m, x - (own.x * cos - own.y * sin) / m, y + (own.x * sin + own.y * cos) / m],
     nose: around(heading(at(route, front - 20), at(route, front + 20)) - up),
   };
+}
+
+/** How many times more than `span` the map must show, so that the whole way to the next stop is on it, up to `most`. */
+export function roomy(route: Route, front: number, to: number, span: number, most: number, size: Size): number {
+  const fits = (by: number) => {
+    const view = look(route, front, span * by, size, to);
+    for (let i = 0; i <= 40; i++) {
+      const p = at(route, front + ((to - front) * i) / 40);
+      const [x, y] = place(view, p.x, p.y);
+      if (x < SIDE - 1 || x > size.width - SIDE + 1 || y < 4 || y > size.height - 4) return false;
+    }
+    return true;
+  };
+  if (to <= front || fits(1)) return 1;
+  let large = 1.25;
+  while (span * large < most && !fits(large)) large *= 1.25;
+  let small = large / 1.25;
+  for (let i = 0; i < 6; i++) {
+    const middle = (small + large) / 2;
+    if (fits(middle)) large = middle; else small = middle;
+  }
+  return large;
 }
 
 /** How strongly to draw each size of street: the small ones fade as the map shows more. */

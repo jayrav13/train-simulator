@@ -10,7 +10,7 @@ import { Simulation } from '../src/sim/simulation';
 import { DT } from '../src/sim/train';
 import { named, placeNames, title, wrap, type Measure } from '../src/ui/map/names';
 import { describe, marks, standing, upcoming, type Drive } from '../src/ui/map/stops';
-import { around, look, place, scaleOf, SPAN, strength, widest, wish } from '../src/ui/map/view';
+import { around, look, place, roomy, scaleOf, SPAN, strength, widest, wish } from '../src/ui/map/view';
 
 const files = Object.fromEntries(REGIONS.map((r) => [r.id, JSON.parse(readFileSync(`public/route/${r.id}/route.json`, 'utf8')) as RouteFile]));
 const plan = (region: string, from: string, to: string, pattern: Journey['pattern']) => prepare(files[region], { region, from, to, pattern });
@@ -146,6 +146,34 @@ it('keeps the train, the next stop and the ends of the line on the map, the way 
   }
 });
 
+it('keeps the whole way to the next stop on the map, also where it bends far out to one side', () => {
+  const faults: string[] = [];
+  let worst = 1;
+  for (const trip of REGIONS.flatMap((r) => openRuns(r).filter((j) => [r.lines[0].stops[0], r.lines[0].stops.at(-1)].includes(j.from)))) {
+    const { route } = prepare(files[trip.region], trip);
+    const { stations } = route.data;
+    // The last is that of a tall window, where the bend between New York and Newark left it.
+    for (const size of [...SIZES, { width: 202, height: 950 }]) {
+      const most = widest(route, size.height);
+      for (const a of stations) for (const b of stations) for (const share of [0.01, 0.1, 0.4, 0.8, 0.98]) {
+        if (b.mark <= a.mark) continue;
+        const front = a.mark + (b.mark - a.mark) * share;
+        const span = wish(false, b.mark - front, most);
+        const by = roomy(route, front, b.mark, span, most, size);
+        worst = Math.max(worst, by);
+        const view = look(route, front, Math.min(span * by, most), size, b.mark);
+        for (let i = 0; i <= 100; i++) {
+          const p = route.position(front + ((b.mark - front) * i) / 100);
+          const [x, y] = place(view, p.x, p.y);
+          if (x < 8 || x > size.width - 8 || y < 0 || y > size.height) { faults.push(`${a.id} to ${b.id} ${share}, ${size.width} x ${size.height}: ${x.toFixed(0)}, ${y.toFixed(0)}`); break; }
+        }
+      }
+    }
+  }
+  expect(faults).toEqual([]);
+  expect(worst).toBeLessThan(4);
+});
+
 it('turns without jumps, and shows metres at the same scale in every direction', () => {
   const { route } = plan('bay-area', 'tamien', 'san-francisco', 'open');
   const size = SIZES[1];
@@ -189,7 +217,7 @@ it('never lays one name over another, and never loses the next stop', () => {
       train.front = goal - (goal - route.data.stations.find((s) => s === sim.origin)!.mark) * (1 - share);
       const most = widest(route, size.height);
       const span = Math.min(Math.max(wish(false, goal - train.front, most) * zoom, SPAN.least), most);
-      const view = look(route, train.front, span, size);
+      const view = look(route, train.front, span, size, goal);
       const here = share ? null : sim.origin;
       const next = upcoming(sim, here)!;
       const dots = marks(sim, here, next).map(({ station, ...m }) => {
@@ -227,7 +255,7 @@ it('keeps every name inside the map, for every station of every line, both ways'
     for (const size of SIZES) for (const next of stations.slice(1)) for (const away of [8000, 3000, 1000, 300, 0, -300]) for (const zoom of [0.4, 1, 4, 1000]) {
       const front = Math.max(next.mark - away, 0);
       const most = widest(route, size.height);
-      const view = look(route, front, Math.min(Math.max(wish(false, away, most) * zoom, SPAN.least), most), size);
+      const view = look(route, front, Math.min(Math.max(wish(false, away, most) * zoom, SPAN.least), most), size, next.mark);
       const spot = (s: Station | number) => { const p = route.position(typeof s === 'number' ? s : s.mark); return place(view, p.x, p.y); };
       sim.train.front = front;
       const dots = marks(sim, null, next).map(({ station, ...m }) => { const [x, y] = spot(station); return { ...m, name: station.name, x, y }; })

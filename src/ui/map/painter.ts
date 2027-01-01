@@ -17,7 +17,7 @@ export class Painter extends Brush {
     this.begin(size);
 
     const { route, train } = sim;
-    const view = look(route, train.front, span, size);
+    const view = look(route, train.front, span, size, next?.mark);
     ctx.save();
     ctx.transform(...view.matrix);
     this.ground(art, view, size);

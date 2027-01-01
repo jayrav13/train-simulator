@@ -134,7 +134,7 @@ export const glass = () => canvas(1024, 256, (c) => {
       c.fillStyle = 'rgba(40,10,8,0.3)'; c.fillRect(x0 + 124, 250, 264, 6);
     }
   }
-  grain(c, r, 8);
+  // No grain here: reading back so large a picture is a step of its own, too long.
 });
 
 /** The flats across 4th Street, one bay of 4 m and one storey of 3.2 m: pale wall, a wide window with a dark frame. */

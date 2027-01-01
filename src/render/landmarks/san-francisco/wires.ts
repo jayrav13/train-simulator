@@ -1,7 +1,8 @@
+import type * as THREE from 'three';
 import type { Making } from '../../geometry';
 import type { WorldData } from '../../load';
 import { CONTACT } from '../../catenary';
-import { wireMaterial, Wires } from '../../wires';
+import { Wires } from '../../wires';
 import { Kit, meshes } from './kit';
 import { HUE, type Look } from './look';
 import { EDGE, HOUSE, ROOF, TOP, WIRES } from './plan';
@@ -9,7 +10,19 @@ import { uv } from './sheet';
 import type { Site } from './site';
 
 /** Where the supports of the route stand along the station, by `u` */
-const supports = (site: Site, line: WorldData['line']) => line.supports.map(([s, x, y]) => ({ s, u: site.where(x, y)[0] })).filter(({ u }) => u > -400 && u < 20);
+const supports = (site: Site, line: WorldData['line']) => line.supports.map(([s, x, y], n) => ({ s, u: site.where(x, y)[0], stagger: n % 2 ? 0.2 : -0.2 })).filter(({ u }) => u > -400 && u < 20);
+
+/**
+ * To which side the wire is held at each support and beam, by `u`: all tracks alike, as the route does it (`stagger` in `catenary.ts`),
+ * so that its wire and the station's meet. The station's own beams go on in turn from the one before.
+ */
+export function staggers(site: Site, line: WorldData['line']) {
+  const all = supports(site, line);
+  const out = new Map(all.map(({ u, stagger }) => [u, stagger]));
+  let before = all.at(-1)?.stagger ?? -0.2;
+  for (const u of beams(site, line)) before = out.get(u) ?? out.set(u, -before).get(u)!;
+  return out;
+}
 
 /** The part of the line where the station hangs the wires and no pole is made by rule: chainages, if a support stands there */
 export function hung(site: Site, { file, line }: Pick<WorldData, 'file' | 'line'>): [number, number][] {
@@ -46,10 +59,11 @@ function post(kit: Kit, look: Look, u: number, v: number, from: number, to: numb
  * the buffers the poles where the wires end. The route hangs wires only over the two tracks that trains of the game
  * use, and only as far as its last support; the station hangs the rest.
  */
-export function* wires(site: Site, look: Look, line: WorldData['line']): Making {
+export function* wires(site: Site, look: Look, line: WorldData['line'], material: THREE.ShaderMaterial): Making {
   const kit = new Kit(site.at);
   const w = new Wires(site.at(-60, 0, 0).round());
   const at = beams(site, line);
+  const held = staggers(site, line);
   const all = supports(site, line);
   /** The last support made by rule before the station's own, where the wires of the other tracks begin */
   const portal = Math.max(...all.filter(({ u }) => u <= WIRES.from).map(({ u }) => u), -176);
@@ -68,7 +82,7 @@ export function* wires(site: Site, look: Look, line: WorldData['line']): Making 
     kit.box(look.plain, [u - 0.11, u + 0.11], [low, high], [WIRES.beam - 0.13, WIRES.beam + 0.13], HUE.zinc);
     for (let n = 1; n <= 12; n++) {
       const [o, p] = [site.across(n, u), poles[Math.floor((n - 1) / 2)]];
-      const stagger = (i % 2 ? 0.2 : -0.2) * (n % 2 ? 1 : -1);
+      const stagger = held.get(u)!;
       const lift = lifted(site, n, u, last);
       // A drop from the beam over the track, a tube to the pole, and the arm that holds the wire to one side.
       w.segment(site.at(u, o, WIRES.beam - 0.13), site.at(u, o, CONTACT + lift), 0.022);
@@ -95,7 +109,7 @@ export function* wires(site: Site, look: Look, line: WorldData['line']): Making 
     for (let i = 1; i < stops.length; i++) {
       const [a, b] = [stops[i - 1], stops[i]];
       const pieces = Math.max(Math.round((b - a) / 6), 2);
-      const side = (k: number) => (at.indexOf(stops[k]) % 2 ? 0.2 : -0.2) * (n % 2 ? 1 : -1) * (at.includes(stops[k]) ? 1 : 0);
+      const side = (k: number) => held.get(stops[k]) ?? 0;
       for (let j = i === 1 ? 0 : 1; j <= pieces; j++) {
         const t = j / pieces;
         const u = a + (b - a) * t;
@@ -114,8 +128,6 @@ export function* wires(site: Site, look: Look, line: WorldData['line']): Making 
     if (n % 3 === 0) yield;
   }
   yield* meshes(kit, 'San Francisco wire poles', [look.paving, look.sheet]);
-  const material = wireMaterial();
-  material.uniforms.height.value = typeof innerHeight === 'number' ? innerHeight : 900;
   const mesh = w.mesh(material);
   mesh.name = 'San Francisco wires';
   yield mesh;

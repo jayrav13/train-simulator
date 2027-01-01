@@ -6,6 +6,7 @@ import { house, SOLID } from './house';
 import { lookOf, type Look } from './look';
 import { HOUSE, LAMPS, REPLACED, ROOF, TOP, WIRES } from './plan';
 import { boards, columns, furniture, head, lamps, platforms, roofs } from './platforms';
+import { wireMaterial } from '../../wires';
 import { Site } from './site';
 import { block, tower, TOWN, tram } from './town';
 import { beams, ends, hung, pole, wires } from './wires';
@@ -27,6 +28,8 @@ function inside(p: [number, number][], x: number, y: number) {
 export function make({ file, line }: WorldData): Landmark {
   const site = new Site({ file, line });
   const look = stepwise(lookOf);
+  // One for the world, however often the part with the wires comes and goes; the world tells it the height of the picture.
+  const wire = wireMaterial();
   const flat = (u: [number, number], v: [number, number]) => [[u[0], v[0]], [u[1], v[0]], [u[1], v[1]], [u[0], v[1]]].map(([a, b]) => site.flat(a, b));
   const taken = REPLACED.map(([u, v]) => site.flat(u, v));
   const middle = site.flat(0, 0);
@@ -50,10 +53,11 @@ export function make({ file, line }: WorldData): Landmark {
     },
     parts: [
       part(3500, 0, house, block, platforms, roofs),
-      part(2000, -120, (s, l) => wires(s, l, line), tower, tram),
+      part(2000, -120, (s, l) => wires(s, l, line, wire), tower, tram),
       part(1500, -30, head, furniture),
     ],
     roofs: hung(site, { file, line }),
+    resize: (height) => { wire.uniforms.height.value = height; },
     sight: {
       buildings: [
         ...SOLID.map(({ u, v, h }) => ({ p: flat(u, v), z: site.datum + h[0], top: site.datum + h[1] })),

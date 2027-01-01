@@ -18,16 +18,18 @@ export function* block(site: Site, look: Look): Making {
     const outline = corners(u, v);
     // Two floors of shops and glass below, dark.
     kit.ring(look.flats, outline, [FOOT + 0.2, FOOT + 6.6], 0x596169, { bay: 4, storey: 3.2 });
-    kit.ring(look.flats, outline, [FOOT + 6.6, FOOT + 6.6 + Math.round((top - 6.6 - FOOT) / 3.2) * 3.2], tints[kind], { bay: 4, storey: 3.2 });
-    kit.ring(look.plain, corners(u, v, 0.15), [top + FOOT - 0.4, top + FOOT + 0.7], kind === 'glass' ? 0xcbbf9f : HUE.pale);
-    kit.flat(look.plain, outline, top + FOOT + 0.3, HUE.tar);
+    // Whole storeys above that, as near to its height above the street as they come, and the parapet and the roof on top of them.
+    const walls = FOOT + 6.6 + Math.round((top - 6.6) / 3.2) * 3.2;
+    kit.ring(look.flats, outline, [FOOT + 6.6, walls], tints[kind], { bay: 4, storey: 3.2 });
+    kit.ring(look.plain, corners(u, v, 0.15), [walls - 0.4, walls + 0.7], kind === 'glass' ? 0xcbbf9f : HUE.pale);
+    kit.flat(look.plain, outline, walls + 0.3, HUE.tar);
     yield;
   }
   yield* meshes(kit, 'San Francisco flats across 4th Street');
 }
 
 /** What the cameras may not look through there */
-export const TOWN = [...BLOCK.map(({ u, v, top }) => ({ u, v, h: [FOOT, top] as [number, number], at: [64, 0] as [number, number] })),
+export const TOWN = [...BLOCK.map(({ u, v, top }) => ({ u, v, h: [FOOT, FOOT + top + 1] as [number, number], at: [64, 0] as [number, number] })),
   { u: TOWER.u, v: TOWER.v, h: [-2, TOWER.roof] as [number, number], at: [TOWER.u[0], TOWER.v[0]] as [number, number] },
   { u: OFFICE.u, v: OFFICE.v, h: [-2, OFFICE.top] as [number, number], at: [TOWER.u[0], TOWER.v[0]] as [number, number] }];
 

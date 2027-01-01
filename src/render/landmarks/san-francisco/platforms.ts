@@ -4,6 +4,7 @@ import { HUE, type Look } from './look';
 import { EDGE, FOOT, HEAD, HOUSE, LAMPS, PLATFORM, ROOF, TOP } from './plan';
 import { uv } from './sheet';
 import type { Site } from './site';
+import { ends } from './wires';
 
 /** How long a piece of platform is, so that it follows the rails up and down, m */
 const PIECE = 8;
@@ -59,8 +60,8 @@ export function* platforms(site: Site, look: Look): Making {
     // A short ramp down to the ballast at the far end.
     const [a, b] = edges(site, k, from);
     kit.quad(look.paving, [from - ramp, b, -0.05], [from, b, TOP], [from, a, TOP], [from - ramp, a, -0.05], 0xd8d6cc, [0, 0, 0.5, (a - b) / 6]);
-    kit.tri(look.plain, [from - ramp, a, -0.05], [from, a, -0.05], [from, a, TOP], HUE.dark);
-    kit.tri(look.plain, [from, b, -0.05], [from - ramp, b, -0.05], [from, b, TOP], HUE.dark);
+    kit.tri(look.plain, [from, a, -0.05], [from - ramp, a, -0.05], [from, a, TOP], HUE.dark);
+    kit.tri(look.plain, [from - ramp, b, -0.05], [from, b, -0.05], [from, b, TOP], HUE.dark);
     yield;
   }
   yield* meshes(kit, 'San Francisco platforms', [look.paving, look.strip]);
@@ -74,7 +75,9 @@ export function* head(site: Site, look: Look): Making {
   const kit = new Kit(site.at);
   const to = HOUSE.front + 0.1;
   // Paving from behind the buffers to the glass, with a drain across it.
-  const across = cuts(HOUSE.v[0] - 1.2, HOUSE.v[1] + 1.2, 6);
+  // As wide as the station, and as the outer beds and the poles behind their buffers, which stand on it.
+  const outer = [...beds(site, 0).flatMap((b) => b.v), ...ends(site).flatMap(({ v }) => [v - 0.8, v + 0.8])];
+  const across = cuts(Math.min(HOUSE.v[0] - 1.2, ...outer), Math.max(HOUSE.v[1] + 1.2, ...outer), 6);
   for (let i = 1; i < across.length; i++) {
     const [v0, v1] = [across[i - 1], across[i]];
     kit.quad(look.paving, [HEAD.paving, v0, TOP], [to, v0, TOP], [to, v1, TOP], [HEAD.paving, v1, TOP], 0xf0eee6, [0, v0 / 6, (to - HEAD.paving) / 6, v1 / 6]);
@@ -94,7 +97,7 @@ export function* head(site: Site, look: Look): Making {
       const [a, b] = bed.tracks.length === 1 ? [v0, v1] : i === 0 ? [split, v1] : [v0, split];
       kit.quad(look.paving, [e, a, -0.16], [HEAD.paving, a, -0.16], [HEAD.paving, b, -0.16], [e, b, -0.16], 0x8a8780, [0, 0, (HEAD.paving - e) / 5, 0.6]);
     });
-    kit.quad(look.plain, [HEAD.paving, v0, FOOT], [HEAD.paving, v1, FOOT], [HEAD.paving, v1, TOP], [HEAD.paving, v0, TOP], HUE.dark);
+    kit.quad(look.plain, [HEAD.paving, v1, FOOT], [HEAD.paving, v0, FOOT], [HEAD.paving, v0, TOP], [HEAD.paving, v1, TOP], HUE.dark);
     const rail = HEAD.paving + 0.12;
     for (const h of [TOP + 0.55, TOP + 1.05]) kit.bar(look.plain, [rail, v0 + 0.1, h], [rail, v1 - 0.1, h], 0.05, HUE.steel);
     for (const v of cuts(v0 + 0.1, v1 - 0.1, 1.6)) kit.bar(look.plain, [rail, v, TOP], [rail, v, TOP + 1.05], 0.05, HUE.steel);
@@ -165,8 +168,8 @@ export function* roofs(site: Site, look: Look): Making {
         const uvs: [number, number, number, number] = [u0 / 1.2, 0, u1 / 1.2, 1.4];
         if (i === 1) {
           // The hip at the outer end: a triangle on either side and one across.
-          kit.tri(look.ribs, ...(s > 0 ? [e1, r1, e0] : [e0, r1, e1]) as [P, P, P], sheet, [0, 0, 1.4, 0, 0, 1.4]);
-          kit.tri(look.ribs, ...(s > 0 ? [e0, under(r1), under(e1)] : [under(e1), under(r1), e0]) as [P, P, P], HUE.cream, [0, 0, 1.4, 0, 0, 1.4]);
+          kit.tri(look.ribs, ...(s > 0 ? [e0, r1, e1] : [e1, r1, e0]) as [P, P, P], sheet, [0, 0, 1.4, 0, 0, 1.4]);
+          kit.tri(look.ribs, ...(s > 0 ? [under(e1), under(r1), under(e0)] : [under(e0), under(r1), under(e1)]) as [P, P, P], HUE.cream, [0, 0, 1.4, 0, 0, 1.4]);
         } else if (s > 0) {
           kit.quad(look.ribs, r0, r1, e1, e0, sheet, uvs);
           kit.quad(look.ribs, under(r1), under(r0), under(e0), under(e1), HUE.cream, uvs);
@@ -180,8 +183,8 @@ export function* roofs(site: Site, look: Look): Making {
       }
       if (i === 1) {
         const [a, b, c]: P[] = [[u0, m0 - half, eaves], [u0, m0 + half, eaves], [u1, m1, ridge]];
-        kit.tri(look.ribs, b, c, a, sheet, [0, 0, 0.7, 1.4, 1.4, 0]);
-        kit.tri(look.ribs, [a[0], a[1], a[2] - 0.09], [c[0], c[1], c[2] - 0.09], [b[0], b[1], b[2] - 0.09], HUE.cream, [0, 0, 0.7, 1.4, 1.4, 0]);
+        kit.tri(look.ribs, a, c, b, sheet, [0, 0, 0.7, 1.4, 1.4, 0]);
+        kit.tri(look.ribs, [b[0], b[1], b[2] - 0.09], [c[0], c[1], c[2] - 0.09], [a[0], a[1], a[2] - 0.09], HUE.cream, [0, 0, 0.7, 1.4, 1.4, 0]);
         kit.box(look.plain, [u0 - 0.03, u0 + 0.05], [m0 - half, m0 + half], [eaves - band, eaves + 0.03], HUE.green);
       }
     }
@@ -268,7 +271,7 @@ export function* furniture(site: Site, look: Look): Making {
     for (const face of [-1, 1] as const) lit.cross(look.lit, b + face * 0.11, [c - 0.88, c + 0.88], [2.83, 3.17], face, undefined, uv('led', { part: (k + (face > 0 ? 1 : 0)) % 3, of: 1, rows: 3 }));
     // The blue box on the floor.
     const box = uv('assist');
-    kit.quad(look.sheet, [-6.2, c - 0.75, TOP + 0.02], [-6.2, c + 0.75, TOP + 0.02], [-3.2, c + 0.75, TOP + 0.02], [-3.2, c - 0.75, TOP + 0.02], undefined, box);
+    kit.quad(look.sheet, [-6.2, c - 0.75, TOP + 0.02], [-3.2, c - 0.75, TOP + 0.02], [-3.2, c + 0.75, TOP + 0.02], [-6.2, c + 0.75, TOP + 0.02], undefined, box);
 
     // Slim lamp posts on the open part, each on a foot of concrete, with a name plate.
     lamps(k).forEach((u, i) => {

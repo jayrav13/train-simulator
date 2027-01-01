@@ -102,7 +102,7 @@ export class World {
     for (const m of [...ground.materials, ...trees.materials]) this.materials.add(m);
     const wires = catenary({ file, line }, special.flatMap((l) => l.roofs ?? []));
     const ownBuffer = (x: number, y: number) => special.some((l) => l.replaces?.buffer?.(x, y));
-    this.resize = wires.resize;
+    this.resize = (height) => { wires.resize(height); for (const l of special) l.resize?.(height); };
     this.poles = wires.poles;
     const deep = depth({ file, line });
     this.depth = (eye) => special.reduce<number | undefined>((d, l) => d ?? l.depth?.(eye), undefined) ?? deep(eye);

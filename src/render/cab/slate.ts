@@ -124,12 +124,15 @@ function shade(slate: Slate) {
     const [, , w, h] = SPOTS[name];
     slate.piece(name, w / 2, h / 2 + 8, (w + 24) * 1.6, (h + 24) * 1.6, SPOTS.soft, 0, 0, 0, 0, -0.0105);
   }
-  for (const { at: [u], width } of Object.values(BLOCKS)) {
-    // Behind each block, in the pixels of the main screen, which lies nearly in the same plane
+  {
+    // Behind each block, in the pixels of a screen that lies nearly in the same plane
     const { main } = PANELS;
-    if (u < main.u) slate.piece('main', (u - main.u + main.width / 2) * 2000, 60, width * 2000 * 2.2, 330, SPOTS.soft, 0, 0, 0, 0, -0.0095);
+    const { at: [u], width } = BLOCKS.power;
+    slate.piece('main', (u - main.u + main.width / 2) * 2000, 60, width * 2000 * 2.2, 330, SPOTS.soft, 0, 0, 0, 0, -0.0095);
   }
-  slate.piece('rear', (BLOCKS.brakes.at[0] - PANELS.rear.u + PANELS.rear.width / 2) * 2000, 60, BLOCKS.brakes.width * 2000 * 1.8, 330, SPOTS.soft, 0, 0, 0, 0, -0.0095);
+  const { brakes, calls } = BLOCKS;
+  const [l, r] = [brakes.at[0] - brakes.width / 2, calls.at[0] + calls.width / 2];
+  slate.piece('rear', ((l + r) / 2 - PANELS.rear.u + PANELS.rear.width / 2) * 2000, 60, (r - l) * 2000 * 1.7, 330, SPOTS.soft, 0, 0, 0, 0, -0.0095);
 }
 
 /** Everything on the screens that changes. */

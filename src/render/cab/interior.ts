@@ -47,11 +47,13 @@ export class Interior {
     add('cab readings', this.slate.geometry, print(map, true));
   }
 
-  update(sim: Simulation, dt: number) {
+  /** Says whether anything looks different now: levers take a moment to follow, also while the trip is paused. */
+  update(sim: Simulation, dt: number): boolean {
     const r = readings(sim);
     // Only what can be read on a screen makes a difference.
     const said = Object.values(r).map((v) => (typeof v === 'number' ? v.toFixed(1) : v)).join();
-    if (said !== this.said) {
+    let changed = said !== this.said;
+    if (changed) {
       this.said = said;
       show(this.slate, r);
     }
@@ -59,8 +61,11 @@ export class Interior {
     const set = { throttle: c.throttle, brake: c.emergency || sim.train.penalty ? 1 : c.brake, independent: c.independent };
     for (const l of this.levers) {
       const { at, from, to } = LEVERS[l.name];
-      l.at += THREE.MathUtils.clamp(set[l.name] - l.at, -SWIFT * dt, SWIFT * dt);
+      const by = THREE.MathUtils.clamp(set[l.name] - l.at, -SWIFT * dt, SWIFT * dt);
+      if (by) changed = true;
+      l.at += by;
       (l.mesh.material.uniforms.lever.value as THREE.Matrix4).makeRotationX(from + (to - from) * l.at).setPosition(place(at));
     }
+    return changed;
   }
 }

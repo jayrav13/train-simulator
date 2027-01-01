@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { prepare, regionOf } from '../src/regions';
 import { shapes } from '../src/render/cab/build';
-import { clear, edge, EYE, LEVERS, SIGHT } from '../src/render/cab/plan';
+import { clear, closest, edge, EYE, glass, LEVERS, PANE, SIGHT } from '../src/render/cab/plan';
 import { readings } from '../src/render/cab/readings';
+import { place } from '../src/render/cab/shape';
+import { NEAR } from '../src/render/cameras';
 import { Driver } from '../src/sim/driver';
 import { Simulation } from '../src/sim/simulation';
-
-/** Nothing closer than this is drawn, m, as `near` of the camera in main.ts says */
-const NEAR = Number(/PerspectiveCamera\(50, 1, ([\d.]+)/.exec(readFileSync('src/main.ts', 'utf8'))![1]);
 
 /** Whether the driver sees a place: metres to the right of the track, above the rails, and ahead of the nose */
 const seen = (right: number, up: number, ahead: number) => {
@@ -46,6 +46,43 @@ it('keeps every lever far enough from the eye to be drawn whole, wherever it sta
       expect(up + EYE[1]).toBeLessThan(edge(at[0])[1] + 0.1);
     }
   }
+});
+
+/** Whether a direction goes through one of the two panes, whose frame is a little further in */
+function inPane(right: number, up: number) {
+  let share = 0.7;
+  for (let i = 0; i < 60; i++) share += 0.5 * (glass(EYE[0] + right * share, EYE[1] + up * share) - EYE[2] - share);
+  const [u, v] = [Math.abs(EYE[0] + right * share), EYE[1] + up * share];
+  return u > PANE.post && u < PANE.low && v > PANE.bottom && v < PANE.top;
+}
+
+it.each([[900, 600], [1200, 650], [1440, 800], [1920, 950], [2560, 940], [3840, 1080], [5120, 1080]])('has walls all around the windows, none of them cut away, at %i x %i', (width, height) => {
+  const work = shapes();
+  let step = work.next();
+  while (!step.done) step = work.next();
+  const shell = new THREE.Mesh(step.value.still, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  // As in cameras.ts, with the panel of the game about 130 pixels high
+  const camera = new THREE.PerspectiveCamera(60, width / height, 0.01, 100);
+  const slope = Math.tan(Math.PI / 6);
+  camera.position.copy(place(EYE));
+  camera.lookAt(camera.position.clone().add(new THREE.Vector3(0, 0, 1)));
+  camera.rotateX(Math.atan((1 - 260 / height) * slope) - SIGHT);
+  camera.updateMatrixWorld();
+  const way = camera.getWorldDirection(new THREE.Vector3());
+  const near = Math.min(NEAR, closest(slope * camera.aspect));
+  const ray = new THREE.Raycaster();
+  const wrong: string[] = [];
+  for (let i = 0; i <= 64; i++) for (let j = 0; j <= 24; j++) {
+    const [x, y] = [i / 32 - 1, j / 12 - 1];
+    ray.setFromCamera(new THREE.Vector2(x, y), camera);
+    const { x: left, y: up, z: ahead } = ray.ray.direction;
+    const hit = ray.intersectObject(shell)[0] as THREE.Intersection | undefined;
+    if (hit) {
+      const away = hit.point.sub(camera.position).dot(way);
+      if (away < near) wrong.push(`${x.toFixed(2)}, ${y.toFixed(2)} cut at ${away.toFixed(3)}`);
+    } else if (ahead <= 0 || !inPane(-left / ahead, up / ahead)) wrong.push(`${x.toFixed(2)}, ${y.toFixed(2)} open`);
+  }
+  expect(wrong).toEqual([]);
 });
 
 it('builds shapes without a hole in the numbers', () => {

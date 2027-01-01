@@ -10,7 +10,7 @@ export interface Readings {
   level: 'clear' | 'caution' | 'stop';
   /** psi */
   pipe: number; equalizing: number; cylinder: number; main: number; last: number;
-  /** Pull of the motors, or their braking, kN, and how hot they are, 0 to 1 */
+  /** Pull of the motors, or their braking, kN, and how hot they are, percent of the most they bear */
   pull: number; braking: number; heat: number;
   /** What the lamps below the gauges say, if anything */
   warning: '' | 'PENALTY' | 'EMERGENCY' | 'SLOW DOWN' | 'ACKNOWLEDGE';
@@ -26,7 +26,7 @@ export function readings({ train, safety }: Pick<Simulation, 'train' | 'safety'>
     aspect: cab.name.toUpperCase(),
     level: cab.mph >= 125 ? 'clear' : cab.mph > 20 ? 'caution' : 'stop',
     pipe: brakes.pipe[0], equalizing: brakes.equalizing, cylinder: brakes.cylinder[0], main: brakes.main, last: brakes.pipe[last],
-    pull: Math.abs(train.deliveredEffort) / 1000, braking: train.electricBrake / 1000, heat: train.heat,
+    pull: Math.abs(train.deliveredEffort) / 1000, braking: train.electricBrake / 1000, heat: train.heat * 100,
     warning: controls.emergency ? 'EMERGENCY' : safety.penalty ? 'PENALTY'
       : safety.pending || alarm === 'alerter' ? 'ACKNOWLEDGE' : alarm ? 'SLOW DOWN' : '',
   };

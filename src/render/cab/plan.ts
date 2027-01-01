@@ -73,6 +73,9 @@ export const SIGHT = (() => {
   return Math.atan2(EYE[1] - up + SEEN * FACE.down, ahead - SEEN * FACE.near - EYE[2]);
 })();
 
+/** From how near on the cab must be drawn, m, as the wide side of a wide window shows the wall beside the driver. `slope` is half the width of the view at 1 m. */
+export const closest = (slope: number) => 0.95 / (1 + slope);
+
 /** Whether the driver sees out in a direction: metres to the right and up for each metre ahead. */
 export function clear(right: number, up: number): boolean {
   const out = (share: number): P => [EYE[0] + right * share, EYE[1] + up * share, EYE[2] + share];

@@ -10,15 +10,20 @@ const UNSEEN = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: fals
 /** The light outside, for the cab */
 export interface Outside { sun: THREE.Color; sky: THREE.Color; /** From 0 in the open to 1 deep in a tunnel */ deep: number }
 
+/** The cab's script is asked for again after so long, ms, as a connection is often gone for a moment only. After the last time, the plain view stays: the script of an older publish may be gone for good. */
+const AGAIN = [3000, 15_000, 60_000];
+
 /** The driver's cab for camera 2: fetched and built when first wanted, a little in each frame, then kept. */
 export class Cab {
   private interior: Interior | null = null;
   private work: Generator<undefined, Interior> | null = null;
   private asked = false;
+  private tries = 0;
   private readonly skin = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
 
-  /** `compile` makes the programs that draw something; `failed` hears why there is no cab. */
-  constructor(private readonly scene: THREE.Scene, private readonly compile: (o: THREE.Object3D) => Promise<unknown>, private readonly failed: (e: unknown) => void) {}
+  /** `compile` makes the programs that draw something; `failed` hears once why there is no cab. */
+  constructor(private readonly scene: THREE.Scene, private readonly compile: (o: THREE.Object3D) => Promise<unknown>, private readonly failed: (e: unknown) => void,
+    private readonly load: () => Promise<{ Interior: Pick<typeof Interior, 'make'> }> = () => import('./interior')) {}
 
   get ready() { return this.interior !== null; }
 
@@ -27,7 +32,11 @@ export class Cab {
     if (this.interior) return;
     if (!this.asked) {
       this.asked = true;
-      import('./interior').then(({ Interior: I }) => { this.work = I.make(); }).catch(this.failed);
+      this.load().then(({ Interior: I }) => { this.work = I.make(); }).catch((e: unknown) => {
+        const wait = AGAIN[this.tries++];
+        if (wait === undefined) this.failed(e);
+        else setTimeout(() => { this.asked = false; }, wait);
+      });
     }
     if (!this.work) return;
     try {
@@ -43,13 +52,13 @@ export class Cab {
     }
   }
 
-  /** `loco` is the body of the locomotive one looks out of, or null from anywhere else. */
-  update(loco: THREE.Object3D | null, sim: Simulation, outside: Outside, dt: number) {
-    if (!this.interior) return;
+  /** `loco` is the body of the locomotive one looks out of, or null from anywhere else. Says whether a lever or a screen changed. */
+  update(loco: THREE.Object3D | null, sim: Simulation, outside: Outside, dt: number): boolean {
+    if (!this.interior) return false;
     const { group } = this.interior;
     group.visible = loco !== null;
     for (const [mesh, material] of this.skin) if (!loco || !within(mesh, loco)) { mesh.material = material; this.skin.delete(mesh); }
-    if (!loco) return;
+    if (!loco) return false;
     if (!this.skin.size) loco.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       this.skin.set(o, o.material);
@@ -64,7 +73,7 @@ export class Cab {
     light.sky.value.copy(sky);
     light.screens.value = 1 - 0.55 * deep;
     light.lamp.value = 0.24 * deep;
-    this.interior.update(sim, dt);
+    return this.interior.update(sim, dt);
   }
 }
 

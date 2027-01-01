@@ -4,7 +4,7 @@ import { Listener } from './audio/mix';
 import { GROUPS, Sounds, type Group } from './audio/sounds';
 import { Keyboard } from './input/keyboard';
 import { Cab } from './render/cab';
-import { Cameras, type CameraMode } from './render/cameras';
+import { Cameras, type CameraMode, NEAR } from './render/cameras';
 import { toScene } from './render/geometry';
 import { installHaze } from './render/haze';
 import { loadRouteFile, loadWorld } from './render/load';
@@ -93,7 +93,7 @@ async function main() {
     log.fault(text);
   });
 
-  const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 12_000);
+  const camera = new THREE.PerspectiveCamera(50, 1, NEAR, 12_000);
   const cameras = new Cameras(camera, renderer.domElement);
   const cab = new Cab(scene, (o) => picture.compile(o, scene, camera), (e) => {
     log.fault(`error in cab: ${String(e)}`);
@@ -525,14 +525,14 @@ async function main() {
       if (sim.traffic) leader.update(clock.owed);
     }
     signals.update();
-    if (!cab.ready && !loading.open && (cameras.mode === 'front' || now > idleFrom)) { cab.prepare(); still.wake(); }
+    if (!cab.ready && !loading.open && (cameras.mode === 'front' || now > idleFrom)) cab.prepare();
     cameras.cab = cab.ready;
     cameras.update(train, view, clock.owed, clock.rate);
     const { marker, cues, listener } = run;
     const { world } = place;
     attempt('stop marker', () => marker.update(sim, camera.position));
     attempt('sky', () => sky.update(train.rail, camera.position, train.time, world.depth(camera.position)));
-    attempt('cab', () => cab.update(cameras.mode === 'front' ? view.loco : null, sim, sky.outside, real));
+    attempt('cab', () => { if (cab.update(cameras.mode === 'front' ? view.loco : null, sim, sky.outside, real)) still.wake(); });
     if (world.update(camera.position, cameras.subject, loading.open, sim, attempt)) still.wake();
     const horn = running && keyboard.holding('KeyF');
     hud.update(sim, fps, { horn, bell: run.listener.bell, rate: clock.rate });

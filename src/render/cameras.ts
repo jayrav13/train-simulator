@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import type { Train } from '../sim/train';
-import { EYE, SIGHT } from './cab/plan';
+import { closest, EYE, SIGHT } from './cab/plan';
 import { place as inCab } from './cab/shape';
 import { clearOrbit, orbitPlace, runsThrough, shows, trackside, type Offset, type Orbit, type Place, type Room, type Sight } from './sight';
 import type { TrainView } from './train-view';
 
+/** Nothing closer to the camera than this is drawn, m. The less, the worse far things are told apart. */
+export const NEAR = 0.5;
 /** Beyond this the chase view is an overview, and is left where the player put it, m. */
 const FAR = 120;
 /** At a bridge the camera comes in behind the train to here: distance behind or ahead of the middle of the
@@ -276,8 +278,12 @@ export class Cameras {
   update(train: Train, view: TrainView, ahead: number, rate = 1) {
     const { camera } = this;
     const nose = view.nose(ahead);
-    const heading = nose.ahead.clone().sub(nose.position).normalize();
+    const heading = nose.ahead.clone().sub(nose.position);
+    // At the end of the line there is no track ahead to look along.
+    if (heading.lengthSq() < 0.01) view.loco.getWorldDirection(heading);
+    heading.normalize();
     let fov = 50;
+    let near = NEAR;
     this.subject = 0;
     // Coming back from another view, take the best one at once rather than from where it was left.
     if (this.mode !== 'chase') this.fresh = true;
@@ -287,10 +293,13 @@ export class Cameras {
         // From the seat, looking along the track. The head is lowered so far that the screens show just above the panel.
         camera.position.copy(view.loco.localToWorld(inCab(EYE)));
         camera.lookAt(this.focus.copy(camera.position).add(heading));
-        camera.rotateX(Math.atan((2 * this.free - 1) * Math.tan(THREE.MathUtils.degToRad(fov / 2))) - SIGHT);
+        const slope = Math.tan(THREE.MathUtils.degToRad(fov / 2));
+        camera.rotateX(Math.atan((2 * this.free - 1) * slope) - SIGHT);
+        near = Math.min(NEAR, closest(slope * camera.aspect));
       } else {
         camera.position.copy(nose.position).addScaledVector(heading, 0.4).y += 2.9;
-        camera.lookAt(nose.ahead.setY(nose.ahead.y + 2.6));
+        this.focus.copy(nose.position).addScaledVector(heading, 30).y += 2.6;
+        camera.lookAt(this.focus);
       }
     } else if (this.mode === 'chase') {
       view.centre(this.focus).y += 2.5;
@@ -318,8 +327,9 @@ export class Cameras {
       camera.lookAt(this.focus);
       fov = THREE.MathUtils.clamp(2400 / camera.position.distanceTo(this.focus), 12, 55);
     }
-    if (camera.fov !== fov) {
+    if (camera.fov !== fov || camera.near !== near) {
       camera.fov = fov;
+      camera.near = near;
       camera.updateProjectionMatrix();
     }
   }

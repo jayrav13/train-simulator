@@ -168,7 +168,7 @@ export function show(slate: Slate, r: Readings) {
     r.braking > 0.5 ? [`${r.braking.toFixed(0)}`, r.braking / (TRACTION.maxElectricBrake / 1000), COLOR.caution] : [`${r.pull.toFixed(0)}`, r.pull / (TRACTION.maxEffort / 1000), COLOR.clear],
     [r.main.toFixed(0), r.main / AIR.mainMax, 0x6fb6ea],
     [r.last.toFixed(0), r.last / AIR.pipe, 0x6fb6ea],
-    [`${(r.heat * 100).toFixed(0)}`, r.heat, r.heat > 0.9 ? COLOR.stop : 0x6fb6ea],
+    [r.heat.toFixed(0), r.heat / 100, r.heat > 90 ? COLOR.stop : 0x6fb6ea],
   ];
   rows.forEach(([text, share, hue], i) => {
     const y = SHEET.rows[0] + i * SHEET.rows[1];

@@ -445,42 +445,106 @@ export function clearOrbit(sight: Sight, focus: Place, behind: [number, number],
   return wanted;
 }
 
+/** The most the chase view turns for a pole, and by how much at a time, rad */
+const [TURN, LITTLE] = [0.32, 0.04];
+/** A pole nearer than this to the middle of the picture is in front of the locomotive, as a slope; how far off it should be after a turn, if it can; and half its width with some air, m */
+const [BEFORE, WELL, HALF_POLE] = [0.16, 0.3, 0.45];
+
+/** Whether a pole of the wires is in front of the locomotive, or closer than a slope of `edge` to the middle of the picture. */
+export function poleBefore(poles: [number, number][], focus: Place, [x, y]: Place, edge = BEFORE): boolean {
+  const far = Math.hypot(focus[0] - x, focus[1] - y) || 1;
+  const [u, v] = [(focus[0] - x) / far, (focus[1] - y) / far];
+  return poles.some(([px, py]) => {
+    const on = (px - x) * u + (py - y) * v;
+    return on > -0.5 && on < far + 10 && Math.abs((px - x) * v - (py - y) * u) < edge * on + HALF_POLE;
+  });
+}
+
+/** How far to turn a view of a standing train so that no pole of the wires is in front of the locomotive, rad: the
+ *  least that does, or 0. It stays on its side. `drawn` is where the camera is for a view, as it may have come down a little for a bridge. */
+export function turnAside(sight: Sight, poles: [number, number][], focus: Place, behind: [number, number], view: Orbit, drawn: (o: Orbit) => Place): number {
+  if (!poleBefore(poles, focus, drawn(view))) return 0;
+  const near = poles.filter(([x, y]) => Math.hypot(x - focus[0], y - focus[1]) < view.distance + 40);
+  const around = sight.around(focus, view.distance + 20, false);
+  // Where the view has no room to spare from a building, neither needs the other.
+  const room = shows(around, focus, behind, view) ? ROOM : 0;
+  for (const edge of [WELL, BEFORE]) {
+    for (let by = LITTLE; by <= TURN; by += LITTLE) {
+      for (const turn of [by, -by]) {
+        const o = { ...view, yaw: view.yaw + turn };
+        // Neither straight behind the train nor to its other side
+        if (Math.sin(o.yaw) * Math.sin(view.yaw) <= 0 || Math.abs(Math.sin(o.yaw)) < 0.1) continue;
+        if (!poleBefore(near, focus, drawn(o), edge) && shows(around, focus, behind, o, 0, false, room)) return turn;
+      }
+    }
+  }
+  return 0;
+}
+
 /** Height of the trackside camera above the rails, m */
 const STAND = 3;
 /** And in a tunnel, from the middle of the track, m */
 const TIGHT = 2.35;
+/** Where along a tunnel to stand for a train that stands, from its nose, m */
+const WALLS = [150, 120, 90, 60, 40, 25, 15, -35, -50, -70];
 /** Distance of the trackside camera from the player's track, and the least from any track, m */
 const [BESIDE, CLEAR] = [11, 5];
 
 export interface Spot { s: number; place: Place; seen: number }
 
+/** Whether the whole locomotive is in sight from a place, with its nose at some chainage */
+export function sees(sight: Sight, route: Route, from: Place, nose: number): boolean {
+  return [-18, -10, -2].every((d) => { const t = route.position(nose + d); return sight.clear(from, [t.x, t.y, t.z + 2.5]); });
+}
+
 /**
- * A place beside the line to watch the train pass, midway between two wire supports near a chainage.
- * The first choice is to the right of the train; others are the left, beyond any other tracks, and the
- * spans around it. `seen` is the share of the way past that the locomotive is in sight.
+ * A place beside the line to watch the train pass, midway between two wire supports near a chainage, or as far
+ * on as the line goes. The first choice is to the right of the train; others are the left, beyond any other tracks,
+ * and the spans around it. `seen` is the share of the way past that the locomotive is in sight. `nose` is where a
+ * train stands: a place that shows it there comes before all others.
  */
-export function trackside(sight: Sight, route: Route, near: number, masts: number[], toTrack: (x: number, y: number) => number): Spot {
-  const first = Math.min(Math.max(masts.findIndex((m) => m > near), 1), masts.length - 1);
-  let best: Spot | null = null;
-  let free = false;
-  const here = route.position(near);
-  if (sight.buried([here.x, here.y, 0])) {
-    // In a tunnel there is only room against the wall.
-    const on = route.position(near + 5);
-    const l = Math.hypot(on.x - here.x, on.y - here.y);
-    const [spot] = [1, -1].map((side): Place => [here.x + ((on.y - here.y) / l) * side * TIGHT, here.y - ((on.x - here.x) / l) * side * TIGHT, here.z + STAND])
-      .sort((a, b) => toTrack(b[0], b[1]) - toTrack(a[0], a[1]));
-    let seen = 0;
-    for (let ds = -80; ds <= 80; ds += 10) {
-      const t = route.position(near + ds);
-      if (sight.clear(spot, [t.x, t.y, t.z + 2.5])) seen++;
+export function trackside(sight: Sight, route: Route, near: number, masts: number[], toTrack: (x: number, y: number) => number, nose?: number): Spot {
+  near = Math.min(near, route.length - 1);
+  // The ends of the line stand in for a support beyond them.
+  const posts = [0, ...masts, route.length];
+  const first = Math.max(posts.findIndex((m) => m > near), 1);
+  let best: (Spot & { worth: number }) | null = null;
+  const passed = (place: Place, s: number, far: number) => {
+    let [seen, all] = [0, 0];
+    for (let ds = -far; ds <= far; ds += 10) {
+      if (s + ds < 0 || s + ds > route.length) continue;
+      const t = route.position(s + ds);
+      all++;
+      if (sight.clear(place, [t.x, t.y, t.z + 2.5])) seen++;
     }
-    return { s: near, place: spot, seen: seen / 17 };
+    return seen / all;
+  };
+  const below = (s: number) => { const p = route.position(s); return sight.buried([p.x, p.y, 0]); };
+  /** In a tunnel there is only room against the wall. */
+  const wall = (s: number): Spot => {
+    const [p, back] = [route.position(s), route.position(s - 5)];
+    const l = Math.hypot(p.x - back.x, p.y - back.y);
+    const [right, up] = [(p.x - back.x) / l, (p.y - back.y) / l];
+    const [place] = [1, -1].map((side): Place => [p.x + up * side * TIGHT, p.y - right * side * TIGHT, p.z + STAND])
+      .sort((a, b) => toTrack(b[0], b[1]) - toTrack(a[0], a[1]));
+    return { s, place, seen: passed(place, s, 80) };
+  };
+  if (nose === undefined) {
+    if (below(near)) return wall(near);
+  } else {
+    // A standing train is not seen through the mouth of a tunnel from everywhere: the wall ever closer to it, and then behind it.
+    for (const s of [near, ...WALLS.map((d) => nose + d)]) {
+      if (s < 5 || s > near || !below(s)) continue;
+      const spot = wall(s);
+      if (sees(sight, route, spot.place, nose)) return spot;
+    }
   }
-  for (const step of [0, 1, -1, 2, 3]) {
+  for (const step of nose === undefined ? [0, 1, -1, 2, 3] : [0, 1, -1, 2, 3, -2, -3, -4]) {
     const i = first + step;
-    if (i < 1 || i >= masts.length) continue;
-    const s = (masts[i - 1] + masts[i]) / 2;
+    if (i < 1 || i >= posts.length) continue;
+    const s = (posts[i - 1] + posts[i]) / 2;
+    // Beside a tunnel there is earth.
+    if (nose !== undefined && best && below(s)) continue;
     const p = route.position(s);
     const q = route.position(s + 5);
     const d = Math.hypot(q.x - p.x, q.y - p.y);
@@ -492,15 +556,11 @@ export function trackside(sight: Sight, route: Route, near: number, masts: numbe
       const place = at();
       const clear = toTrack(place[0], place[1]) >= CLEAR;
       if (!clear && best) continue; // tracks as far as it may go
-      let [seen, all] = [0, 0];
-      for (let ds = -160; ds <= 160; ds += 10) {
-        const t = route.position(s + ds);
-        all++;
-        if (sight.clear(place, [t.x, t.y, t.z + 2.5])) seen++;
-      }
-      const spot = { s, place, seen: seen / all };
-      if (clear && spot.seen > 0.95) return spot;
-      if (!best || !free || spot.seen > best.seen) [best, free] = [spot, clear];
+      const shown = nose === undefined || sees(sight, route, place, nose);
+      const seen = passed(place, s, 160);
+      const spot = { s, place, seen, worth: seen + (clear ? 2 : 0) + (shown ? 4 : 0) };
+      if (clear && shown && seen > 0.95) return spot;
+      if (!best || spot.worth > best.worth) best = spot;
     }
   }
   return best!;

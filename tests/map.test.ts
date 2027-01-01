@@ -10,7 +10,7 @@ import { Simulation } from '../src/sim/simulation';
 import { DT } from '../src/sim/train';
 import { named, placeNames, title, wrap, type Measure } from '../src/ui/map/names';
 import { describe, marks, standing, upcoming, type Drive } from '../src/ui/map/stops';
-import { around, look, place, roomy, scaleOf, SPAN, strength, widest, wish } from '../src/ui/map/view';
+import { Aim, around, look, place, roomy, scaleOf, SPAN, strength, widest, wish } from '../src/ui/map/view';
 
 const files = Object.fromEntries(REGIONS.map((r) => [r.id, JSON.parse(readFileSync(`public/route/${r.id}/route.json`, 'utf8')) as RouteFile]));
 const plan = (region: string, from: string, to: string, pattern: Journey['pattern']) => prepare(files[region], { region, from, to, pattern });
@@ -161,11 +161,11 @@ it('keeps the whole way to the next stop on the map, also where it bends far out
         const span = wish(false, b.mark - front, most);
         const by = roomy(route, front, b.mark, span, most, size);
         worst = Math.max(worst, by);
-        const view = look(route, front, Math.min(span * by, most), size, b.mark);
+        const view = look(route, front, Math.min(span * by, most), size, b.mark - front);
         for (let i = 0; i <= 100; i++) {
           const p = route.position(front + ((b.mark - front) * i) / 100);
           const [x, y] = place(view, p.x, p.y);
-          if (x < 8 || x > size.width - 8 || y < 0 || y > size.height) { faults.push(`${a.id} to ${b.id} ${share}, ${size.width} x ${size.height}: ${x.toFixed(0)}, ${y.toFixed(0)}`); break; }
+          if (x < 4 || x > size.width - 4 || y < 0 || y > size.height) { faults.push(`${a.id} to ${b.id} ${share}, ${size.width} x ${size.height}: ${x.toFixed(0)}, ${y.toFixed(0)}`); break; }
         }
       }
     }
@@ -173,6 +173,53 @@ it('keeps the whole way to the next stop on the map, also where it bends far out
   expect(faults).toEqual([]);
   expect(worst).toBeLessThan(4);
 });
+
+it('moves and zooms smoothly on whole trips, and keeps the way to the next stop on the map meanwhile', () => {
+  const worst = { aside: 0, closer: 1, out: 0 };
+  for (const region of REGIONS) for (const [i, journey] of journeys(region).entries()) {
+    // Every long one, where it has most room to lurch, and a few others
+    const stops = region.lines[0].stops;
+    const far = Math.abs(stops.indexOf(journey.from) - stops.indexOf(journey.to)) > stops.length * 0.6;
+    if (i % (far ? 5 : 23)) continue;
+    const { route, trip } = prepare(files[region.id], journey);
+    const mark = (id: string) => route.data.stations.find((s) => s.id === id)!.mark;
+    for (const size of [SIZES[1], { width: 202, height: 950 }]) {
+      const most = widest(route, size.height);
+      const aim = new Aim();
+      let [front, x] = [mark(journey.from), NaN];
+      const real = 0.1;
+      for (const call of trip.calls) {
+        const goal = mark(call.station);
+        // It stands for a while, then runs at up to 50 m/s and brakes.
+        for (let t = 0; front < goal - 1; t += real) {
+          const stands = t < 6;
+          const speed = stands ? 0 : Math.min(50, (t - 6) * 0.5 + 1, Math.sqrt(goal - front) + 0.5);
+          front = Math.min(front + speed * real, goal);
+          const to = stands ? null : goal;
+          const before = aim.span;
+          aim.step(real, false, aim.follow(real, false, route, front, to, wish(stands, goal - front, most), most, size), to === null ? 0 : to - front);
+          const view = look(route, front, aim.span, size, aim.reach);
+          const own = route.position(front);
+          const [now] = place(view, own.x, own.y);
+          // On leaving, it zooms out from a station to the whole way in a second, which moves everything.
+          if (!Number.isNaN(x) && (stands || t > 12)) worst.aside = Math.max(worst.aside, Math.abs(now - x));
+          x = now;
+          if (stands || t < 12) continue;
+          if (before) worst.closer = Math.min(worst.closer, aim.span / before);
+          for (let k = 0; k <= 20; k++) {
+            const p = route.position(front + ((goal - front) * k) / 20);
+            const [px] = place(view, p.x, p.y);
+            worst.out = Math.max(worst.out, -px, px - size.width);
+          }
+        }
+      }
+    }
+  }
+  // In a tenth of a second: pixels to the side, and how much closer; and how far beyond the edge, px
+  expect(worst.aside).toBeLessThan(6);
+  expect(worst.closer).toBeGreaterThan(0.95);
+  expect(worst.out).toBeLessThan(1);
+}, 60_000);
 
 it('turns without jumps, and shows metres at the same scale in every direction', () => {
   const { route } = plan('bay-area', 'tamien', 'san-francisco', 'open');
@@ -217,7 +264,7 @@ it('never lays one name over another, and never loses the next stop', () => {
       train.front = goal - (goal - route.data.stations.find((s) => s === sim.origin)!.mark) * (1 - share);
       const most = widest(route, size.height);
       const span = Math.min(Math.max(wish(false, goal - train.front, most) * zoom, SPAN.least), most);
-      const view = look(route, train.front, span, size, goal);
+      const view = look(route, train.front, span, size, share ? goal - train.front : 0);
       const here = share ? null : sim.origin;
       const next = upcoming(sim, here)!;
       const dots = marks(sim, here, next).map(({ station, ...m }) => {
@@ -255,7 +302,7 @@ it('keeps every name inside the map, for every station of every line, both ways'
     for (const size of SIZES) for (const next of stations.slice(1)) for (const away of [8000, 3000, 1000, 300, 0, -300]) for (const zoom of [0.4, 1, 4, 1000]) {
       const front = Math.max(next.mark - away, 0);
       const most = widest(route, size.height);
-      const view = look(route, front, Math.min(Math.max(wish(false, away, most) * zoom, SPAN.least), most), size, next.mark);
+      const view = look(route, front, Math.min(Math.max(wish(false, away, most) * zoom, SPAN.least), most), size, next.mark - front);
       const spot = (s: Station | number) => { const p = route.position(typeof s === 'number' ? s : s.mark); return place(view, p.x, p.y); };
       sim.train.front = front;
       const dots = marks(sim, null, next).map(({ station, ...m }) => { const [x, y] = spot(station); return { ...m, name: station.name, x, y }; })

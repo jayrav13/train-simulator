@@ -8,16 +8,16 @@ import { look, place, type Size } from './view';
 /** From here on the map shows so much that names are short and on one line, metres in a pixel */
 const TIGHT = 90;
 
-export interface Scene { sim: Drive & { route: Route }; art: Art; span: number; here: Station | null; next: Station | null; back: boolean }
+export interface Scene { sim: Drive & { route: Route }; art: Art; span: number; reach: number; here: Station | null; next: Station | null; back: boolean }
 
 export class Painter extends Brush {
-  draw({ sim, art, span, here, next, back }: Scene, size: Size) {
+  draw({ sim, art, span, reach, here, next, back }: Scene, size: Size) {
     const { ctx, ink } = this;
     const { width, height } = size;
     this.begin(size);
 
     const { route, train } = sim;
-    const view = look(route, train.front, span, size, next?.mark);
+    const view = look(route, train.front, span, size, reach);
     ctx.save();
     ctx.transform(...view.matrix);
     this.ground(art, view, size);

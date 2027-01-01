@@ -6,7 +6,7 @@ import { loadMap } from './data';
 import { title } from './names';
 import { Painter } from './painter';
 import { describe, standing, upcoming } from './stops';
-import { roomy, SPAN, widest, wish } from './view';
+import { Aim, SPAN, widest, wish } from './view';
 
 const KEY = 'train-simulator.map.v1';
 /** Each press of a zoom button or key */
@@ -33,16 +33,14 @@ export class LineMap {
   private art: Art | null = null;
   private sim: Simulation | null = null;
 
-  /** Metres from the lower to the upper edge, now and soon; 0 before a trip was first looked at */
-  private span = 0;
+  private readonly aim = new Aim();
+  /** Metres from the lower to the upper edge, soon */
   private wanted = 0;
   private most = 0;
-  /** How much more it shows for a bend on the way to the next stop, and where the train was when that was worked out */
-  private more = { by: 1, front: NaN };
   private here: Station | null = null;
   private next: Station | null = null;
   /** What the last drawing showed */
-  private readonly last = { front: 0, span: 0, back: false };
+  private readonly last = { front: 0, span: 0, reach: 0, back: false };
   private stale = true;
 
   constructor(private readonly storage: () => Pick<Storage, 'getItem' | 'setItem'> = () => localStorage) {
@@ -50,7 +48,7 @@ export class LineMap {
     new ResizeObserver(([{ contentRect: { width, height } }]) => {
       Object.assign(this.size, { width, height });
       this.most = 0;
-      this.more.front = NaN;
+      this.aim.again();
       this.stale = true;
     }).observe(this.chart);
     // Not for the camera behind it, nor for the zoom of the page
@@ -67,7 +65,8 @@ export class LineMap {
   begin(sim: Simulation, region: string) {
     this.sim = sim;
     this.here = this.next = null;
-    this.span = this.most = 0;
+    this.most = 0;
+    this.aim.begin();
     this.stale = true;
     // The arrow beside it says "to".
     this.to.textContent = title(sim.destination.name);
@@ -127,9 +126,9 @@ export class LineMap {
     this.follow.setAttribute('aria-pressed', String(on));
   }
 
-  /** Called every frame, so it makes nothing new unless it draws. `covered`: the menu or another page is in front of it. */
+  /** Called every frame, so it makes nothing new unless it draws or, about once a second, looks for room for a bend. `covered`: the menu or another page is in front of it. */
   update(real: number, covered: boolean) {
-    const { sim, art, size, last } = this;
+    const { sim, art, size, last, aim, calm: { matches: calm } } = this;
     if (!sim || !art || covered || this.panel.hidden || !size.width || !size.height) return;
     const { front, controls: { reverser } } = sim.train;
     const here = standing(sim, this.here);
@@ -138,34 +137,27 @@ export class LineMap {
       this.here = here;
       this.next = next;
       this.stale = true;
-      this.more.front = NaN;
+      this.aim.again();
       const text = describe(sim, here, next);
       if (this.canvas.getAttribute('aria-label') !== text) this.canvas.setAttribute('aria-label', text);
     }
     this.most ||= widest(sim.route, size.height);
-    if (this.auto) {
-      this.wanted = wish(here !== null, next && next.mark - front, this.most);
-      if (!here && next) {
-        // Only now and then, as it tries out several views.
-        const { more } = this;
-        if (!(Math.abs(front - more.front) < this.wanted * 0.003)) {
-          more.front = front;
-          more.by = roomy(sim.route, front, next.mark, this.wanted, this.most, size);
-        }
-        this.wanted *= more.by;
-      }
-    }
+    // At a stand, and zoomed by hand, no bend further on moves it over.
+    const to = this.auto && !here && next ? next.mark : null;
+    if (this.auto) this.wanted = aim.follow(real, calm, sim.route, front, to, wish(here !== null, next && next.mark - front, this.most), this.most, size);
     this.wanted = Math.min(this.wanted, this.most);
-    this.span = !this.span || this.calm.matches ? this.wanted : this.span * (this.wanted / this.span) ** (1 - Math.exp(-real * 4));
+    aim.step(real, calm, this.wanted, to === null ? 0 : to - front);
 
     const back = reverser === -1;
-    const moved = (Math.abs(front - last.front) / this.span) * size.height;
-    const grown = Math.abs(this.span / last.span - 1) * size.height * 0.5;
-    if (!this.stale && moved < MOVED && grown < MOVED && back === last.back) return;
+    const moved = (Math.abs(front - last.front) / aim.span) * size.height;
+    const grown = Math.abs(aim.span / last.span - 1) * size.height * 0.5;
+    const aside = (Math.abs(aim.reach - last.reach) / aim.span) * size.height;
+    if (!this.stale && moved < MOVED && grown < MOVED && aside < MOVED && back === last.back) return;
     this.stale = false;
     last.front = front;
-    last.span = this.span;
+    last.span = aim.span;
+    last.reach = aim.reach;
     last.back = back;
-    this.painter.draw({ sim, art, span: this.span, here, next, back }, size);
+    this.painter.draw({ sim, art, span: aim.span, reach: aim.reach, here, next, back }, size);
   }
 }

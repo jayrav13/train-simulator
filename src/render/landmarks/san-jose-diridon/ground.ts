@@ -84,7 +84,6 @@ export function* platforms(site: Site, look: Look): Making {
     yield;
   }
   yield* ways(site, look, kit);
-  railing(site, look, kit);
   yield* meshes(kit, 'San Jose platforms', [look.sheet, look.domes, look.paving]);
 }
 
@@ -150,14 +149,18 @@ function* ways(site: Site, look: Look, kit: Kit): Making {
   }
 }
 
-/** The black railing where the first platform stands above the street's side */
-function railing(site: Site, look: Look, kit: Kit) {
+/** The black railing where the first platform stands above the street's side. Its bars are thin and many, so it is there only from nearby, and without a shadow. */
+export function* railing(site: Site, look: Look): Making {
+  const kit = new Kit(site.at);
   const runs: Span[] = [[-144, -106.5], [26.2, 53.6], [53.95, 205]];
-  for (const run of runs) for (const [a, b] of cuts(run, 2.4, BACK.map(([u]) => u))) {
-    const [p, q] = [site.edges(0, a)[0] + 0.14, site.edges(0, b)[0] + 0.14];
-    kit.box(look.plain, [a - 0.03, a + 0.03], [p - 0.03, p + 0.03], [TOP, TOP + 1.1], HUE.black);
-    for (const h of [1.08, 0.12]) kit.bar(look.plain, [a, p, TOP + h], [b, q, TOP + h], 0.045, HUE.black);
-    for (let i = 1; i < 12; i++) { const t = i / 12; const [u, v] = [a + (b - a) * t, p + (q - p) * t]; kit.bar(look.plain, [u, v, TOP + 0.12], [u, v, TOP + 1.08], 0.018, HUE.black); }
+  for (const run of runs) {
+    for (const [a, b] of cuts(run, 2.4, BACK.map(([u]) => u))) {
+      const [p, q] = [site.edges(0, a)[0] + 0.14, site.edges(0, b)[0] + 0.14];
+      kit.box(look.plain, [a - 0.03, a + 0.03], [p - 0.03, p + 0.03], [TOP, TOP + 1.1], HUE.black);
+      for (const h of [1.08, 0.12]) kit.bar(look.plain, [a, p, TOP + h], [b, q, TOP + h], 0.045, HUE.black);
+      for (let i = 1; i < 12; i++) { const t = i / 12; const [u, v] = [a + (b - a) * t, p + (q - p) * t]; kit.bar(look.plain, [u, v, TOP + 0.12], [u, v, TOP + 1.08], 0.018, HUE.black); }
+    }
+    yield;
   }
   for (const h of [1.08, 0.6, 0.12]) kit.bar(look.plain, [53.7, 18.42, TOP + h], [53.9, 21.04, TOP + h], 0.045, HUE.black);
   for (const u of [-143.9, 204.9]) {
@@ -165,4 +168,5 @@ function railing(site: Site, look: Look, kit: Kit) {
     for (const h of [1.08, 0.6, 0.12]) kit.bar(look.plain, [u, lo + 0.14, TOP + h], [u, hi - 0.9, TOP + h], 0.045, HUE.black);
     for (const v of [lo + 0.14, hi - 0.9]) kit.box(look.plain, [u - 0.03, u + 0.03], [v - 0.03, v + 0.03], [TOP, TOP + 1.1], HUE.black);
   }
+  yield* meshes(kit, 'San Jose railing', [look.plain]);
 }

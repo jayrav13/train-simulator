@@ -4,7 +4,7 @@ import type { WorldData } from '../../load';
 import type { Close } from '../../sight';
 import { wireMaterial } from '../../wires';
 import { depot, huts, tank } from './depot';
-import { cuts, platforms } from './ground';
+import { cuts, platforms, railing } from './ground';
 import { lookOf, type Look } from './look';
 import { DEPOT, HUTS, LAMP, LAMPS, NAMES, POLE, POLES, ROOF, ROOFS, SHELTERS, TANK, TOP, WAY, WAYS, type Span } from './plan';
 import { columns, sheds } from './sheds';
@@ -49,7 +49,7 @@ export function make({ file, line }: WorldData): Landmark {
       part(3500, [-40, 50], platforms, sheds, depot, huts),
       part(3500, [TANK.u, TANK.v], tank),
       part(2000, [-40, 60], (s, l) => wires(s, l, line, wire)),
-      part(1500, [-20, 50], furniture),
+      part(1500, [-20, 50], furniture, railing),
     ],
     roofs: hung(site, line),
     poles: POLES.map((p) => site.flat(p.u, pole(site, p))),

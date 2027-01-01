@@ -19,16 +19,17 @@ const REACH = 700;
 export class Site {
   /** Chainage of the point along track 1 */
   readonly s0: number;
-  constructor(private readonly file: Pick<RouteFile, 'tracks' | 'step'>) {
+  /** `anchor`: a point on track 1, for another station with such a measure */
+  constructor(private readonly file: Pick<RouteFile, 'tracks' | 'step'>, anchor = ANCHOR) {
     const { x, y } = file.tracks['1'];
     let [best, found] = [Infinity, 0];
     for (let i = 0; i < x.length; i++) {
-      const d = Math.hypot(x[i] - ANCHOR[0], y[i] - ANCHOR[1]);
+      const d = Math.hypot(x[i] - anchor[0], y[i] - anchor[1]);
       if (d < best) [best, found] = [d, i];
     }
     // Between two points of the track, as they are 5 m apart.
     const p = along(file.tracks['1'], found * file.step, file.step);
-    this.s0 = found * file.step + (ANCHOR[0] - p.x) * p.dx + (ANCHOR[1] - p.y) * p.dy;
+    this.s0 = found * file.step + (anchor[0] - p.x) * p.dx + (anchor[1] - p.y) * p.dy;
   }
 
   /** Route coordinates of a place in the station's measure. */
@@ -100,12 +101,14 @@ function strips(t: Flat[], every: number): Flat[][] {
 /** Collects the faces of many things by what they are made of, so that each material is drawn in one go. */
 export class Kit {
   private readonly builders = new Map<THREE.Material, Builder>();
-  constructor(public space: Space) {}
+  /** `shade`: how much of the light reaches a place, kept in the colours */
+  constructor(public space: Space, private readonly shade?: (p: THREE.Vector3) => number) {}
 
   on(m: THREE.Material, tint: THREE.ColorRepresentation = 0xffffff) {
     if (!this.builders.has(m)) this.builders.set(m, new Builder());
     const b = this.builders.get(m)!;
     b.tint.set(tint);
+    b.shade = this.shade;
     return b;
   }
 

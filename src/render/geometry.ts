@@ -34,13 +34,16 @@ export class Builder {
   private readonly uv: number[] = [];
   private readonly color: number[] = [];
   tint = new THREE.Color(1, 1, 1);
+  /** How much of the light reaches a place, if that is worked out once and kept in the colours */
+  shade?: (p: THREE.Vector3) => number;
 
   get empty() { return this.pos.length === 0; }
 
   tri(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, uv: number[] = [0, 0, 0, 0, 0, 0]) {
     for (const p of [a, b, c]) {
       this.pos.push(p.x, p.y, p.z);
-      this.color.push(this.tint.r, this.tint.g, this.tint.b);
+      const light = this.shade?.(p) ?? 1;
+      this.color.push(this.tint.r * light, this.tint.g * light, this.tint.b * light);
     }
     this.uv.push(...uv);
   }

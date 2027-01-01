@@ -25,7 +25,7 @@ When aims pull apart: smoothness first, then what is seen from the train at the 
 
 - The station has its own coordinates: metres along the platforms, metres across, height above the rails. Everything is written in numbers that can be compared with the sources (`plan.ts`), and one place turns them into the world (`site.ts` or `frame.ts`)
 - The point where its coordinates begin is a point of the map, such as a mapped buffer, not the end of a track in the route
-- A station knows the rails, not the ground or the kerbs of the streets around: what stands in a street is a guess, so look at it from above before keeping it
+- A station knows the rails, not the ground or the kerbs of the streets around: what stands in a street is a guess, so look at it from above before keeping it. Plants and the like go in `ground` and take their height from `surface`: a table of heights left a quarter of them in the air
 - Its own character. Do not make it match the others
 - The name can be read from cameras 1 and 2, stopped and rolling in. Real boards often hang along the track and are seen edge-on from a train: let some hang across the platform
 - One small hidden treat, kind and harmless, told only in the pull request
@@ -44,10 +44,10 @@ For pictures: the train ahead stands at the platform of a terminal, so take it a
 ## Spend little
 
 - No downloads: every surface, sign and poster is drawn in the browser when first needed. Small pictures that repeat, 128 to 512 pixels, and one sheet for all signs
-- Light worked out once and stored in the corners of shapes, not real lamps
+- Light worked out once and stored in the corners of shapes, not real lamps. `Kit` takes a function for it (`shade`, see `22nd-street/site.ts`): most of the mood below a roof or a freeway comes from it, and `depth` does the same for trains and ballast
 - One shape copied for benches, lamps and bins. What stands still and shares a material is one shape
 - Large parts are there from 3 to 4 km, furniture from 1.5 km, moving things run from 700 m
-- Every step of building below 4 ms, one picture drawn in a step (`stepwise` in `src/render/geometry.ts`)
+- Every step of building below 4 ms, one picture drawn in a step (`stepwise` in `src/render/geometry.ts`). Reading a picture of 1024 pixels back to make it grainy (`getImageData`) took 6 ms alone: draw small specks instead
 - Look for more: fewer and smaller pictures, fewer materials, shorter steps, nothing drawn that cannot be seen. Fewer triangles were measured to gain nothing
 - A picture goes to the graphics card whole, so a large one is felt; each new material holds up building for at least a frame
 
@@ -61,7 +61,7 @@ Each of these reached the owner once, or came close:
 - [ ] `tests/station-clearance.test.ts` passes. Light painted on a floor counts as nothing only if its material is additive
 - [ ] What changes later is marked `DynamicDrawUsage` **before it is handed over with `yield`**: later is too late (#166)
 - [ ] No sky or sunlight where there should be none, above all where the station meets a tunnel: a wall facing the wrong way is not seen, and one that casts no shadow lets the sun in (#144)
-- [ ] No two surfaces in the same plane, or they flicker: 2 cm between them is enough
+- [ ] No two surfaces in the same plane, or they flicker: 2 cm between them is enough. Patches and graffiti placed at random overlap each other: begin each past the end of the one before
 - [ ] A roof over a platform is in `sight.buildings`, or camera 1 looks down on it or is caught below it. A slot at the height of camera 3 keeps its view (`src/render/landmarks/new-brunswick`)
 - [ ] What `replaces` asks is asked for every building and platform of the region, several times: look at the distance first
 - [ ] What moves calls `updateMatrix()` and sets `matrixWorldNeedsUpdate`, as things in the world keep their place, and `update` returns `true` when it did, or it stands still while the trip is paused

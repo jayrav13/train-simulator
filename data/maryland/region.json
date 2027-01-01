@@ -16,5 +16,5 @@
   "blockLength": 1830,
   "endSignalMargin": 350,
   "minRadius": 250,
-  "look": { "wires": "pennsylvania", "platformHeight": 1.22, "canopyWidth": 6 }
+  "look": { "wires": "pennsylvania", "platformHeight": 1.22, "canopyWidth": 6, "board": {"ground": "#1c3f7d", "stripes": ["#e8782a"]} }
 }

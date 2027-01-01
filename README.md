@@ -89,7 +89,7 @@ Menu → Help → Debug log writes down what the screen says, limits, keys, stut
 
 ## Scenery
 
-The route build places trees from infrared aerial photos, bridges, side tracks and level crossings from OpenStreetMap, and wire supports, fences and platform fittings by rule (`tools/route/scenery.py`). It stops with an error if anything would block a track. `src/render` draws them; all surface textures are made at start-up in `src/render/textures.ts`.
+The route build places trees from infrared aerial photos, bridges, side tracks and level crossings from OpenStreetMap, and wire supports and fences by rule (`tools/route/scenery.py`). Platforms get the roofs, shelters, stairs and ramps of the map, and name boards, lamps, benches and railings by rule (`tools/route/stations.py`). It stops with an error if anything would block a track. `src/render` draws them; all surface textures are made at start-up in `src/render/textures.ts`.
 
 ## Sky and light
 

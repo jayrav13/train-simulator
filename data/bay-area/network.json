@@ -26,7 +26,7 @@
     { "id": "san-bruno", "name": "San Bruno", "at": [37.6301250, -122.4114420], "service": "regular" },
     { "id": "south-san-francisco", "name": "South San Francisco", "at": [37.6550770, -122.4058540], "service": "regular" },
     { "id": "bayshore", "name": "Bayshore", "at": [37.7076745, -122.4018345], "service": "regular" },
-    { "id": "22nd-street", "name": "22nd Street", "at": [37.7573336, -122.3924004], "service": "regular" },
+    { "id": "22nd-street", "name": "22nd Street", "at": [37.7569234, -122.3923652], "service": "regular" },
     { "id": "san-francisco", "name": "San Francisco", "at": [37.7759000, -122.3955500], "service": "regular" }
   ],
   "lines": [

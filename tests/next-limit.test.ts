@@ -62,6 +62,11 @@ describe('what the panel says about the next limit', () => {
     expect(between(1150)).toEqual({ mph: 60, away: 50, clearing: true });
   });
 
+  it('sees a lower limit behind a further rise', () => {
+    expect(along([0, 60], [1000, 80], [1100, 90], [1150, 60])(1050)).toEqual({ mph: 60, away: 100, clearing: false });
+    expect(along([0, 60], [1000, 80], [1300, 90], [1400, 30])(1120)).toEqual({ mph: 30, away: 280, clearing: false });
+  });
+
   it('lets a lower limit win that one must soon brake for, but none far away or that needs no braking', () => {
     expect(along([0, 60], [1000, 80], [1600, 30])(1050)).toEqual({ mph: 30, away: 550, clearing: false });
     expect(along([0, 60], [1000, 80], [4000, 30])(1050)).toEqual({ mph: 80, away: 150, clearing: true });

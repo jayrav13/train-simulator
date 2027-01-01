@@ -29,6 +29,7 @@ export function nextLimit(route: Route, rear: number, front: number): NextLimit 
   const end = limits[held + 1];
   if (!end || end.s > front) return ahead;
   const then = { mph: route.limitOver(end.s, front), away: end.s - rear, clearing: true };
-  if (ahead && ahead.mph < then.mph && ahead.away <= Math.max(then.away, ahead.mph < now ? warning(now, ahead.mph) : 0)) return ahead;
+  const lower = limits.find((l) => l.s > front && l.mph < then.mph && l.s - front <= Math.max(then.away, l.mph < now ? warning(now, l.mph) : 0));
+  if (lower) return { mph: lower.mph, away: lower.s - front, clearing: false };
   return then;
 }

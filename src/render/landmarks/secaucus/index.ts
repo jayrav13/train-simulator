@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import type { Landmark } from '..';
 import { stepwise, type Making } from '../../geometry';
 import type { WorldData } from '../../load';
-import { furniture } from './furniture';
+import { close, furniture } from './furniture';
 import { greeter } from './greeting';
 import { lookOf, type Look } from './look';
 import { CLOCKS, shell, SOLIDS } from './shell';
-import { at, place, toLocal, toRoute, tracksOf } from './site';
+import { at, LEVEL, place, PLAN, toLocal, toRoute, tracksOf } from './site';
 import { topOf, upper } from './upper';
 
 /** The departure boards run, and the clocks are set, while the camera is within this distance, m */
@@ -62,7 +62,13 @@ export function make(data: WorldData): Landmark {
         return u > -12 && u < 299 && v > -70 && v < 80 && !(b.kind === 'roof' && b.p.length > 20);
       },
     },
-    sight: { buildings: SOLIDS.map(({ p, z, top }) => ({ p: p.map(([u, v]) => toRoute(u, v)), z, top })), decks: [], blocks: [] },
+    sight: {
+      buildings: SOLIDS.map(({ p, z, top }, i) => ({ p: p.map(([u, v]) => toRoute(u, v)), z: i ? z : z, top })),
+      // The chase view goes in below the building with the train, as under a bridge.
+      decks: [{ kind: 'road', depth: LEVEL.floor - LEVEL.soffit, sections: [PLAN.face, PLAN.end].map((u) => [...toRoute(u, PLAN.south), ...toRoute(u, PLAN.north), LEVEL.floor] as [number, number, number, number, number]) }],
+      blocks: [],
+      close: close(tracks),
+    },
     parts: [
       part(4000, (l) => shell(l, height(150))), part(3000, (l) => upper(l, tracks)), part(1500, (l) => furniture(l, tracks)), part(1500, clocks),
     ],

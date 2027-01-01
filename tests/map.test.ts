@@ -279,6 +279,14 @@ it('begins a name beside the train, not under it', () => {
   expect(start([30, 95])).toBe(51);
 });
 
+it('breaks a name that would begin under the train into two lines instead', () => {
+  for (const [name, at] of [['Mountain View', 50], ['Redwood City', 60], ['New York Penn Station', 60]] as const) {
+    const [n] = placeNames(exact, [{ name, x: at, y: 100, kind: 'next', note: '', rank: 110 }], { width: 174, top: 6, bottom: 260, train: [at + 14, 100] }, false);
+    expect(n.right && n.x, name).toBe(at + 28);
+    expect(n.lines, name).toHaveLength(2);
+  }
+});
+
 it('breaks a long name into two lines of about the same length', () => {
   const font = '600 13px x';
   expect(wrap(measure, 'South San Francisco', 90, font).lines).toEqual(['South San', 'Francisco']);

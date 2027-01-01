@@ -75,8 +75,8 @@ export function placeNames(measure: Measure, dots: Dot[], { width, top, bottom, 
     const line = main ? 17 : 15;
     const gap = main ? 14 : 11;
     const below = dot.note ? measure(dot.note, NOTE.font) : 0;
-    const fit = (right: boolean) => {
-      const room = (right ? width - dot.x : dot.x) - gap - EDGE;
+    const fit = (right: boolean, aside = 0) => {
+      const room = (right ? width - dot.x : dot.x) - gap - EDGE - aside;
       let text = tight ? wrap(measure, brief(dot.name), Infinity, font) : wrap(measure, dot.name, room, font);
       if (text.wide > room) text = wrap(measure, brief(dot.name), room, font);
       const wide = Math.max(text.wide, below);
@@ -84,9 +84,11 @@ export function placeNames(measure: Measure, dots: Dot[], { width, top, bottom, 
     };
     // Without the train in it, as the side would change while that goes by.
     const [first, other] = [fit(dot.x < width * 0.58), fit(dot.x >= width * 0.58)];
-    const { right, text, wide } = first.spare >= 0 || first.spare >= other.spare ? first : other;
-    const beyond = Math.abs(ty - dot.y) < 16 ? (tx - dot.x) * (right ? 1 : -1) : 0;
-    const off = gap + clamp(beyond, 0, 14);
+    const { right, ...wish } = first.spare >= 0 || first.spare >= other.spare ? first : other;
+    const beyond = Math.abs(ty - dot.y) < 16 ? clamp((tx - dot.x) * (right ? 1 : -1), 0, 14) : 0;
+    const off = gap + beyond;
+    // In two lines rather than below the train
+    const { text, wide } = beyond > wish.spare ? fit(right, beyond) : wish;
     const x = right ? clamp(dot.x + off, EDGE, Math.max(width - EDGE - wide, EDGE)) : clamp(dot.x - off, Math.min(EDGE + wide, width - EDGE), width - EDGE);
     // The main ones go further from their dot, and in the end without what is said below them.
     const tries: [string, number[]][] = [[dot.note, CLOSE]];

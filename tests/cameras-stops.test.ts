@@ -41,12 +41,14 @@ describe.each(REGIONS)('cameras at every stop of $name', ({ id }) => {
     return { route, cameras, hands, step };
   }
 
-  it.each(['north', 'south'] as Direction[])('camera 3 shows the locomotive going %s, chosen there or before', (way) => {
+  // In parts, as all of New Jersey in one test takes longer than a test may on a slow computer
+  const PARTS = [0, 1, 2, 3];
+  it.each(PARTS.flatMap((part) => [['north', part], ['south', part]] as [Direction, number][]))('camera 3 shows the locomotive going %s, chosen there or before, part %i', (way, part) => {
     const faults: string[] = [];
     const { stations, signals } = routeFor(file, way).data;
     // A signal holds a train a little before it.
     const held = signals.map((g) => ({ name: `signal at ${g.s.toFixed(0)}`, mark: g.s - 15 })).filter(({ mark }) => mark > 30);
-    for (const { name, mark } of [...stations, ...held]) {
+    for (const { name, mark } of [...stations, ...held].filter((_, i) => i % PARTS.length === part)) {
       for (const from of [mark, Math.max(mark - 1500, 60)]) {
         const { route, cameras, step } = beside(way);
         cameras.mode = 'trackside';

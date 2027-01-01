@@ -10,6 +10,9 @@ export type Measure = (text: string, font: string) => number;
 /** Without the words that are not needed to tell stations apart, for where there is little room */
 export const brief = (name: string) => name.replace(' Station', '').replace(' Liberty', '').replace(' Junction', ' Jct').replace('San Jose ', '');
 
+/** Where the train goes, as short as the title of the map needs it */
+export const title = (name: string) => brief(name).replace('South San ', 'S San ').replace(' Avenue', ' Ave');
+
 export interface Lines { lines: string[]; wide: number }
 
 /** A text on one line, or on two of about the same length if it is wider than this. */
@@ -49,6 +52,9 @@ export const named = (y: number, height: number) => y > 4 && y < height;
 export const isMain = (kind: Kind) => kind === 'here' || kind === 'next';
 export const NOTE = { font: `500 12px ${FONT}`, line: 15 };
 
+/** Kept free between a name and the edge of the map, px */
+export const EDGE = 6;
+
 /** How far a name may be moved from the middle of its dot, best first */
 const both = (...all: number[]) => all.flatMap((d) => (d ? [d, -d] : [0]));
 const CLOSE = both(0, 3, 6, 9, 12, 16, 20);
@@ -58,7 +64,8 @@ const ALONE = both(0, 5, 10, 15, 20, 26, 33);
 /**
  * Places the most important names first. One that finds no room is left out, and its dot stays. The next stop has the
  * highest rank, so it always finds room. With `tight`, every name is short and on one line. A name beside the train
- * begins to the side of it.
+ * begins to the side of it. Names stand on the right, or on the left where there is no room for them, and never leave
+ * the map: where neither side has room, as at a dot near the edge, they begin at the edge instead.
  */
 export function placeNames(measure: Measure, dots: Dot[], { width, top, bottom, train: [tx, ty] }: Room, tight: boolean): Name[] {
   const placed: Name[] = [];
@@ -66,12 +73,23 @@ export function placeNames(measure: Measure, dots: Dot[], { width, top, bottom, 
     const main = isMain(dot.kind);
     const font = main ? `700 15px ${FONT}` : `600 13px ${FONT}`;
     const line = main ? 17 : 15;
-    const right = dot.x < width * 0.58;
-    const beyond = Math.abs(ty - dot.y) < 16 ? (tx - dot.x) * (right ? 1 : -1) : 0;
-    const off = (main ? 14 : 11) + clamp(beyond, 0, 14);
-    const room = (right ? width - dot.x : dot.x) - off - 6;
-    let text = tight ? wrap(measure, brief(dot.name), Infinity, font) : wrap(measure, dot.name, room, font);
-    if (text.wide > room) text = wrap(measure, brief(dot.name), room, font);
+    const gap = main ? 14 : 11;
+    const below = dot.note ? measure(dot.note, NOTE.font) : 0;
+    const fit = (right: boolean, aside = 0) => {
+      const room = (right ? width - dot.x : dot.x) - gap - EDGE - aside;
+      let text = tight ? wrap(measure, brief(dot.name), Infinity, font) : wrap(measure, dot.name, room, font);
+      if (text.wide > room) text = wrap(measure, brief(dot.name), room, font);
+      const wide = Math.max(text.wide, below);
+      return { right, text, wide, spare: room - wide };
+    };
+    // Without the train in it, as the side would change while that goes by.
+    const [first, other] = [fit(dot.x < width * 0.58), fit(dot.x >= width * 0.58)];
+    const { right, ...wish } = first.spare >= 0 || first.spare >= other.spare ? first : other;
+    const beyond = Math.abs(ty - dot.y) < 16 ? clamp((tx - dot.x) * (right ? 1 : -1), 0, 14) : 0;
+    const off = gap + beyond;
+    // In two lines rather than below the train
+    const { text, wide } = beyond > wish.spare ? fit(right, beyond) : wish;
+    const x = right ? clamp(dot.x + off, EDGE, Math.max(width - EDGE - wide, EDGE)) : clamp(dot.x - off, Math.min(EDGE + wide, width - EDGE), width - EDGE);
     // The main ones go further from their dot, and in the end without what is said below them.
     const tries: [string, number[]][] = [[dot.note, CLOSE]];
     if (main) tries.push([dot.note, FAR], ['', ALONE]);
@@ -82,7 +100,7 @@ export function placeNames(measure: Measure, dots: Dot[], { width, top, bottom, 
       // In the same order as their dots
       const free = placed.every((p) => (dot.y <= p.dot.y && t + high + 2 <= p.top) || (dot.y >= p.dot.y && t >= p.bottom + 2));
       if (!free) continue;
-      placed.push({ dot, lines: text.lines, note, font, line, x: dot.x + (right ? off : -off), right, top: t, bottom: t + high, wide: text.wide });
+      placed.push({ dot, lines: text.lines, note, font, line, x, right, top: t, bottom: t + high, wide: note ? wide : text.wide });
       break search;
     }
   }

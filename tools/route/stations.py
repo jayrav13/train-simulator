@@ -430,11 +430,13 @@ def boards(p, stops, solid):
     first coach for the view from behind, and others between. [x, y, angle across, width, lower edge, and how far it is from
     there up to the roof it hangs from, or down to the ground beside a platform]. `stops` are places on the tracks: that past
     a stopped train, and that beside it."""
-    want, past = [], []
+    want, goals = [], []
     for ahead, beside in stops:
         v, w = (p.line.project(Point(q)) for q in (ahead, beside))
         if p.start - 30 < v < p.end + 30 and Point(ahead).distance(p.shape) < 45:
-            (want if p.start + 2 < v < p.end - 2 else past).append(v)
+            goals.append((v, 1 if v > w else -1))
+            if p.start + 2 < v < p.end - 2:
+                want.append(v)
             want.append(min(max(w, p.start + 2), p.end - 2))
     at = []
     for v in want:
@@ -445,8 +447,8 @@ def boards(p, stops, solid):
         n = int(np.ceil((b - a) / BOARDS))
         at = at + [a + (b - a) * k / n for k in range(1, n)]
 
-    def place(v, edge):
-        """One that is as far along as `v`, and across the platform as at `edge`"""
+    def place(v, edge, widest=BOARD[0], side=0):
+        """One that is as far along as `v`, and across the platform as at `edge`: in the middle of an island, or to one side"""
         c = p.across(edge)
         if c is None:
             return False
@@ -454,10 +456,10 @@ def boards(p, stops, solid):
         q, d, n = p.frame(v)
         # It may reach out over the back, but not towards a track.
         from_, to = (w for w in (a + (BOARD_BACK if low else -0.5), b - (BOARD_BACK if high else -0.5)))
-        wide = min(BOARD[0], to - from_)
+        wide = min(widest, to - from_)
         if wide < 1.1:
             return False
-        o = from_ + wide / 2 if low and not high else to - wide / 2 if high and not low else (a + b) / 2
+        o = from_ + wide / 2 if low and not high else to - wide / 2 if high and not low else (a + b) / 2 + side * (to - from_ - wide) / 2
         at_, angle = q + n * o, float(np.arctan2(*n[::-1]))
         shape = rectangle(*at_, angle, wide, 0.3)
         if p.rails.distance(shape) < 2.3 or not p.free(shape, 0.1) or any(s.distance(shape) < 0.2 for s in solid):
@@ -477,12 +479,18 @@ def boards(p, stops, solid):
         p.taken.append(shape.buffer(0.1))
         return True
 
+    near = [k * sign for k in range(0, 11, 2) for sign in (1, -1)]
+    tries = [(k, wide, side) for wide, side in ((BOARD[0], 0), (2.2, 0), (2.2, 1), (2.2, -1), (1.7, 1), (1.7, -1)) for k in near]
     for v in sorted(at):
-        any(place(v + k, v + k) for k in (0, 2, -2, 4, -4, 6, -6, 8, -8) if p.start < v + k < p.end)
-    for v in past:
-        end = p.end - 2 if v > p.end - 2 else p.start + 2
-        if not any(abs(v - p.line.project(Point(b[:2]))) < 4 for b in p.out.get("boards", [])):
-            any(place(w, end) for w in (v, v - np.sign(v - end) * 3, v + 3 * np.sign(v - end)) if abs(w - end) > 3)
+        any(place(v + k, v + k, wide, side) for k, wide, side in tries if p.start < v + k < p.end)
+    for v, way in goals:
+        there = [(p.line.project(Point(b[:2])) - v) * way for b in p.out.get("boards", [])]
+        if any(-6 < o < 15 for o in there):
+            continue
+        # Beyond the end of the platform, as long as the name can still be read there
+        end = p.end - 2 if way > 0 else p.start + 2
+        beyond = [w for k in (0, -3, 3, 6, 9, 12, 15) if 3 < ((w := v + k * way) - end) * way < 25]
+        any(place(w, end) for w in beyond)
 
 
 def furniture(p):

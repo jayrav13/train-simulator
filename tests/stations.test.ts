@@ -1,15 +1,44 @@
 import { describe, expect, it, vi } from 'vitest';
 import { REGIONS } from '../src/regions';
 import { routeFor, type Platform } from '../src/route-file';
+import { clear as clearFrom, EYE } from '../src/render/cab/plan';
 import { BOARD } from '../src/render/textures';
 import { readRegion } from './world';
+
+/** From the middle of the locomotive to its nose, m */
+const NOSE = 10.16;
 
 vi.setConfig({ testTimeout: 60_000 });
 
 /** These stations are made by hand, with boards of their own, or stand in a hall below ground. */
 const BY_HAND = ['secaucus', 'newark-penn', 'new-york-penn', 'new-brunswick'];
-/** Places where no board can be read, each for a reason found by looking */
-const NOT_READ: string[] = [];
+/**
+ * Where no board can be read. At Broadway the train going north stands at a platform between the tracks that is too narrow
+ * for one. At the others the platform ends just ahead of the train, above a high bank: the name is read while rolling in.
+ */
+const NOT_READ: Record<string, string[]> = {
+  'new-jersey': ['rahway north cab standing', 'linden north cab standing', 'north-elizabeth north cab standing'],
+  maryland: [],
+  'bay-area': ['broadway north cab standing'],
+};
+
+/** Where a place right of the track, above the rails and ahead of the nose is on the screen, and how many points a metre takes there, if it is in the picture */
+const shown = (right: number, up: number, ahead: number, scale: number) => {
+  const [at, above] = [(right / ahead) * scale, (up / ahead) * scale];
+  return ahead > 3 && Math.abs(at) < 590 && Math.abs(above) < 365 ? { at, scale: scale / ahead } : undefined;
+};
+/** Camera 2, in the driver's seat */
+const cab = (right: number, up: number, ahead: number) => {
+  const [r, u, a] = [right - EYE[0], up - EYE[1], ahead + NOSE - EYE[2]];
+  return a > 3 && clearFrom(r / a, u / a) ? shown(r, u, a, 375 / Math.tan(Math.PI / 6)) : undefined;
+};
+/** Camera 1 as it stands at first: to the right behind the locomotive, which it looks at */
+const behind = (right: number, up: number, ahead: number) => {
+  const [yaw, pitch, far] = [0.35, 0.22, 38];
+  const [r, u, a] = [right - far * Math.cos(pitch) * Math.sin(yaw), up - 2.5 - far * Math.sin(pitch), ahead + NOSE + far * Math.cos(pitch) * Math.cos(yaw)];
+  const [side, level] = [r * Math.cos(yaw) + a * Math.sin(yaw), a * Math.cos(yaw) - r * Math.sin(yaw)];
+  return shown(side, u * Math.cos(pitch) + level * Math.sin(pitch), level * Math.cos(pitch) - u * Math.sin(pitch), 375 / Math.tan((25 * Math.PI) / 180));
+};
 
 describe.each(REGIONS)('stations of $name', ({ id }) => {
   const { file, line, squares, buried } = readRegion(id);
@@ -33,31 +62,33 @@ describe.each(REGIONS)('stations of $name', ({ id }) => {
     }
   });
 
-  it('a name can be read from the cab at every stop, or while rolling in', () => {
+  it('a name can be read at every stop, standing and rolling in, from the cab and from behind', () => {
     const unread: string[] = [];
     for (const way of ['north', 'south'] as const) {
       const route = routeFor(file, way);
-      for (const s of file.directions[way].stations) {
-        if (BY_HAND.includes(s.id)) continue;
-        const boards = platforms.filter((p) => p.name === s.name).flatMap((p) => p.boards ?? []);
-        // From the stop back to where the nose comes along the platform
-        const read = [0, 20, 40, 60, 90].some((back) => {
-          const [a, b] = [route.position(s.mark - back), route.position(s.mark - back + 12)];
+      for (const stop of file.directions[way].stations) {
+        if (BY_HAND.includes(stop.id)) continue;
+        const boards = platforms.filter((p) => p.name === stop.name).flatMap((p) => p.boards ?? []);
+        /** Whether one is large enough for a view from the train with its nose at `s`: 60 x 12 points on a picture of 1200 x 750 */
+        const read = (view: typeof cab, s: number) => {
+          const [a, b] = [route.position(s), route.position(s + 12)];
           const long = Math.hypot(b.x - a.x, b.y - a.y);
           const [fx, fy] = [(b.x - a.x) / long, (b.y - a.y) / long];
           return boards.some((board) => {
-            // Camera 2: 60 degrees high on a picture of 1200 x 750 points
-            const seen = ends(board).map(([x, y]) => [(x - a.x) * fx + (y - a.y) * fy, (x - a.x) * fy - (y - a.y) * fx]);
-            if (seen.some(([ahead]) => ahead < 3)) return false;
-            const [u, v] = seen.map(([ahead, side]) => (649.5 * side) / ahead);
-            const tall = (649.5 * (board[3] / BOARD)) / Math.min(seen[0][0], seen[1][0]);
-            return Math.max(Math.abs(u), Math.abs(v)) < 590 && Math.abs(u - v) >= 60 && tall >= 12;
+            const tall = board[3] / BOARD;
+            const seen = ends(board).map(([x, y]) => view((x - a.x) * fy - (y - a.y) * fx, board[4] + tall / 2 - a.z, (x - a.x) * fx + (y - a.y) * fy));
+            if (!seen[0] || !seen[1]) return false;
+            return Math.abs(seen[0].at - seen[1].at) >= 60 && tall * Math.min(seen[0].scale, seen[1].scale) >= 12;
           });
-        });
-        if (!read) unread.push(`${s.id} ${way}`);
+        };
+        const rolling = [5, 10, 15, 30, 45, 60, 75, 90].map((back) => stop.mark - back);
+        for (const [name, view] of [['cab', cab], ['behind', behind]] as const) {
+          if (!read(view, stop.mark)) unread.push(`${stop.id} ${way} ${name} standing`);
+          if (!rolling.some((s) => read(view, s))) unread.push(`${stop.id} ${way} ${name} rolling in`);
+        }
       }
     }
-    expect(unread).toEqual(NOT_READ.filter((n) => file.directions.north.stations.some((s) => n.startsWith(s.id))));
+    expect(unread).toEqual(NOT_READ[id]);
   });
 
   it('warning strips lie only along edges beside a track', () => {
@@ -70,12 +101,19 @@ describe.each(REGIONS)('stations of $name', ({ id }) => {
   });
 
   it('no bridge lies on a platform', () => {
-    const floors = platforms.flatMap((p) => p.top.map((t) => ({ name: p.name, x: t.reduce((a, q) => a + q[0], 0) / t.length, y: t.reduce((a, q) => a + q[1], 0) / t.length, z: t.reduce((a, q) => a + q[2], 0) / t.length + high })));
+    const inside = (x: number, y: number, p: [number, number][]) => p.reduce((odd, [x0, y0], i) => {
+      const [x1, y1] = p[(i + 1) % p.length];
+      return y0 > y !== y1 > y && x < x0 + ((y - y0) / (y1 - y0)) * (x1 - x0) ? !odd : odd;
+    }, false);
     for (const d of squares.flatMap((s) => s.decks)) {
       if (d.kind === 'rail') continue; // the line's own, which carries the platform
       for (const [lx, ly, rx, ry, z] of d.sections) {
         const [x, y] = [(lx + rx) / 2, (ly + ry) / 2];
-        for (const f of floors) if (Math.hypot(f.x - x, f.y - y) < 3) expect(Math.abs(z - f.z) > 2 || z < f.z - 1, `${f.name}: bridge at ${z}, floor at ${f.z}`).toBe(true);
+        for (const p of platforms) {
+          if (!inside(x, y, p.p)) continue;
+          const floor = Math.max(...p.top.flat().map((q) => q[2])) + high;
+          expect(z > floor + 2 || z < floor - 1, `${p.name}: bridge at ${z}, floor at ${floor}`).toBe(true);
+        }
       }
     }
   });

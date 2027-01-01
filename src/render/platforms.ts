@@ -53,10 +53,16 @@ export function platforms(file: RouteFile): (square: Square) => Making {
       for (const w of p.wells ?? []) well(w, slab, small);
       yield;
       for (const r of p.rails ?? []) railing(r, small);
+      small.tint = new THREE.Color(PAINT.steel);
+      for (const [x, y, angle, z] of p.benches ?? []) for (const a of [-0.7, 0.7]) {
+        const [u, v] = [x + Math.cos(angle) * a, y + Math.sin(angle) * a];
+        small.post(u, v, angle, 0.06, 0.46, z, z + 0.42);
+        small.post(u, v, angle, 0.06, 0.07, z + 0.42, z + 0.84);
+      }
       small.tint = new THREE.Color(PAINT.bench);
       for (const [x, y, angle, z] of p.benches ?? []) {
-        small.post(x, y, angle, 1.8, 0.5, z + 0.4, z + 0.47);
-        small.post(x, y, angle, 1.7, 0.08, z, z + 0.9);
+        small.post(x, y, angle, 1.8, 0.56, z + 0.42, z + 0.47);
+        small.post(x, y, angle, 1.8, 0.05, z + 0.6, z + 0.85);
       }
       for (const [x, y, angle, z] of p.lamps ?? []) lamps.push(new THREE.Matrix4().makeRotationY(angle).setPosition(x, z, -y));
       if (p.boards) {
@@ -226,7 +232,7 @@ function flight({ p, w, ramp, open }: NonNullable<Platform['flights']>[number], 
       const [from, to] = ramp ? [z0, z1] : [mix(z0, z1, (k + 1) / n), mix(z0, z1, (k + 1) / n)];
       const long = Math.hypot(l1[0] - l0[0], l1[1] - l0[1]);
       slab.quad(at(r0, from), at(r1, to), at(l1, to), at(l0, from), [0, 0, long / 3, w / 3]);
-      if (!ramp && z0 > z1) slab.quad(at(l0, from), at(r0, from), at(r0, l0[2]), at(l0, l0[2]), [0, 0, w / 3, 0.06]);
+      if (!ramp && z0 > z1) slab.quad(at(r0, from), at(l0, from), at(l0, l0[2]), at(r0, l0[2]), [0, 0, w / 3, 0.06]);
       const [b0, b1] = open ? [l0[2] - 0.45, l1[2] - 0.45] : [foot, foot];
       slab.quad(at(r0, b0), at(r1, b1), at(r1, to), at(r0, from), [0, 0, long / 3, (from - b0) / 3]);
       slab.quad(at(l1, b1), at(l0, b0), at(l0, from), at(l1, to), [0, 0, long / 3, (from - b0) / 3]);
@@ -257,7 +263,7 @@ function well({ p, w, deep }: NonNullable<Platform['wells']>[number], slab: Buil
       const [above, down] = [Math.min((step / n) * deep, deep), Math.min(((step + 1) / n) * deep, deep)];
       slab.tint = shade(down);
       slab.quad(at(r0, down), at(r1, down), at(l1, down), at(l0, down), [0, 0, 0.1, w / 3]);
-      if (down > above) slab.quad(at(l0, down), at(r0, down), at(r0, above), at(l0, above), [0, 0, w / 3, 0.06]);
+      if (down > above) slab.quad(at(r0, down), at(l0, down), at(l0, above), at(r0, above), [0, 0, w / 3, 0.06]);
       slab.tint = shade(down * 0.6);
       slab.quad(at(l0, down), at(l1, down), at(l1, 0), at(l0, 0), [0, 0, 0.1, down / 3]);
       slab.quad(at(r1, down), at(r0, down), at(r0, 0), at(r1, 0), [0, 0, 0.1, down / 3]);

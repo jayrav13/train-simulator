@@ -61,6 +61,22 @@ def resample(p, step):
     return np.column_stack([np.interp(at, s, p[:, k]) for k in (0, 1)]), at
 
 
+def spaced(p, step, loose=0.0):
+    """Like `resample`, but begun anew wherever the line enters another square of 1 km, and straightened there by up to
+    `loose`. So a change in one place moves no points further along, and other squares stay as they were."""
+    line = LineString(p)
+    lo, hi = np.floor(np.min(p, 0) / 1000), np.ceil(np.max(p, 0) / 1000)
+    grid = [LineString([(x * 1000, lo[1] * 1000 - 1), (x * 1000, hi[1] * 1000 + 1)]) for x in np.arange(lo[0], hi[0] + 1)]
+    grid += [LineString([(lo[0] * 1000 - 1, y * 1000), (hi[0] * 1000 + 1, y * 1000)]) for y in np.arange(lo[1], hi[1] + 1)]
+    met = line.intersection(unary_union(grid))
+    cuts = [0.0]
+    for s in sorted(line.project(g.representative_point()) for g in getattr(met, "geoms", [met]) if not g.is_empty):
+        if s - cuts[-1] > step and line.length - s > step:
+            cuts.append(s)
+    parts = [resample(np.array(substring(line, a, b).simplify(loose).coords), step)[0] for a, b in zip(cuts, [*cuts[1:], line.length])]
+    return np.vstack([*[q[:-1] for q in parts[:-1]], parts[-1]])
+
+
 def slab(xy, z, half, kind, depth, **more):
     """A deck as cross-sections: left x, y, right x, y, top height."""
     n = left(unit(np.gradient(xy, axis=0)))
@@ -958,7 +974,7 @@ def bare(masts, wired, tracks, ended, until):
 
 def fences(lines, solid, bridges, painted, ground):
     """Fences along both edges of the railway. Where a street comes closer than that, they stand between it and the track."""
-    edge = unary_union([x.buffer(FENCE) for x in lines]).simplify(0.3)
+    edge = unary_union([x.buffer(FENCE) for x in lines])
     ends = unary_union([Point(x.coords[i]).buffer(30) for x in lines for i in (0, -1)])
     rails = unary_union(lines)
     shapely.prepare(rails)
@@ -966,7 +982,7 @@ def fences(lines, solid, bridges, painted, ground):
     tree = STRtree(paved)
     rows = []
     for g in getattr(edge, "geoms", [edge]):
-        xy, _ = resample(np.array(g.exterior.coords), 3)
+        xy = spaced(np.array(g.exterior.coords), 3, 0.3)
         # Straight out from the nearest track, up to the first street on the way
         out = shapely.shortest_line(rails, points(xy))
         foot = shapely.get_coordinates(out).reshape(-1, 2, 2)[:, 0]
@@ -987,7 +1003,7 @@ def fences(lines, solid, bridges, painted, ground):
     for g in getattr(path, "geoms", [path]):
         if g.length < 12:
             continue
-        xy, _ = resample(np.array(g.coords), 6)
+        xy = spaced(np.array(g.coords), 6)
         out.append(np.column_stack([xy, ground(*xy.T)]).round(2).tolist())
     return out
 

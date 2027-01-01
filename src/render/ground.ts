@@ -101,7 +101,7 @@ function grid(shared: Layouts, nx: number, ny: number, cell: number, heights: Fl
 }
 
 /** The ground with some of its squares replaced by pieces, which are low on one side of a wall and high on the other */
-function walled(g: THREE.BufferGeometry, n: number, cell: number, pieces: number[][]) {
+function* walled(g: THREE.BufferGeometry, n: number, cell: number, pieces: number[][]): Generator<undefined, THREE.BufferGeometry> {
   const whole = (a: string) => g.getAttribute(a).array as Float32Array;
   const heights = whole('position');
   // Triangles and texture coordinates are made anew, as those that chunks share are forgotten once the graphics card has them.
@@ -114,6 +114,7 @@ function walled(g: THREE.BufferGeometry, n: number, cell: number, pieces: number
   const near: number[] = [];
   let kept = 0;
   for (let i = 0; i < all.length; i += 6) {
+    if (i % 90_000 === 0) yield;
     if (gone.has(all[i])) continue;
     all.copyWithin(kept, i, i + 6);
     kept += 6;
@@ -121,7 +122,9 @@ function walled(g: THREE.BufferGeometry, n: number, cell: number, pieces: number
     if (beside.has(at) || beside.has(at + 1) || beside.has(at + n) || beside.has(at + n + 1)) for (let k = kept - 6; k < kept; k++) near.push(all[k]);
   }
   const [pos, uv]: number[][] = [[], []];
-  for (const piece of pieces) {
+  for (const [k, piece] of pieces.entries()) {
+    // A chunk by a yard can have well over a thousand.
+    if (k % 300 === 0) yield;
     const [i, j] = piece;
     const own = new Map<string, number>();
     const at = ([x, y, z]: [number, number, number]) => {
@@ -140,6 +143,7 @@ function walled(g: THREE.BufferGeometry, n: number, cell: number, pieces: number
     };
     for (const t of split(corners(piece))) index.push(...t.map(at));
   }
+  yield;
   const joined = (a: Float32Array, more: ArrayLike<number>) => { const out = new Float32Array(a.length + more.length); out.set(a); out.set(more, a.length); return out; };
   const position = joined(heights, pos);
   const normal = joined(whole('normal'), new Float32Array(pos.length));
@@ -451,7 +455,7 @@ export class Ground {
       const [x0, y0] = [c.centre.x - this.size / 2, -c.centre.z - this.size / 2];
       const cut = square.cuts?.find(([x, y]) => `${x}_${y}` === key);
       const whole = grid(this.layouts, n, n, c.cell, heights);
-      const mesh = new THREE.Mesh(this.opened(cut ? walled(whole, n, c.cell, cut[2]) : whole, n, x0, y0), c.material);
+      const mesh = new THREE.Mesh(this.opened(cut ? yield* walled(whole, n, c.cell, cut[2]) : whole, n, x0, y0), c.material);
       mesh.position.set(c.centre.x - this.size / 2, 0, c.centre.z + this.size / 2);
       mesh.receiveShadow = true;
       // Only once it is in the scene, as it may wait outside for its programs: there would be a hole until then.

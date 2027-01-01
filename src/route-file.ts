@@ -126,8 +126,8 @@ export interface Building {
   p: [number, number][];
   z: number;
   top: number;
-  /** A `roof` is open below, on posts */
-  kind: 'house' | 'commercial' | 'industrial' | 'shed' | 'roof';
+  /** A `roof` is open below, on posts; a `tank` has no windows */
+  kind: 'house' | 'commercial' | 'industrial' | 'shed' | 'roof' | 'tank';
   /** Set on what stands over the line, so that its underside shows */
   over?: 1;
   /** Doors where a side track runs in: x, y, foot, angle of the wall, height */

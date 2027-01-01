@@ -18,6 +18,9 @@ export interface Region extends Network {
     signals: string;
     wires: string;
     missing: string;
+    /** Of buildings that come from another source than the map */
+    buildings?: string;
+    buildingCredit?: string;
     owners: string;
   };
 }

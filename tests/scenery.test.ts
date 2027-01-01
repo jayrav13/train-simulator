@@ -253,6 +253,14 @@ describe.each(REGIONS)('$name', ({ id }) => {
       expect(metres).toBeGreaterThan(20_000);
     });
 
+    it.runIf(id === 'new-jersey')('buildings with a courtyard are there, and not a block in the courtyard', () => {
+      // From USA Structures, which gives the courtyards as outlines of their own: 147 by 86 m around one of 2,300 m2, by Newark
+      const [x, y] = [50455, 57801];
+      const near = squares.flatMap((s) => s.buildings).filter((b) => b.p.some(([u, v]) => Math.hypot(u - x, v - y) < 95));
+      const size = (p: [number, number][]) => Math.abs(p.reduce((sum, a, i) => sum + a[0] * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * a[1], 0)) / 2;
+      expect(Math.max(...near.map((b) => size(b.p)))).toBeGreaterThan(12_000);
+    });
+
     it('only low buildings have the walls of a warehouse', () => {
       // Their foundations reach 1 m into the ground. From four floors up, buildings have windows on each.
       for (const b of squares.flatMap((s) => s.buildings)) if (b.kind === 'industrial') expect(b.top - b.z - 1).toBeLessThan(14.25);

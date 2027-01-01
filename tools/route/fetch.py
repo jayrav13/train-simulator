@@ -1,5 +1,6 @@
 """Download raw route data into .cache/route. Files already cached are skipped."""
 
+import json
 import sys
 import time
 import urllib.error
@@ -12,7 +13,7 @@ import tifffile
 from PIL import Image
 from scipy.ndimage import binary_dilation, label
 
-from config import BBOX_LL, CACHE, COARSE_BOUNDS, COARSE_RES, CONF, CRS, DEM_URL, OVERPASS_URL, PHOTO_URL
+from config import BBOX_LL, CACHE, COARSE_BOUNDS, COARSE_RES, CONF, CRS, DEM_URL, OVERPASS_URL, PHOTO_URL, STRUCTURES_URL
 
 QUERY = """[out:json][timeout:90];
 way["railway"="rail"]{line}({b})->.t;
@@ -154,6 +155,41 @@ def fetch_streets() -> str:
     q = f"""[out:json][timeout:120];
 way["railway"="rail"]{LINE}({",".join(map(str, BBOX_LL))})->.t;way(around.t:300)["highway"];out body geom;"""
     return save("streets.json", OVERPASS_URL, urllib.parse.urlencode({"data": q}).encode(), (b"{",))
+
+
+def fetch_tanks() -> str:
+    """Storage tanks, silos and gasometers, which the elevation data has as mounds."""
+    q = f"""[out:json][timeout:120];
+way["railway"="rail"]{LINE}({",".join(map(str, BBOX_LL))})->.t;way(around.t:600)["man_made"~"^(storage_tank|silo|gasometer)$"];out body geom;"""
+    return save("tanks.json", OVERPASS_URL, urllib.parse.urlencode({"data": q}).encode(), (b"{",))
+
+
+def fetch_structures(path: list[tuple[float, float]]) -> str:
+    """Outlines of buildings within 400 m of a stretch of the line, given in latitude and longitude, from USA Structures.
+    The service is updated, so our copy is what makes a build repeatable."""
+    name = "structures.json"
+    if (CACHE / name).exists():
+        return f"cached {name}"
+    found: list[dict] = []
+    while True:
+        body = json.loads(get(STRUCTURES_URL, urllib.parse.urlencode({
+            "where": "1=1", "geometry": json.dumps({"paths": [[[b, a] for a, b in path]], "spatialReference": {"wkid": 4326}}),
+            "geometryType": "esriGeometryPolyline", "inSR": 4326, "outSR": 4326, "distance": 400, "units": "esriSRUnit_Meter",
+            "spatialRel": "esriSpatialRelIntersects", "outFields": "BUILD_ID,HEIGHT,OCC_CLS,SOURCE,IMAGE_DATE", "geometryPrecision": 6,
+            "orderByFields": "BUILD_ID", "resultOffset": len(found), "resultRecordCount": 2000, "f": "json"}).encode()))
+        if "features" not in body:
+            raise RuntimeError(f"{name}: unexpected response {str(body)[:200]}")
+        if not body["features"]:
+            # Half a list must not be kept as if it were whole, nor the same page be asked for again and again.
+            raise RuntimeError(f"{name}: an empty answer after {len(found)} outlines")
+        found += body["features"]
+        print(f"{len(found)} outlines", flush=True)
+        if not body.get("exceededTransferLimit"):
+            break
+    tmp = (CACHE / name).with_suffix(".part")
+    tmp.write_text(json.dumps(found, separators=(",", ":")))
+    tmp.rename(CACHE / name)
+    return f"fetched {name} {(CACHE / name).stat().st_size / 1e6:.1f} MB"
 
 
 def fetch_coarse() -> str:

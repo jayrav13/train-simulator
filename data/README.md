@@ -16,3 +16,5 @@ One folder per region, listed in `src/regions.ts`.
 | `wires` | What is particular to the overhead wires here |
 | `missing` | What is not there yet; completes "Not there yet: ..." |
 | `owners` | Railroads this project is not connected with; completes "not connected with ..." |
+| `buildings` | Optional; where buildings come from another source than the map, completes "Most building heights are guesses, except that ..." |
+| `buildingCredit` | Optional; the credit for those |

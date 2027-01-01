@@ -215,6 +215,17 @@ export function surface(square: Square, [kx, ky]: [number, number], file: RouteF
   };
 }
 
+/** Paint that would rise more than this on its length is left out. No street or car park is as steep. */
+const STEEPEST = 0.25;
+/** Lines shorter than this are taken to be as long, as the ground is a little uneven, m */
+const SHORT = 2.8;
+/** Whether paint would stand up as a spike: at a wall one of its corners can lie on top of it. */
+export const spike = (corners: { x: number; y: number; z: number }[]) => {
+  const tops = corners.map((p) => p.y);
+  const length = Math.max(...corners.map((p) => Math.hypot(p.x - corners[0].x, p.z - corners[0].z)));
+  return Math.max(...tops) - Math.min(...tops) > STEEPEST * Math.max(length, SHORT);
+};
+
 /** Lines between lanes, yellow between directions, and crosswalks, laid on the ground. */
 export function markings(file: RouteFile): (square: Square, at: [number, number]) => Making {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 });
@@ -228,6 +239,7 @@ export function markings(file: RouteFile): (square: Square, at: [number, number]
     const quad = (color: THREE.Color, corners: [number, number][]) => {
       const points = corners.map(([x, y]) => { const z = height(x, y); return z === null ? null : toScene(ox + x, oy + y, z + LIFT); });
       if (points.includes(null)) return;
+      if (spike(points as THREE.Vector3[])) return;
       const key = `${Math.floor(corners[0][0] / (size / 2))},${Math.floor(corners[0][1] / (size / 2))}`;
       if (!parts.has(key)) parts.set(key, new Builder());
       const b = parts.get(key)!;

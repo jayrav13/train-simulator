@@ -2,6 +2,7 @@
 on them. Coordinates as in build.py."""
 
 import numpy as np
+import shapely
 from shapely import LineString, Point, STRtree, box, get_num_coordinates, intersects, points, polygons, prepare, unary_union
 
 LANE = 3.4
@@ -13,6 +14,7 @@ CLASS = {"motorway": (3, 5), "trunk": (2, 3), "primary": (2, 2.5), "secondary": 
 NARROW = {"driveway": 3.2, "parking_aisle": 6.0, "alley": 4.5, "drive-through": 3.5}
 WALK = {"footway": 1.8, "path": 1.8, "cycleway": 3.0, "pedestrian": 4.0, "track": 3.0}
 MARKED = {"motorway", "trunk", "primary", "secondary", "tertiary", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"}
+MEDIAN = 4.0  # the halves of a divided road are paved together where no more than this lies between them, m
 SHORTEST = 8.0  # of a marked stretch
 BAY = 2.7  # width of a parking bay, m
 DEEP = 5.5  # and its depth
@@ -82,6 +84,12 @@ def streets(ways, geometry, rails, decks, platforms, crossings, lifted):
             continue
         line = line.difference(pavements) if kind == PATH else line.difference(lifted.get(w["id"], Point()))
         painted += [(kind, width, p) for p in parts(line.difference(keep))]
+    between = medians(known)
+    for line, width, both in between:
+        for i in both:
+            line = line.difference(lifted.get(i, Point()))
+        painted += [(ROAD, width, p) for p in parts(line.difference(keep)) if p.length > SHORTEST]
+    print(f"{len(between)} medians of divided roads paved, {sum(line.length for line, *_ in between) / 1000:.1f} km")
     stripes = STRtree(stripes)
     own = unary_union([c.buffer(1) for c in crossings])
     for i, (w, line, kind, width, lanes) in enumerate(known):
@@ -101,6 +109,30 @@ def streets(ways, geometry, rails, decks, platforms, crossings, lifted):
         marks += [(lanes, int(t.get("oneway") == "yes" or t["highway"] == "motorway"), int(fast), p)
                   for p in parts(line.difference(unary_union(gaps)).difference(keep)) if p.length > SHORTEST]
     return painted, marks, walks
+
+
+def medians(known):
+    """Between the halves of a divided road, mapped as two one-way ones, a strip of changing width would be left bare. A
+    narrow one is paved: lines halfway between the two, each with its width and the ways it lies between."""
+    halves = [(w, line, width) for w, line, kind, width, _ in known if kind == ROAD and w["tags"].get("oneway") == "yes" and w["tags"].get("name")
+              and not w["tags"]["highway"].endswith("_link")]
+    tree, out = STRtree([line for _, line, _ in halves]), []
+    for i, (w, line, width) in enumerate(halves):
+        at = np.arange(0, line.length, 4.0)
+        p = np.array([line.interpolate(v).coords[0] for v in at])
+        for j in tree.query(line.buffer(width + MEDIAN + 6), predicate="intersects"):
+            o, other, wide = halves[j]
+            if j <= i or o["tags"]["name"] != w["tags"]["name"] or len(at) < 3:
+                continue
+            v = shapely.line_locate_point(other, shapely.points(p))
+            q = shapely.get_coordinates(shapely.line_interpolate_point(other, v))
+            ahead = shapely.get_coordinates(shapely.line_interpolate_point(other, np.minimum(v + 2, other.length))) - shapely.get_coordinates(shapely.line_interpolate_point(other, np.maximum(v - 2, 0)))
+            gap = np.hypot(*(p - q).T) - (width + wide) / 2
+            good = (gap > 0) & (gap < MEDIAN) & (v > 0) & (v < other.length) & ((ahead * np.gradient(p, axis=0)).sum(1) < 0)
+            for a, b in np.flatnonzero(np.diff(np.concatenate([[0], good, [0]]))).reshape(-1, 2):
+                if b - a > 2:
+                    out.append((LineString((p[a:b] + q[a:b]) / 2).simplify(0.1), float(gap[a:b].max()) + 1.5, (w["id"], o["id"])))
+    return out
 
 
 def ground(painted):

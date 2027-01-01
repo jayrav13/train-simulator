@@ -3,7 +3,8 @@ import { Cues, sound } from './audio/cues';
 import { Listener } from './audio/mix';
 import { GROUPS, Sounds, type Group } from './audio/sounds';
 import { Keyboard } from './input/keyboard';
-import { Cameras, type CameraMode } from './render/cameras';
+import { Cab } from './render/cab';
+import { Cameras, type CameraMode, NEAR } from './render/cameras';
 import { toScene } from './render/geometry';
 import { installHaze } from './render/haze';
 import { loadRouteFile, loadWorld } from './render/load';
@@ -92,8 +93,12 @@ async function main() {
     log.fault(text);
   });
 
-  const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 12_000);
+  const camera = new THREE.PerspectiveCamera(50, 1, NEAR, 12_000);
   const cameras = new Cameras(camera, renderer.domElement);
+  const cab = new Cab(scene, (o) => picture.compile(o, scene, camera), (e) => {
+    log.fault(`error in cab: ${String(e)}`);
+    console.error('error in cab', e);
+  });
   const hud = new Hud(document.body);
   const signalPanel = new SignalPanel();
   const menus = new Menus();
@@ -454,6 +459,7 @@ async function main() {
     camera.updateProjectionMatrix();
     place?.world.resize(renderer.domElement.height);
     picture.resize();
+    cameras.free = document.querySelector('#desk')!.getBoundingClientRect().top / innerHeight;
   };
   addEventListener('resize', resize);
   resize();
@@ -465,6 +471,8 @@ async function main() {
 
   let last = performance.now();
   let fps = 60;
+  /** The cab is made ready from here on, so that camera 2 has it at once, ms */
+  const idleFrom = last + 15_000;
 
   /** The camera, as the place to listen from */
   const ear = () => {
@@ -517,11 +525,14 @@ async function main() {
       if (sim.traffic) leader.update(clock.owed);
     }
     signals.update();
+    if (!cab.ready && !loading.open && (cameras.mode === 'front' || now > idleFrom)) cab.prepare();
+    cameras.cab = cab.ready;
     cameras.update(train, view, clock.owed, clock.rate);
     const { marker, cues, listener } = run;
     const { world } = place;
     attempt('stop marker', () => marker.update(sim, camera.position));
     attempt('sky', () => sky.update(train.rail, camera.position, train.time, world.depth(camera.position)));
+    attempt('cab', () => { if (cab.update(cameras.mode === 'front' ? view.loco : null, sim, sky.outside, real)) still.wake(); });
     if (world.update(camera.position, cameras.subject, loading.open, sim, attempt)) still.wake();
     const horn = running && keyboard.holding('KeyF');
     hud.update(sim, fps, { horn, bell: run.listener.bell, rate: clock.rate });
@@ -545,7 +556,7 @@ async function main() {
         get world() { return run!.sim; },
         get train() { return run!.sim.train; },
         fit: misfits,
-        cameras, sounds, lineMap, renderer, camera, scene, picture, sky, still,
+        cameras, cab, sounds, lineMap, renderer, camera, scene, picture, sky, still,
         /**
          * Let the scripted driver finish the trip while timing every frame, including the graphics
          * card's work, which the browser's own frame rate hides. Runs `rate` times faster than life,

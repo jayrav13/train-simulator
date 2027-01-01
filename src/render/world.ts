@@ -227,6 +227,9 @@ export class World {
   /** Whether the ground around the last camera position is as sharp as it gets. */
   get sharp() { return this.ground.sharp; }
 
+  /** Whether everything that is ever drawn around a place is there. */
+  whole({ x, z }: THREE.Vector3) { return this.sections.share(x, z) === 1 && this.ground.sharp; }
+
   /** Whether everything is there that a train passing here needs. */
   ready({ x, z }: THREE.Vector3) { return this.sections.share(x, z, NEEDED) === 1; }
 

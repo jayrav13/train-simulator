@@ -1,0 +1,140 @@
+import { expect, it } from 'vitest';
+import { addressOf, sheetOf } from '../tools/agents/camera.mjs';
+import { folderOf, read } from '../tools/agents/health.mjs';
+import { published, verdict } from '../tools/agents/merge.mjs';
+import { chainage, every, MILE, say, trips } from '../tools/agents/places.mjs';
+import { order } from '../tools/agents/queue.mjs';
+import { lines, reviewOf } from '../tools/agents/review.mjs';
+import { keyOf, miles, steps } from '../tools/agents/steps.mjs';
+
+const stations = [
+  { id: 'south-end', name: 'South End', mark: 100 }, { id: 'middle', name: 'Middle', mark: 10_000 },
+  { id: 'middle-park', name: 'Middle Park', mark: 20_000 }, { id: 'san-jose', name: 'San José', mark: 40_000 },
+];
+
+it('finds places as they are written in the lists of roads', () => {
+  expect(chainage('Middle', stations)).toBe(10_000);
+  expect(chainage('san jose', stations)).toBe(40_000);
+  expect(chainage('0.5 mi before Middle Park', stations)).toBeCloseTo(20_000 - MILE / 2);
+  expect(chainage('0.5 mi before Middle Park north, left', stations)).toBeCloseTo(20_000 - MILE / 2);
+  expect(chainage('north 2 mi after middle', stations)).toBeCloseTo(10_000 + 2 * MILE);
+  expect(chainage('s=12345', stations)).toBe(12_345);
+  expect(() => chainage('Nowhere', stations)).toThrow('no station');
+  expect(() => chainage('Mid', stations)).toThrow('more than one');
+});
+
+it('takes pictures every so many metres, with both ends', () => {
+  expect(every(0, 1000, 400).map(Math.round)).toEqual([0, 333, 667, 1000]);
+  expect(every(1000, 0, 500)).toEqual([0, 500, 1000]);
+  expect(every(700, 700, 500)).toEqual([700]);
+  expect(() => every(0, 1000, 0)).toThrow();
+});
+
+it('says where the train is as the game does', () => {
+  expect(say(20_000 - MILE, stations)).toBe('1.00 mi before Middle Park');
+  // A train that stopped a little past the mark is still at the station.
+  expect(say(20_010, stations)).toBe('0.00 mi before Middle Park');
+  expect(say(40_000 + MILE, stations)).toBe('1.00 mi after San José');
+});
+
+it('plans trips that pass every place, and says which cannot be reached', () => {
+  const { trips: all, beyond } = trips([15_000, 50, 10_100, 41_000], stations);
+  // Too close behind Middle to begin there
+  expect(all).toEqual([{ from: 'south-end', to: 'middle-park', places: [10_100, 15_000] }]);
+  expect(beyond).toEqual([50, 41_000]);
+  expect(trips([19_000], stations).trips[0]).toMatchObject({ from: 'middle', to: 'san-jose' });
+  expect(trips([40_000], stations).trips[0]).toMatchObject({ from: 'middle-park', to: 'san-jose' });
+  const many = Array.from({ length: 30 }, (_, i) => 11_000 + i * 100);
+  const split = trips(many, stations, 3).trips;
+  expect(split.every((t) => t.places.length <= 4)).toBe(true);
+  expect(split.flatMap((t) => t.places)).toEqual(many);
+});
+
+it('lets the oldest living one use the browser', () => {
+  const living = (pid) => pid !== 7;
+  expect(order(['300-5', '100-7', '200-9'], living)).toEqual({ next: '200-9', dead: ['100-7'] });
+  // A ticket of 0 goes first.
+  expect(order(['300-5', '0-11', '200-9'], living).next).toBe('0-11');
+  expect(order(['.DS_Store'], living)).toEqual({ next: undefined, dead: [] });
+});
+
+it('knows the address of a port, and names pictures on a sheet safely', () => {
+  expect(addressOf('5199')).toBe('http://localhost:5199/train-simulator/');
+  expect(addressOf('https://example.com/')).toBe('https://example.com/');
+  expect(sheetOf([{ name: 'a', said: '<b>', data: Buffer.from('x') }], 2)).toContain('a: &#60;b&#62;');
+});
+
+const [own, other] = ['a'.repeat(40), 'b'.repeat(40)];
+const check = (conclusion, startedAt = '1', name = 'check') => ({ name, status: conclusion ? 'COMPLETED' : 'IN_PROGRESS', conclusion, startedAt });
+const answer = (statusCheckRollup, headRefOid = own, state = 'OPEN') => ({ state, headRefOid, statusCheckRollup });
+
+it('merges only when the checks of exactly this commit are green', () => {
+  const does = (a, waited = 100) => verdict(a, own, waited).do;
+  expect(does(answer([check('SUCCESS')]))).toBe('merge');
+  expect(does(answer([check('SUCCESS'), check('SKIPPED', '1', 'other')]))).toBe('merge');
+  expect(does(answer([check('')]))).toBe('wait');
+  expect(does(answer([]))).toBe('wait');
+  expect(does(null)).toBe('wait');
+  expect(does(answer([check('SUCCESS'), check('FAILURE', '1', 'other')]))).toBe('stop');
+  expect(does(answer([check('CANCELLED')]))).toBe('stop');
+  // Repeated: the newest counts, in whichever order they are listed.
+  expect(does(answer([check('SUCCESS', '2'), check('FAILURE', '1')]))).toBe('merge');
+  expect(does(answer([check('SUCCESS', '1'), check('', '2')]))).toBe('wait');
+  // Just after a push GitHub still names the commit before.
+  expect(does(answer([check('SUCCESS')], other), 20)).toBe('wait');
+  expect(does(answer([check('SUCCESS')], other), 90)).toBe('stop');
+  expect(does(answer([check('SUCCESS')], own, 'MERGED'))).toBe('stop');
+});
+
+it('knows when a commit is published, also by a newer run', () => {
+  const run = (headSha, createdAt, conclusion, status = conclusion ? 'completed' : 'in_progress') => ({ databaseId: Number(createdAt), headSha, createdAt, status, conclusion });
+  const does = (...runs) => published(runs, own).do;
+  expect(does(run(other, '1', 'success'))).toBe('wait');
+  expect(does(run(own, '2', ''), run(other, '1', 'success'))).toBe('wait');
+  expect(does(run(own, '2', 'success'))).toBe('live');
+  expect(does(run(own, '2', 'failure'), run(other, '1', 'success'))).toBe('stop');
+  // Dropped for a newer one, which has it too
+  expect(does(run(other, '3', ''), run(own, '2', 'cancelled'))).toBe('wait');
+  expect(does(run(other, '3', 'success'), run(own, '2', 'cancelled'))).toBe('live');
+  expect(published(null, own).do).toBe('wait');
+});
+
+it('knows which lines a review may comment on', () => {
+  const diff = ['diff --git a/a.ts b/a.ts', '--- a/a.ts', '+++ b/a.ts', '@@ -10,3 +10,4 @@ before', ' kept', '-gone', '+++ new, though it looks like a head', '+new', ' kept', '\\ No newline at end of file',
+    'diff --git a/old.ts b/old.ts', '--- a/old.ts', '+++ /dev/null', '@@ -1 +0,0 @@', '-gone', 'diff --git a/b.ts b/b.ts', '--- a/b.ts', '+++ b/b.ts', '@@ -0,0 +1 @@', '+one', ''].join('\n');
+  const allowed = lines(diff);
+  expect([...allowed.keys()]).toEqual(['a.ts', 'b.ts']);
+  expect([...allowed.get('a.ts')]).toEqual([10, 11, 12, 13]);
+  expect([...allowed.get('b.ts')]).toEqual([1]);
+  const review = reviewOf([['a.ts', 11, 'here'], ['a.ts', 99, 'there']], allowed, own, 'a tool');
+  expect(review.event).toBe('COMMENT');
+  expect(review.comments).toEqual([{ path: 'a.ts', line: 11, side: 'RIGHT', body: 'here' }]);
+  expect(review.body).toContain('Findings: 2');
+  expect(review.body).toContain('there');
+  expect(reviewOf([], allowed, own, 'a tool').body).toContain('No important findings');
+});
+
+it('reads what an agent did last', () => {
+  const note = (content) => JSON.stringify({ timestamp: '2030-01-01T10:20:30.000Z', message: { content } });
+  const use = (name, input = {}) => note([{ type: 'tool_use', name, input }]);
+  const notes = [note('Do this\nand that'), use('Bash', { command: 'ls' }), note([{ type: 'tool_result', content: 'Command running in background with ID: b12x. More' }]), '{"half'];
+  expect(read(notes.join('\n'))).toEqual({ task: 'Do this and that', calls: [{ at: '10:20:30', tool: 'Bash', what: 'ls' }], background: ['b12x'], done: false });
+  expect(read([...notes.slice(0, 3), use('SubagentHandback')].join('\n')).done).toBe(true);
+  expect(folderOf('/home/me/my.project')).toBe('-home-me-my-project');
+});
+
+it('understands what a player does', () => {
+  expect(steps('hold W 2.5; until speed > 60\nclick "Start; now"; look at-start').map((s) => s.do)).toEqual(['hold', 'until', 'click', 'look']);
+  expect(steps('click "Start; now"')[0]).toMatchObject({ text: 'Start; now' });
+  expect(steps('until no "Alerter"')[0]).toMatchObject({ text: 'Alerter', gone: true });
+  expect(steps('until away<1.5')[0]).toMatchObject({ what: 'away', sign: '<', value: 1.5 });
+  // Nothing is done if one of them is wrong.
+  expect(() => steps('press W; jump')).toThrow('"jump" is not understood');
+  expect(() => steps('until fuel > 3')).toThrow('only speed');
+  expect(keyOf('w')).toMatchObject({ code: 'KeyW', key: 'w' });
+  expect(keyOf('Esc')).toMatchObject({ code: 'Escape' });
+  expect(() => keyOf('Hyper')).toThrow('no key');
+  expect(miles('1.4 mi')).toBe(1.4);
+  expect(miles('805 m')).toBeCloseTo(0.5, 2);
+  expect(miles('20.2 m past')).toBeCloseTo(0.0126, 3);
+});

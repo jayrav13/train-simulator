@@ -485,6 +485,8 @@ export function turnAside(sight: Sight, poles: [number, number][], focus: Place,
 const STAND = 3;
 /** And in a tunnel, from the middle of the track, m */
 const TIGHT = 2.35;
+/** Where along a tunnel to stand for a train that stands, from its nose, m */
+const WALLS = [150, 120, 90, 60, 40, 25, 15, -35, -50, -70];
 /** Distance of the trackside camera from the player's track, and the least from any track, m */
 const [BESIDE, CLEAR] = [11, 5];
 
@@ -517,20 +519,32 @@ export function trackside(sight: Sight, route: Route, near: number, masts: numbe
     }
     return seen / all;
   };
-  const here = route.position(near);
-  if (sight.buried([here.x, here.y, 0])) {
-    // In a tunnel there is only room against the wall.
-    const back = route.position(near - 5);
-    const l = Math.hypot(here.x - back.x, here.y - back.y);
-    const [right, up] = [(here.x - back.x) / l, (here.y - back.y) / l];
-    const [spot] = [1, -1].map((side): Place => [here.x + up * side * TIGHT, here.y - right * side * TIGHT, here.z + STAND])
+  const below = (s: number) => { const p = route.position(s); return sight.buried([p.x, p.y, 0]); };
+  /** In a tunnel there is only room against the wall. */
+  const wall = (s: number): Spot => {
+    const [p, back] = [route.position(s), route.position(s - 5)];
+    const l = Math.hypot(p.x - back.x, p.y - back.y);
+    const [right, up] = [(p.x - back.x) / l, (p.y - back.y) / l];
+    const [place] = [1, -1].map((side): Place => [p.x + up * side * TIGHT, p.y - right * side * TIGHT, p.z + STAND])
       .sort((a, b) => toTrack(b[0], b[1]) - toTrack(a[0], a[1]));
-    return { s: near, place: spot, seen: passed(spot, near, 80) };
+    return { s, place, seen: passed(place, s, 80) };
+  };
+  if (nose === undefined) {
+    if (below(near)) return wall(near);
+  } else {
+    // A standing train is not seen through the mouth of a tunnel from everywhere: the wall ever closer to it, and then behind it.
+    for (const s of [near, ...WALLS.map((d) => nose + d)]) {
+      if (s < 5 || s > near || !below(s)) continue;
+      const spot = wall(s);
+      if (sees(sight, route, spot.place, nose)) return spot;
+    }
   }
   for (const step of nose === undefined ? [0, 1, -1, 2, 3] : [0, 1, -1, 2, 3, -2, -3, -4]) {
     const i = first + step;
     if (i < 1 || i >= posts.length) continue;
     const s = (posts[i - 1] + posts[i]) / 2;
+    // Beside a tunnel there is earth.
+    if (nose !== undefined && best && below(s)) continue;
     const p = route.position(s);
     const q = route.position(s + 5);
     const d = Math.hypot(q.x - p.x, q.y - p.y);

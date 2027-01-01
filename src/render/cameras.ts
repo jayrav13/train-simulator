@@ -29,6 +29,8 @@ const [PITCH, DISTANCE]: [number, number][] = [[0.03, 1.5], [12, 600]];
 /** The most of a turn around the train it makes for at once, which keeps a turn to the other side slow, rad */
 const WIDE = 0.8;
 
+/** A train slower than this stands, m/s */
+const STILL = 0.05;
 /** A train has stood for this long before the view turns aside for a pole, s, and how quickly it does, per second */
 const [SETTLED, ASIDE_RATE] = [0.5, 1.2];
 /** Further down than this a turn hardly moves the camera */
@@ -160,16 +162,15 @@ export class Cameras {
 
   /** A pole of the wires passes quickly while the train moves. Once it stands, the view turns a little if one is in front of the locomotive. */
   private pole(focus: Place, behind: [number, number], orbit: Orbit, stands: boolean, dt: number, now: number): Orbit {
+    if (this.fresh) [this.since, this.asideTo] = [now, 0];
     if (!stands || this.mine || !this.sight) [this.since, this.asideTo] = [Infinity, 0];
-    else if (this.fresh) this.since = -Infinity;
     else if (this.since === Infinity) this.since = now;
     // Once at each stand, when nothing else holds the view. At the start of a trip or back from another camera it is there at once.
-    else if (now - this.since > SETTLED && !Number.isNaN(this.since) && this.low < HALF_DOWN && this.target === this.wanted) {
+    else if ((this.fresh || now - this.since > SETTLED) && this.low < HALF_DOWN && this.target === this.wanted) {
       this.asideTo = turnAside(this.sight, this.poles, focus, behind, this.wanted, (o) => this.between(orbitPlace(focus, behind, o)));
-      if (this.since === -Infinity) this.aside = this.asideTo;
       this.since = NaN;
     }
-    if (this.fresh) [this.aside, this.asideSpeed] = [0, 0];
+    if (this.fresh) [this.aside, this.asideSpeed] = [this.asideTo, 0];
     else [this.aside, this.asideSpeed] = ease(this.aside, this.asideSpeed, this.asideTo, dt, ASIDE_RATE);
     return { ...orbit, yaw: orbit.yaw + this.aside };
   }
@@ -318,6 +319,7 @@ export class Cameras {
     this.mode = 'chase';
     this.masts = masts;
     this.spot = null;
+    this.stood = false;
     this.fresh = true;
   }
 
@@ -334,6 +336,7 @@ export class Cameras {
     this.subject = 0;
     // Coming back from another view, take the best one at once rather than from where it was left.
     if (this.mode !== 'chase') this.fresh = true;
+    if (this.mode !== 'trackside') this.stood = false;
     if (this.mode === 'front') {
       fov = 60;
       if (this.cab) {
@@ -358,14 +361,18 @@ export class Cameras {
       const dt = Math.min(now - this.last, 0.1);
       this.last = now;
       const speed = train.speed * rate;
-      const [x, y, z] = this.duck(focus, behind, this.pole(focus, behind, this.chase(focus, behind, speed * FORESEEN, dt, now), Math.abs(train.speed) < 0.05, dt, now), train, train.speed * SOON, dt * rate);
+      const stands = Math.abs(train.speed) < STILL;
+      const orbit = this.chase(focus, behind, speed * FORESEEN, dt, now);
+      // How far to turn for a pole depends on how far down it is for a bridge, which in the first picture is not known yet.
+      if (this.fresh && stands) this.duck(focus, behind, orbit, train, 0, 0);
+      const [x, y, z] = this.duck(focus, behind, this.pole(focus, behind, orbit, stands, dt, now), train, train.speed * SOON, dt * rate);
       this.fresh = false;
       camera.position.set(x, z, -y);
       camera.lookAt(this.focus);
       this.subject = camera.position.distanceTo(this.focus);
     } else {
       const s = train.front;
-      const stands = Math.abs(train.speed) < 0.05;
+      const stands = Math.abs(train.speed) < STILL;
       // A train that has come to a stand behind something is looked at from elsewhere, once.
       const lost = stands && !this.stood && this.spot && !sees(this.sight!, train.route, [this.spot.position.x, -this.spot.position.z, this.spot.position.y], s);
       this.stood = stands;

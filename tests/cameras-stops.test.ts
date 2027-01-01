@@ -43,7 +43,10 @@ describe.each(REGIONS)('cameras at every stop of $name', ({ id }) => {
 
   it.each(['north', 'south'] as Direction[])('camera 3 shows the locomotive going %s, chosen there or before', (way) => {
     const faults: string[] = [];
-    for (const { name, mark } of routeFor(file, way).data.stations) {
+    const { stations, signals } = routeFor(file, way).data;
+    // A signal holds a train a little before it.
+    const held = signals.map((g) => ({ name: `signal at ${g.s.toFixed(0)}`, mark: g.s - 15 })).filter(({ mark }) => mark > 30);
+    for (const { name, mark } of [...stations, ...held]) {
       for (const from of [mark, Math.max(mark - 1500, 60)]) {
         const { route, cameras, step } = beside(way);
         cameras.mode = 'trackside';
@@ -53,6 +56,26 @@ describe.each(REGIONS)('cameras at every stop of $name', ({ id }) => {
         const far = Math.hypot(eye[0] - train.x, eye[1] - train.y);
         // Written so that NaN is a fault as well
         if (!(far < 320) || !sees(sight, route, eye, mark)) faults.push(`${name}, from ${from.toFixed(0)}: ${far.toFixed(0)} m`);
+      }
+    }
+    expect(faults).toEqual([]);
+  });
+
+  it.each(['north', 'south'] as Direction[])('camera 3 looks again at a train that came to a stand while another camera was on, going %s', (way) => {
+    const faults: string[] = [];
+    const { stations } = routeFor(file, way).data;
+    for (const { name, mark } of stations) {
+      const { route, cameras, step } = beside(way);
+      // Chosen for a stand a little way back, near enough for the place to be kept
+      for (const back of [250, 180, 120]) {
+        if (mark - back < 60) continue;
+        cameras.begin(route.locate(line.supports.map(([, x, y]) => [x, y])), sight, (x, y) => tracks.away(x, y), poles);
+        cameras.mode = 'trackside';
+        step(mark - back, 0);
+        cameras.mode = 'front';
+        for (let s = mark - back; s < mark; s += 20) step(s, 20);
+        cameras.mode = 'trackside';
+        if (!sees(sight, route, step(mark, 0), mark)) faults.push(`${name}, from ${back} m before`);
       }
     }
     expect(faults).toEqual([]);
@@ -87,6 +110,13 @@ describe.each(REGIONS)('cameras at every stop of $name', ({ id }) => {
       const mine = trip.cameras as unknown as typeof inner;
       for (let i = 0; i < 60; i++) trip.step(mark, 0);
       if (Math.abs(mine.aside - last) > 0.01) faults.push(`${name}: ${mine.aside.toFixed(2)} at the start, not ${last.toFixed(2)}`);
+      // Back from another camera it is there in the first picture.
+      const there = trip.step(mark, 0);
+      trip.cameras.mode = 'front';
+      trip.step(mark, 0);
+      trip.cameras.mode = 'chase';
+      const jump = Math.hypot(...trip.step(mark, 0).map((v, i) => v - there[i]));
+      if (jump > 0.3) faults.push(`${name}: ${jump.toFixed(1)} m off when coming back`);
       const seen = mine.shown.yaw + mine.aside;
       trip.hands.get('pointermove')!({ buttons: 1, movementX: 2, movementY: 0 });
       for (let i = 0; i < 120; i++) trip.step(mark, 0);

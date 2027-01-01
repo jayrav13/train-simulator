@@ -33,6 +33,9 @@ export const HOUSE = {
   bays: 12,
 };
 
+/** The name on the edge of the roof over the glass: its middle, how far it stands clear of the roof, and the height and depth of its letters */
+export const NAME = { v: 1.45, clear: 0.2, high: 1.15, deep: 0.1, tint: 0xb3332b };
+
 /** Poles for the wires stand in the middle of the platforms, joined by a beam: at each support of the route under the station's part of the line, and here */
 export const WIRES = { own: [-48], from: -140, pole: 9, beam: 7.8, end: 2.9, high: 8.2 };
 

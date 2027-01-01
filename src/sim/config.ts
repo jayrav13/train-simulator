@@ -191,8 +191,9 @@ export const PLAN = {
   /** Doors stay open this long at a stop on the way, s, and the timetable allows this much for the stop */
   doors: 30,
   dwell: 40,
-  /** The train ahead starts this long before you, s */
-  ahead: 260,
+  /** The train ahead starts this long before you, s. Any less, and where two stops lie close together it stands at
+   *  the second while you come to the first, which its signals then make you late for (Metropark to Rahway) */
+  ahead: 280,
   /** Running this far past a stop on the way misses it, m */
   missed: 400,
   /** In open mode, passing a station faster than this is running through it, m/s */

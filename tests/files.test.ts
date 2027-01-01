@@ -151,12 +151,12 @@ it('works out contents from the files themselves, and changes only the addresses
   try {
     for (const region of ['x', 'y']) {
       mkdirSync(join(root, 'route', region, 'world'), { recursive: true });
-      for (const f of ['route.json', 'line.json', 'world/1_2.bin', '.DS_Store']) writeFileSync(join(root, 'route', region, f), `${region} ${f}`);
+      for (const f of ['route.bin', 'line.json', 'world/1_2.bin', '.DS_Store']) writeFileSync(join(root, 'route', region, f), `${region} ${f}`);
     }
     mkdirSync(join(root, 'models'));
     writeFileSync(join(root, 'models/a.glb'), 'engine');
     const before = survey(root);
-    expect(Object.keys(before.page).sort()).toEqual(['models/a.glb', 'route/x/files.json', 'route/x/route.json', 'route/y/files.json', 'route/y/route.json']);
+    expect(Object.keys(before.page).sort()).toEqual(['models/a.glb', 'route/x/files.json', 'route/x/route.bin', 'route/y/files.json', 'route/y/route.bin']);
     expect(JSON.parse(before.lists['route/x/files.json'])).toEqual({ 'line.json': contentOf('x line.json'), 'world/1_2.bin': contentOf('x world/1_2.bin') });
     // Dates do not matter.
     cpSync(join(root, 'route/y'), join(root, 'route/z'), { recursive: true });

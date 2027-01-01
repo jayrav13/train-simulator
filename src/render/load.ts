@@ -1,6 +1,6 @@
 import { bytesOf, Early, jsonOf, learn, listed, type Bytes } from '../files';
 import type { LineFile, RouteFile } from '../route-file';
-import { readFar, readSquare } from './world-file';
+import { readFar, readRoute, readSquare } from './world-file';
 
 const folder = (region: string) => `route/${region}`;
 export const squareAt = (region: string, kx: number, ky: number) => `${folder(region)}/world/${kx}_${ky}.bin`;
@@ -10,7 +10,7 @@ export const photoAt = (region: string, key: string) => `${folder(region)}/photo
 export async function loadRouteFile(region: string): Promise<RouteFile> {
   const list = `${folder(region)}/files.json`;
   const [file] = await Promise.all([
-    jsonOf<RouteFile>(`${folder(region)}/route.json`),
+    bytesOf(`${folder(region)}/route.bin`).then(readRoute),
     listed(list) ? jsonOf<Record<string, string>>(list).then((l) => learn(folder(region), l)) : null,
   ]);
   return file;

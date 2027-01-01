@@ -1,19 +1,19 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { choices, type Journey } from '../src/network';
 import { nextTrip } from '../src/ui/trip-chooser';
 import { prepare, regionOf } from '../src/regions';
-import { directionOf, type Direction, type RouteFile } from '../src/route-file';
+import { directionOf, type Direction } from '../src/route-file';
 import { PLAN } from '../src/sim/config';
 import { Driver } from '../src/sim/driver';
 import { shortOf } from '../src/sim/signals';
 import { Simulation } from '../src/sim/simulation';
 import { DT } from '../src/sim/train';
 import { openToDrive } from './sample';
+import { routeFile } from './route-files';
 
 /** Open mode from every station one way, driven in different ways. Slow, so split like `drive-trips.ts`. */
 export function driveOpen(id: string, way: Direction) {
-  const file: RouteFile = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
+  const file = routeFile(id);
   const region = regionOf(id);
   const runs = openToDrive(region, (j) => directionOf(file, j) === way);
   /** The track ends at the last station, so there is no way on from it. */

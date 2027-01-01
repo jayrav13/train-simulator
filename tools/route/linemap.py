@@ -16,6 +16,7 @@ import numpy as np
 from scipy.ndimage import label
 from shapely import LineString
 
+import pack
 from config import CACHE, CONF, OUT, REGION, REGIONS, ROOT
 
 # Streets by size, and how far each may be moved to save points, m
@@ -102,16 +103,12 @@ def streets(geometry):
     return [[simple(w, off) for w in one(ways)] for ways, (_, off) in zip(kinds, SIZES)]
 
 
-def far_heights(far):
-    """The heights of the wide view, as pack.grid stored them."""
-    data = (OUT / "far.bin").read_bytes()
-    head = 4 + int(np.frombuffer(data, "<u4", 1)[0])
-    first = json.loads(data[4:head])["first"]
-    count = far["nx"] * far["ny"]
-    low, high = np.frombuffer(data, np.uint8, 2 * count, head).reshape(2, count).astype(np.int64)
-    v = low | (high << 8)
-    d = ((v >> 1) ^ -(v & 1)).reshape(far["ny"], far["nx"])
-    return (first + d.cumsum(0).cumsum(1)) * 0.01
+def far_heights():
+    """The heights of the wide view to the centimetre, as the build kept them: the published ones are coarser."""
+    kept = CACHE / "far_heights.npy"
+    if not kept.exists():
+        raise SystemExit(f"{kept} is missing. Run: npm run route -- {REGION}")
+    return np.load(kept) * 0.01
 
 
 def outlines(wet):
@@ -139,7 +136,7 @@ def outlines(wet):
 
 def water(far):
     """Outlines of the sea, and of salt ponds a little above it where the region has them."""
-    h = far_heights(far)[::COARSE, ::COARSE]
+    h = far_heights()[::COARSE, ::COARSE]
 
     def level(within, least):
         """Cells with neighbours as high as they are, within some metres; a cell counts itself."""
@@ -177,7 +174,7 @@ def water(far):
 
 def write(geometry):
     """`geometry` gives the points of a way of the map data, in metres of the region."""
-    route = json.loads((OUT / "route.json").read_text())
+    route = pack.read_route((OUT / "route.bin").read_bytes())
     sides = json.loads((OUT / "line.json").read_text())["sides"]
     north = route["directions"]["north"]
     way = route.get("paths", {}).get("north") or route["tracks"][north["track"]]

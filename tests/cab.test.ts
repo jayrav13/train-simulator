@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { prepare, regionOf } from '../src/regions';
@@ -9,6 +8,7 @@ import { place } from '../src/render/cab/shape';
 import { NEAR } from '../src/render/cameras';
 import { Driver } from '../src/sim/driver';
 import { Simulation } from '../src/sim/simulation';
+import { routeFile } from './route-files';
 
 /** Whether the driver sees a place: metres to the right of the track, above the rails, and ahead of the nose */
 const seen = (right: number, up: number, ahead: number) => {
@@ -96,7 +96,7 @@ it('builds shapes without a hole in the numbers', () => {
 });
 
 it('shows on its screens what the simulation says', () => {
-  const file = JSON.parse(readFileSync('public/route/new-jersey/route.json', 'utf8'));
+  const file = routeFile('new-jersey');
   const region = regionOf('new-jersey');
   const { route, trip } = prepare(file, { region: region.id, from: 'hamilton', to: 'trenton', pattern: 'express' });
   const sim = new Simulation(route, trip);

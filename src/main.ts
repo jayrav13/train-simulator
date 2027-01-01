@@ -24,6 +24,8 @@ import { stationOf, type Journey } from './network';
 import { prepare, regionOf, REGIONS, type Region } from './regions';
 import { wayOf, type RouteFile } from './route-file';
 import type { RailCondition } from './sim/adhesion';
+import { leavesCosts } from './sim/pace';
+import { trainOf } from './sim/plan';
 import { Clock, RATES, STALL } from './sim/clock';
 import { SCORE } from './sim/config';
 import { Driver } from './sim/driver';
@@ -282,7 +284,8 @@ async function main() {
     }
     const { direction, route, trip } = prepare(file, journey);
     const mark = (id: string) => route.data.stations.find((s) => s.id === id)!.mark;
-    return { direction, track: route.data.track, metres: mark(journey.to) - mark(journey.from), schedule: trip.open ? null : trip.calls[trip.calls.length - 1].arrive };
+    const slow = (run?.sim.train.rail ?? rail) === 'leaves' ? leavesCosts(route, trainOf(trip.coaches), mark(trip.from), trip.calls.map((c) => mark(c.station))) : [];
+    return { direction, track: route.data.track, metres: mark(journey.to) - mark(journey.from), schedule: trip.open ? null : trip.calls[trip.calls.length - 1].arrive + slow.reduce((t, c) => t + c.left(-Infinity), 0) };
   }, () => career.look(), drive, (open) => {
     // Without a trip in the address, reloading shows the main menu again.
     history.replaceState(null, '', open ? location.pathname : writeAddress(run!.choice, auto));
@@ -337,15 +340,20 @@ async function main() {
     const text = `${GROUPS.map(heard).join(', ')}, ${now}`;
     document.querySelector('#settings-note')!.textContent = text[0].toUpperCase() + text.slice(1);
   };
-  for (const [i, input] of weather.entries()) input.addEventListener('change', () => {
-    run!.sim.train.rail = RAILS[i];
+  const setRail = (to: RailCondition) => {
+    const { sim, choice } = run!;
+    sim.train.rail = to;
     showSettings();
+    // Info says when each stop is due.
+    menus.describe(sim, regionOf(choice.region));
+  };
+  for (const [i, input] of weather.entries()) input.addEventListener('change', () => {
+    setRail(RAILS[i]);
   });
   const changeRail = () => {
     const { train } = run!.sim;
-    train.rail = RAILS[(RAILS.indexOf(train.rail) + 1) % RAILS.length];
-    showSettings();
-    hud.say({ dry: 'Dry rail', wet: 'Wet rail: less grip', leaves: 'Leaves on the rail: very little grip' }[train.rail]);
+    setRail(RAILS[(RAILS.indexOf(train.rail) + 1) % RAILS.length]);
+    hud.say({ dry: 'Dry rail', wet: 'Wet rail: less grip', leaves: `Leaves on the rail: very little grip${run!.sim.score ? ', more time' : ''}` }[train.rail]);
   };
   const showMenu = () => { showSpeed(); showSettings(); showLog(); menus.openMenu(); };
   /** For what the menu leads to: it makes way. */

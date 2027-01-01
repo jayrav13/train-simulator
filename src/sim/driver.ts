@@ -1,12 +1,9 @@
-import { peakAdhesion } from './adhesion';
-import { slopeTo, stopRate } from './advice';
+import { pullHeld } from './adhesion';
+import { CALM, slopeTo, stopRate } from './advice';
 import { AIR, BRAKE_FADE, SAFETY, TRACTION } from './config';
 import type { Station } from './route';
 import { availableEffort, DT, type Train } from './train';
 import { clamp, G, MPH } from './units';
-
-/** Share of the grip that it pulls with where the rail is slippery. Dry rail holds all it asks for. */
-const USE = 0.9;
 
 /** How often it looks and moves the levers, s */
 const EVERY = 0.1;
@@ -64,7 +61,7 @@ export class Driver {
   private get plan(): number {
     const { train, most } = this;
     const v = Math.max(train.speed, 0);
-    return Math.min(most, 0.7 * stopRate(train.rail, v, slopeTo(train, (v * v) / most)));
+    return Math.min(most, CALM * stopRate(train.rail, v, slopeTo(train, (v * v) / most)));
   }
 
   /** What holds the train back without any brake, N: resistance and the slope. Negative where it would run away. */
@@ -88,13 +85,10 @@ export class Driver {
     return available > 0 ? clamp((this.pull * this.inertia + this.drag) / available, 0, 1) : 0;
   }
 
-  /** The most the locomotive can pull before its wheels slip, N, with sand or without. */
+  /** The most the locomotive can pull before its wheels slip, N, with sand or without. Dry rail holds all it asks for. */
   private grip(sand: boolean): number {
     const { rail, speed, vehicles: [{ spec }] } = this.train;
-    if (rail === 'dry') return Infinity;
-    const mu = peakAdhesion(speed, rail, sand);
-    // The leading wheels slip first, as pulling takes weight off them.
-    return USE * mu * spec.mass * G / (1 + (2 * mu * TRACTION.drawHeight) / spec.truckSpacing);
+    return rail === 'dry' ? Infinity : pullHeld(spec, speed, rail, sand);
   }
 
   /** Sand comes before the wheels slip, not after. It stays on for a little less than it took, so that it does not flicker. */

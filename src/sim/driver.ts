@@ -17,10 +17,10 @@ export class Driver {
   private readonly most = 0.5;
   private readonly firm = 0.6;
   /** The most it gains speed by, m/s^2: full power is rougher than passengers like, above all with few coaches */
-  private readonly pull = 0.65;
+  private readonly pull: number;
   /** Below the first speed, m/s, it eases the brake to this deceleration, m/s^2, so that the train does not stand still with a jolt */
-  private readonly easeBelow = 2.5;
-  private readonly ease = 0.22;
+  private readonly easeBelow: number;
+  private readonly ease = 0.2;
   /** Time for the brake to take effect, s, from nothing and when it is already on */
   private readonly lag = 2.5;
   private readonly change = 0.8;
@@ -38,7 +38,13 @@ export class Driver {
   cabLimit = Infinity;
   stopSignal = Infinity;
 
-  constructor(private readonly train: Train, public stop: Pick<Station, 'mark'>) {
+  /**
+   * `brisk` is for the train ahead, which nobody scores: full power and no easing, so that it clears the signals
+   * in good time. Driven more gently it would hold up every player behind it.
+   */
+  constructor(private readonly train: Train, public stop: Pick<Station, 'mark'>, brisk = false) {
+    this.pull = brisk ? Infinity : 0.65;
+    this.easeBelow = brisk ? 0 : 1.7;
     const { vehicles } = train;
     this.mass = vehicles.reduce((m, { spec }) => m + spec.mass, 0);
     this.inertia = vehicles.reduce((m, { spec }) => m + spec.mass * (1 + spec.rotating), 0);
@@ -83,12 +89,13 @@ export class Driver {
     const now = train.speed;
     const v = braking ? Math.max(now + this.gaining * late, 0) : now;
     const gone = ((now + v) / 2) * late;
-    const need = (distance: number, target: number) =>
-      v <= target ? 0 : (v * v - target * target) / (2 * Math.max(distance - gone, 0.3));
+    const need = (distance: number, target: number, least = 0.3) =>
+      v <= target ? 0 : (v * v - target * target) / (2 * Math.max(distance - gone, least));
     const left = this.target - train.front;
     let a = v > easeBelow ? need(left - easeBelow ** 2 / (2 * ease), easeBelow) : need(left, 0);
     for (const l of train.route.data.speedLimits) {
-      if (l.s > train.front) a = Math.max(a, need(l.s - train.front, (l.mph - 2) * MPH));
+      // A hair too fast in the last metres before a limit, which it is anyway 2 mph under, is no reason to brake hard.
+      if (l.s > train.front) a = Math.max(a, need(l.s - train.front, (l.mph - 2) * MPH, v));
     }
     return a;
   }
@@ -143,7 +150,8 @@ export class Driver {
     const limit = (Math.min(train.route.limitOver(train.rear, train.front), this.cabLimit) - 2) * MPH;
     const { plan } = this;
     if (need > plan) this.braking = true;
-    else if (need < plan * 0.35) this.braking = false;
+    // Once it brakes, it goes on to the end rather than letting go and braking again, unless there is far more room than it needs.
+    else if (need < plan * (train.speed > this.easeBelow + 1 ? 0.6 : 0.35)) this.braking = false;
 
     // Brake for what is ahead or for being over the limit now, whichever needs more.
     const ahead = this.braking ? this.brakeFor(need) : 0;

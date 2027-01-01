@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { prepare, regionOf } from '../src/regions';
 import { directionOf, type Direction, type RouteFile } from '../src/route-file';
-import { PLAN } from '../src/sim/config';
+import { PLAN, SCORE } from '../src/sim/config';
 import { Driver } from '../src/sim/driver';
 import { Simulation } from '../src/sim/simulation';
 import { DT } from '../src/sim/train';
@@ -14,7 +14,7 @@ export function driveTrips(id: string, way: Direction) {
   const file: RouteFile = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
   /** For each trip, whether the cab signal changed */
   const met: boolean[] = [];
-  it.each(tripsToDrive(regionOf(id)).filter((j) => directionOf(file, j) === way))('$from to $to, $pattern: starts at the platform and calls on the mark without a penalty', (journey) => {
+  it.each(tripsToDrive(regionOf(id)).filter((j) => directionOf(file, j) === way))('$from to $to, $pattern: starts at the platform and calls on the mark, gently and without a penalty', (journey) => {
     const { route, trip } = prepare(file, journey);
     const sim = new Simulation(route, trip);
     const { origin, destination, train } = sim;
@@ -42,6 +42,9 @@ export function driveTrips(id: string, way: Direction) {
       expect(late).toBeLessThan(-5);
       expect(-late).toBeLessThan(Math.max(0.17 * trip.calls[i].arrive, PLAN.start + PLAN.spare + 4 * PLAN.round));
     }
+    // No passenger minds the ride, on any stretch.
+    expect(sim.score!.stops.map((x) => x.smooth)).toEqual(trip.calls.map(() => SCORE.smooth));
+    expect(sim.score!.result.smooth).toBe(SCORE.smooth);
     // It gets below each new cab speed promptly.
     expect(longest).toBeLessThan(40);
     met.push(seen.size > 1);

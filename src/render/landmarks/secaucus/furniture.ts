@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import type { Making } from '../../geometry';
+import type { Close } from '../../sight';
 import { BOARD } from './board';
 import type { Look } from './look';
 import type { Atlas } from './paint';
 import { POSTER, posterName } from './posters';
 import { CLOCKS, OPENING, SILL } from './shell';
 import { SIGN } from './signs';
-import { at, BAY, bayAt, BAYS, copies, LEVEL, Mass, near, place, PLAN, POSTS, type Tracks } from './site';
-import { decksOf, PILLAR, topOf } from './upper';
+import { at, BAY, bayAt, BAYS, copies, LEVEL, Mass, near, place, PLAN, POSTS, toRoute, type Tracks } from './site';
+import { COLUMN, decksOf, LINES, PILLAR, topOf } from './upper';
 
 /** Where the departure boards hang: `u`, the middle of the board across the platform, and the bay or place it is in. */
 export const BOARDS: [number, number][] = [
@@ -15,6 +16,22 @@ export const BOARDS: [number, number][] = [
   [72.6, 33.6], [bayAt(11) + BAY / 2, 33.6],
   [bayAt(8) + BAY / 2, 12], [bayAt(16) + BAY / 2, 12],
 ];
+/** The name of the station on signs across each platform, in every fourth bay: which sign, and the middle of it */
+export const names = (top: (u: number) => number) => Array.from({ length: BAYS }, (_, k) => k).filter((k) => k % 4 === 2 && bayAt(k) < PLAN.end - 30)
+  .flatMap((k) => ([['name-2', -5.2], ['name-3', 34.5], ['name-A', 9.4], ['name-B', 14.8]] as const).map(([name, v]) => ({ name, u: bayAt(k) + BAY / 2, v, z: top(bayAt(k) + BAY / 2) + 3.1 })));
+
+/** What the chase camera keeps away from as it goes under the building: pillars and columns, the signs across the platforms and the departure boards. */
+export function close(t: Tracks): Close[] {
+  const { soffit, ground } = LEVEL;
+  /** Something `long` across the platform, and `half` as thick */
+  const across = (u: number, v: number, long: number, half: number, z: number, top: number): Close => ({ from: toRoute(u, v - long / 2), to: toRoute(u, v + long / 2), half, z, top });
+  return [
+    ...LINES.flatMap((u) => [across(u, PILLAR.v, 0, PILLAR.across / 2, ground, soffit), across(u, COLUMN.v, 0, COLUMN.size / 2, ground, soffit)]),
+    ...names(topOf(t)).map(({ u, v, z }) => across(u, v, SIGN.name[0] + 0.08, 0.05, z - SIGN.name[1] / 2, soffit)),
+    ...BOARDS.map(([u, v]) => across(u, v, BOARD.wide + 0.28, 0.14, soffit - BOARD.high - 0.24, soffit)),
+  ];
+}
+
 /** The coffee and doughnut shop on the north platform, and its cart on the south one: the middle of each front */
 export const SHOP = { u: 61.4, cart: bayAt(20) + 3.4 };
 
@@ -76,19 +93,12 @@ export function* furniture(look: Look, t: Tracks): Making {
       hang(plates, signs, 'plate', mid, vs + 0.012, z, SIGN.plate, [0, 1]);
       hang(plates, signs, 'plate', mid, vn - 0.012, z, SIGN.plate, [0, -1]);
     }
-    // The name across each platform, every fourth bay.
-    if (open && k % 4 === 1 && u > cross[1] && u < end - 30) {
-      const z = top(mid) + 3.1;
-      across('name-2', mid, -5.2, SIGN.name, z);
-      across('name-3', mid, 34.5, SIGN.name, z);
-      across('name-A', mid, 9.4, SIGN.name, z);
-      across('name-B', mid, 14.8, SIGN.name, z);
-    }
     // On the island: benches back to back between the pillars.
     if (open && u > face + 1 && !BOARDS.some(([b, v]) => v === PILLAR.v && Math.abs(b - mid) < 3)) {
       benches.push(place(mid, PILLAR.v + 0.34, top(mid)), place(mid, PILLAR.v - 0.34, top(mid), Math.PI));
     }
   });
+  for (const { name, u, v, z } of names(top)) across(name, u, v, SIGN.name, z);
   for (const u of [40.5, 55, 70.5]) benches.push(place(u, PILLAR.v + 0.34, top(u)), place(u, PILLAR.v - 0.34, top(u), Math.PI));
   yield;
   for (const u of [...POSTS, ...Array.from({ length: BAYS }, (_, k) => bayAt(k))]) {

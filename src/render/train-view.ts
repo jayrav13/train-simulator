@@ -79,6 +79,9 @@ export class TrainView {
     return { position: at(route, s), ahead: at(route, s + 30) };
   }
 
+  /** The locomotive's body, whose own coordinates are metres from its middle at the height of the rails, with the front at +z */
+  get loco() { return this.cars[0].body; }
+
   centre(target: THREE.Vector3) { return target.copy(this.cars[0].body.position); }
 }
 

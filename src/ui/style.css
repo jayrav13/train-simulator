@@ -342,6 +342,8 @@ dd { margin: 0; text-align: right; }
 .keys h2:first-child { margin-top: 0; }
 .keys p { display: grid; grid-template-columns: 92px 1fr; align-items: center; margin: 0 0 2px; }
 .keys kbd { padding-block: 2px; }
+/* Four keys in a row fit in the place of three. */
+.keys span:has(kbd:nth-child(4)) kbd { min-width: 19px; padding-inline: 4px; margin-right: 3px; }
 .helping .alerts { right: 602px; }
 
 body > footer { position: fixed; right: var(--edge); bottom: 4px; font-size: 11px; line-height: 16px; text-shadow: 0 0 3px #000, 0 0 3px #000; }

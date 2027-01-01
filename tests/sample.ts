@@ -5,7 +5,8 @@ const FEW = 4;
 
 /**
  * The trips to drive in tests. On a long line: from each end to every station, from every station to
- * each end, every hop to the next station, and locals from end to end. So every start, every stop from
+ * each end, every hop to the next station, and locals from end to end and over every two hops, where the
+ * train ahead is closest. So every start, every stop from
  * full speed and from the station before, and every stretch of track is still covered.
  */
 export function tripsToDrive(n: Network): Journey[] {
@@ -14,7 +15,7 @@ export function tripsToDrive(n: Network): Journey[] {
   const end = (i: number) => i === 0 || i === ids.length - 1;
   return journeys(n).filter(({ from, to, pattern }) => {
     const [a, b] = [ids.indexOf(from), ids.indexOf(to)];
-    return pattern === 'local' ? end(a) && end(b) : end(a) || end(b) || Math.abs(a - b) === 1;
+    return pattern === 'local' ? (end(a) && end(b)) || Math.abs(a - b) === 2 : end(a) || end(b) || Math.abs(a - b) === 1;
   });
 }
 

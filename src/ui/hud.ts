@@ -1,5 +1,6 @@
 import { SAFETY } from '../sim/config';
 import type { Advice } from '../sim/advice';
+import { nextLimit } from '../sim/next-limit';
 import type { Alarm, Countdown, Safety } from '../sim/safety';
 import type { Simulation } from '../sim/simulation';
 import { total } from '../sim/score';
@@ -42,6 +43,9 @@ const PENALTY: Record<Alarm, string> = {
   stop: 'too fast for the stop signal ahead',
   alerter: 'alerter not answered',
 };
+
+/** In place of "Next limit" while only the end of the train is still in the slower part */
+const CLEARING = 'Once the train clears';
 
 export class Hud {
   private readonly out: Record<string, HTMLElement> = {};
@@ -92,7 +96,7 @@ export class Hud {
   get shown(): Record<string, string> {
     const text = (key: string, frame = key) => (this.out[frame].hidden ? '' : this.out[key].textContent);
     return {
-      'track limit': text('limit'), 'signal limit': text('cabLimit'), 'next limit': text('next'), cab: text('cab'),
+      'track limit': text('limit'), 'signal limit': text('cabLimit'), 'next limit': `${text('nextLabel') === CLEARING ? 'once the train clears, ' : ''}${text('next')}`, cab: text('cab'),
       message: text('alarm'), advice: text('slowText', 'slow'), hint: text('hint'),
       countdown: this.out.ack.hidden ? '' : 'acknowledge the signal', score: text('scoreNote') === 'Too rough' ? 'Too rough' : '',
       'trip speed': text('rate'),
@@ -171,8 +175,9 @@ export class Hud {
     this.countdown('ack', safety.pending, rate);
     this.advice(safety, rate);
 
-    const next = route.nextLimitChange(front);
-    this.set('next', next ? `${next.mph} mph in ${distance(next.s - front)}` : 'no change ahead');
+    const next = nextLimit(route, rear, front);
+    this.set('nextLabel', next?.clearing ? CLEARING : 'Next limit');
+    this.set('next', next ? `${next.mph} mph in ${distance(next.away)}` : 'no change ahead');
 
     const { origin, destination, next: call } = sim;
     this.set('trip', sim.trip.open ? `Toward ${destination.name}` : `${origin.name} to ${destination.name}`);

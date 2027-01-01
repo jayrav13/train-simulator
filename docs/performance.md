@@ -41,7 +41,7 @@ Numbers are from one strong computer (Apple M5 Max, headless Chrome, 1440 × 800
 | Driver's cab | `src/render/cab` | Camera 2 only: 4 draw calls, 20,000 triangles, one picture of 5.6 MB (c). All controls are one shape: nothing is worked out for them while they rest. No difference in the time of a frame could be measured, as it is drawn first and hides part of the world. 0.04 ms of JavaScript | Its light is worked out for each pixel, without a shadow map: keep it to a few sums. Screens are flat pieces of one picture, moved in small lists: never draw them on a canvas again and again |
 | Maps | `src/ui/map`, `src/ui/career-map.ts` | drawn only on a change | `LineMap.update` runs in every frame and must not allocate unless it draws; only `roomy` does, about once a second while moving (2 µs, up to 50 where it searches). Placing names is the dear part: few tries while moving, all at rest. Career lets go of everything when closed |
 | Sound | `src/audio` | about 0.01 ms | A node that never ends |
-| Files | `tools/route`, `public/route`, `public/models` | about 25 MB before the first picture in New Jersey (c), 13.8 of it the far photo | Everything in `files` of `route.json` is waited for |
+| Files | `tools/route`, `public/route`, `public/models` | about 17.5 MB before the first picture in New Jersey (c), 8.3 of it the far photo | Everything in `files` of `route.bin` is waited for |
 
 ## What to look at in a change
 
@@ -82,11 +82,12 @@ Numbers are from one strong computer (Apple M5 Max, headless Chrome, 1440 × 800
 **Files**
 - What is added to `loadWorld` or to `files` in `build.py` holds up every first picture. Can it go in the squares?
 - The order at the start: what the region always needs (`Base` in `load.ts`), then the squares and sharp photos around the train (`firstFiles` in `world.ts`). Small photos come last. A new thing the first picture waits for belongs in one of the two.
-- The far photo comes last of the first group and takes about a second to read, without the page's own thread. The land and the line are made in that time (`cover` in `ground.ts`). What is made there must not need the photo, and nothing may be drawn before `settle` has waited for it.
-- In the main menu the first group and the train begin to come once the player picks a station, a mode or a kind of trip, or points at Start (`expect` in `main.ts`). Only looking, also at other regions, downloads no more than `route.json` and the list of files. Picking another region breaks off what is on its way. Who picks and then leaves has downloaded up to 18 MB for nothing in New Jersey, 5 in Maryland and 6 in the Bay Area. Squares wait for Start, as the station may still change.
+- The far photo comes last of the first group and takes about 0.6 s to read in New Jersey, without the page's own thread. The land and the line are made in that time (`cover` in `ground.ts`). What is made there must not need the photo, and nothing may be drawn before `settle` has waited for it.
+- In the main menu the first group and the train begin to come once the player picks a station, a mode or a kind of trip, or points at Start (`expect` in `main.ts`). Only looking, also at other regions, downloads no more than `route.bin` and the list of files. Picking another region breaks off what is on its way. Who picks and then leaves has downloaded up to 11 MB for nothing in New Jersey, 5 in Maryland and 4 in the Bay Area (c). Squares wait for Start, as the station may still change.
 - After a publish a returning player downloads only what changed, and the page with its code, about 0.4 MB (`src/files.ts`). The host marks everything as new with each publish and lets browsers keep it for ten minutes, so a file fetched without `bytesOf` comes again every time. How long a browser keeps files is up to the browser.
-- A map build that writes the same land in other bytes costs every player that download: keep its output the same where nothing changed.
-- If `data/published.json` changes: size of each changed region, its largest square (726 kB in New Jersey), `far.webp` and `route.json`.
+- `route.bin` comes when the menu opens: 0.16 MB in New Jersey, read in 3 to 4 ms (5 as text). Lists of numbers go in such a file as differences (`TRACK` in `pack.py`), not in JSON. `line.json` still is text, 0.41 MB in New Jersey.
+- A map build that writes the same land in other bytes costs every player that download: keep its output the same where nothing changed. The far photo and land depend on where the line is, so they are made for the line of the last build (`steady` in `tools/route/horizon.py`) until it moves by more than 100 m.
+- If `data/published.json` changes: size of each changed region, its largest square (726 kB in New Jersey), `far.webp` and `route.bin`.
 - A station made by hand stays behind `import()`.
 - What fails to load is asked for again, and must not keep the trip from starting. Aerial photos are, five times at most (`AGAIN` in `ground.ts`).
 
@@ -99,5 +100,6 @@ Tried or measured, so that nobody has to do it again:
 - Skipping the shadow map in New York Penn; contact shadows, glow and sky as separate steps
 - The simulation, also at 2x; the sounds sent on every frame; writing the debug log
 - The size of our code: 270 kB, about 1 % of a first load
+- Less of the far land than now: beyond 12.6 km from the line its photo is soft and beyond 18 km its heights are rough already (`tools/route/horizon.py`). Steps of 20 cm instead of 10 would save another 0.2 MB at most
 - Packing `.bin` and `.glb`: the site's host does so already
 - Sharing pictures between stations: a few MB, for the price of three styles tied together

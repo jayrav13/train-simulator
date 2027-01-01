@@ -26,6 +26,7 @@ from scipy.spatial import cKDTree
 from shapely import LineString, MultiPoint, Point, Polygon, make_valid, prepare, unary_union
 
 import fetch
+import horizon
 import land
 import linemap
 import pack
@@ -1069,8 +1070,28 @@ def photos(tmp, keys, fine, rails):
     for f in kept.iterdir():
         if f not in used:
             f.unlink()
-    far = Image.fromarray(tone(Image.open(CACHE / "photo_far.jpg")).astype(np.uint8))
-    far.save(tmp / "photo" / "far.webp", quality=60, method=5)
+
+
+def wide_view(points, dem):
+    """The photo and the land out to the horizon, as `far.webp` and `far.bin` hold them, where the land is, and its heights to the centimetre"""
+    x0, y0 = np.ceil((np.array(COARSE_BOUNDS[:2]) + 50 - [OX, OY]) / FAR_CELL) * FAR_CELL
+    x1, y1 = np.floor((np.array(COARSE_BOUNDS[2:]) - 50 - [OX, OY]) / FAR_CELL) * FAR_CELL
+    xs, ys = np.arange(x0, x1 + 1, FAR_CELL), np.arange(y0, y1 + 1, FAR_CELL)
+    gx, gy = np.meshgrid(xs, ys)
+    z = dem(gx.ravel(), gy.ravel()).reshape(gx.shape)
+    points = horizon.steady(points, CACHE / "far_line.npy")
+    first, data = pack.grid(horizon.heights(z, pack.FAR_HEIGHT, points, x0, y0, FAR_CELL), pack.FAR_HEIGHT)
+    # It takes long, so the last one is kept and used again if nothing that goes into it has changed.
+    source, area = CACHE / "photo_far.jpg", (np.array(COARSE_BOUNDS) - [OX, OY, OX, OY]).tolist()
+    recipe = repr((inspect.getsource(horizon), inspect.getsource(tone), HAZE, BRIGHT, area, source.stat().st_size, source.stat().st_mtime_ns))
+    kept = CACHE / f"far_photo_{hashlib.sha256(recipe.encode() + points.tobytes()).hexdigest()[:24]}.webp"
+    if not kept.exists():
+        photo = horizon.photo(Image.fromarray(tone(Image.open(source)).astype(np.uint8)), points, *area, 60)
+        for old in CACHE.glob("far_photo_*.webp"):
+            old.unlink()
+        kept.write_bytes(photo)
+    photo = kept.read_bytes()
+    return photo, pack.bundle({"first": first}, [data]), {"x0": float(x0), "y0": float(y0), "cell": FAR_CELL, "nx": len(xs), "ny": len(ys)}, np.round(z * 100).astype(np.int32)
 
 
 def main():
@@ -1369,12 +1390,9 @@ def main():
         [~np.repeat((t["bridge"] | t.get("tunnel", False))[:-1], 25)] for t in laid.values()])
     photos(tmp, keys, fine, dense)
 
-    fx0, fy0 = np.ceil((np.array(COARSE_BOUNDS[:2]) + 50 - [OX, OY]) / FAR_CELL) * FAR_CELL
-    fx1, fy1 = np.floor((np.array(COARSE_BOUNDS[2:]) - 50 - [OX, OY]) / FAR_CELL) * FAR_CELL
-    xs, ys = np.arange(fx0, fx1 + 1, FAR_CELL), np.arange(fy0, fy1 + 1, FAR_CELL)
-    gx, gy = np.meshgrid(xs, ys)
-    first, data = pack.grid(dem(gx.ravel(), gy.ravel()).reshape(gx.shape))
-    (tmp / "far.bin").write_bytes(pack.bundle({"first": first}, [data]))
+    photo, far, far_grid, exact = wide_view(np.vstack([t["q"] for t in [*tracks.values(), *paths.values()]]), dem)
+    (tmp / "photo" / "far.webp").write_bytes(photo)
+    (tmp / "far.bin").write_bytes(far)
 
     buildings, slabs, overpasses, halls = [], [], [], []
     clearance = unary_union([line.buffer(2.2) for line in main_lines])
@@ -1678,7 +1696,7 @@ def main():
         **({"hall": [round(float(np.flatnonzero(hall)[0] * STEP), 1), round((len(hall) - 1) * STEP, 1)]} if hall.any() else {}),
     }, separators=(",", ":")))
 
-    (tmp / "route.json").write_text(json.dumps({
+    (tmp / "route.bin").write_bytes(pack.route({
         "name": conf["name"],
         "attribution": "Track, stations and buildings © OpenStreetMap contributors (ODbL)." + (STRUCTURES if "structures" in conf else "") + " Elevation: USGS 3DEP. Aerial photos: USDA NAIP.",
         "step": STEP,
@@ -1687,16 +1705,15 @@ def main():
         "world": {"square": SQUARE, "squares": index},
         "directions": directions,
         "main": conf["directions"]["north"],
-        "tracks": {k: points_of(t) for k, t in tracks.items()},
-        **({"paths": {k: points_of(t) for k, t in paths.items()}} if paths else {}),
         "terrain": {"chunk": CHUNK, "keys": keys,
                     "cells": [FINE_CELL if k in fine else CELL for k in keys],
                     "photo": {"x0": COARSE_BOUNDS[0] - OX, "y0": COARSE_BOUNDS[1] - OY,
                               "x1": COARSE_BOUNDS[2] - OX, "y1": COARSE_BOUNDS[3] - OY},
-                    "far": {"x0": float(fx0), "y0": float(fy0), "cell": FAR_CELL, "nx": len(xs), "ny": len(ys)}},
-    }, separators=(",", ":")))
+                    "far": far_grid},
+    }, {kind: {k: points_of(t) for k, t in each.items()} for kind, each in (("tracks", tracks), ("paths", paths)) if each}))
     shutil.rmtree(OUT, ignore_errors=True)
     tmp.rename(OUT)
+    linemap.keep(exact, far_grid)
     print(f"{len(keys)} terrain chunks, {len(buildings)} buildings, {len(platforms)} platforms")
     for f in sorted(p for p in OUT.rglob("*") if p.parent == OUT and p.is_file()):
         print(f"  {f.name} {f.stat().st_size / 1e6:.2f} MB")

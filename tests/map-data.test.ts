@@ -1,9 +1,10 @@
 import { readFileSync, statSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { REGIONS } from '../src/regions';
-import { routeFor, type RouteFile } from '../src/route-file';
+import { routeFor } from '../src/route-file';
 import { decode, patches, type MapFile } from '../src/ui/map/data';
 import { Track } from '../src/ui/map/frame';
+import { routeFile } from './route-files';
 
 const nearest = (route: ReturnType<typeof routeFor>, [x, y]: number[]) => {
   const [s] = route.locate([[x, y]]);
@@ -14,7 +15,7 @@ const nearest = (route: ReturnType<typeof routeFor>, [x, y]: number[]) => {
 it.each(REGIONS.map((r) => r.id))('has a map of %s that fits its line (if not: npm run route:map)', (id) => {
   const path = `data/${id}/map.json`;
   const map: MapFile = JSON.parse(readFileSync(path, 'utf8'));
-  const route = routeFor(JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8')) as RouteFile, 'north');
+  const route = routeFor(routeFile(id), 'north');
   expect(map.length).toBe(Math.round(route.length));
   expect(Object.keys(map.stations)).toEqual(route.data.stations.map((s) => s.id));
   for (const { id: station, mark } of route.data.stations) {

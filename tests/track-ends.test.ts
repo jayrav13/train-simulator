@@ -38,3 +38,18 @@ describe.each(REGIONS.map((r) => r.id))('main tracks of %s', (id) => {
     }
   });
 });
+
+describe('San Francisco', () => {
+  const read = (name: string) => JSON.parse(readFileSync(`public/route/bay-area/${name}`, 'utf8'));
+  const { tracks } = read('route.json') as { tracks: Record<string, Line> };
+  const last = (t: Line) => ({ x: t.x.at(-1)!, y: t.y.at(-1)!, z: t.z.at(-1)! });
+  const [a, b] = [tracks['1'], tracks['2']].map(last);
+
+  it('has its two tracks end side by side, at the height of the whole yard', () => {
+    const { x, y } = tracks['1'];
+    const [dx, dy] = [a.x - x.at(-13)!, a.y - y.at(-13)!];
+    const long = Math.hypot(dx, dy);
+    expect(Math.abs(((b.x - a.x) * dx + (b.y - a.y) * dy) / long)).toBeLessThan(1.5);
+    for (const t of [tracks['1'], tracks['2']]) for (const z of t.z.slice(-80)) expect(Math.abs(z - a.z)).toBeLessThan(0.05);
+  });
+});

@@ -40,6 +40,7 @@ LEDGE = 12.0  # a street this close above a track, from its edge to the middle o
 NARROW = 8.0  # and so may one this close above another street, from edge to edge, m
 DROP = (0.6, 1.0)  # how much higher it has to be for a wall to begin, and to stand in full, m
 LOW = (0.25, 0.45)  # and the same between two streets that lie side by side, m
+UNDER = 0.25  # walls stand a little above the land behind them, but below a bridge that goes on from there they end this much lower, m
 SLOPE = 1.5  # the steepest that land is made to rise or fall beside a track
 
 
@@ -420,8 +421,9 @@ def steps(gap):
 
 
 def beneath(d, above):
-    """How much a street at this distance from a track, whose rails are so far above it, keeps its height by a cut in the land."""
-    return np.clip(above - 0.5, 0, 1) * np.clip((REACH - d) / FADE, 0, 1)
+    """How much a street at this distance from a track, whose rails are so far above it, keeps its height by a cut in the land. For a
+    small step a graded slope is enough."""
+    return np.clip((above - BELOW - 0.4) / 0.6, 0, 1) * np.clip((REACH - d) / FADE, 0, 1)
 
 
 class Streets:
@@ -433,7 +435,7 @@ class Streets:
         and the height of its rails. `trenches` are the tracks beside higher ones, whose walls are made here too,
         as are those at the `ends` of bridges. `skip` tells which places lie at a station made by hand. `beds` are the land
         below the streets, which is cut too where one lies close above a track or another street, and `natural` the land without them."""
-        self.beds, self.natural, self.high = beds, natural, []
+        self.beds, self.natural, self.high, self.skip = beds, natural, [], skip
         self.nearest, self.trenches, self.ends = nearest, trenches, ends
         near = unary_union([line.buffer(REACH) for line in lines])
         wider = near.buffer(HUMP)
@@ -519,9 +521,11 @@ class Streets:
         d, rail = self.nearest(p)
         own = self.level[self.middle.query(p)[1]]
         part = beneath(d, rail - own)
+        # With a bed below the street, the bank there is already as much lower as it should be where the cut begins and ends.
+        part = np.where(self.skip(p), part, np.minimum(4 * part, 1))
         deep = np.where(at_end | shapely.contains_xy(self.trenches.area, *p.T), 0, np.maximum(part * (bank - own), 0))
         # Not for every unevenness beside a street.
-        return bank - deep * np.clip((deep - 0.3) / 0.3, 0, 1)
+        return bank - deep * np.clip((deep - 0.15) / 0.15, 0, 1)
 
     def __call__(self, p, bank):
         i = np.flatnonzero(self.nearest(p)[0] < REACH)
@@ -546,10 +550,10 @@ class Streets:
         # The picture of the streets is blurred by a metre, which the wall hides.
         return [(streets.BARE, 2 * (ROOM - 1), p) for line in lines for p in streets.parts(line.intersection(near).difference(self.carried))]
 
-    def cuts(self, chunk, size, cell, bank):
+    def cuts(self, chunk, size, cell, bank, decks):
         """Squares of the ground that the edge of a street runs through, each in pieces: [column, row, then x, y and height
         of each corner], and the walls: [column, row, x, y, foot and top at one end, and at the other], with the
-        street on the left. In centimetres, x and y from the corner of the square."""
+        street on the left. In centimetres, x and y from the corner of the square. `decks` are the bridges above the land."""
         pieces, walls = [], []
         x0, y0 = chunk[0] * size, chunk[1] * size
         here = box(x0, y0, x0 + size, y0 + size)
@@ -629,6 +633,8 @@ class Streets:
                 # The lower land is on the left.
                 turned = shapely.contains_xy(own, *((ends[:, :2] + ends[:, 2:]) / 2 + left * 0.01).T) == (own is raised)
                 self.walled.append(ends.reshape(-1, 2))
+                if own is raised:
+                    top = top - UNDER * shapely.contains_xy(decks, *ends.reshape(-1, 2).T)
                 sides = np.hstack([ends.reshape(-1, 2), foot[:, None], top[:, None]]).reshape(-1, 2, 4)
                 sides[turned] = sides[turned][:, ::-1]
                 for s in sides:

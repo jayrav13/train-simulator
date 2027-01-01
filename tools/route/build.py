@@ -23,7 +23,7 @@ from pyproj import Transformer
 from scipy.interpolate import CubicSpline, make_smoothing_spline, splev, splprep
 from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates, maximum_filter1d
 from scipy.spatial import cKDTree
-from shapely import LineString, Point, Polygon, make_valid, prepare, unary_union
+from shapely import LineString, MultiPoint, Point, Polygon, make_valid, prepare, unary_union
 
 import fetch
 import land
@@ -1458,8 +1458,6 @@ def main():
     low_streets = land.Streets(ways, geometry, lines, carried, dem, nearest_open, levels, land.Abutments(laid, all_bridge, dem, at_hand(every)), at_hand, beds, beside_track)
     with ThreadPoolExecutor() as ex:
         heights = dict(zip(keys, ex.map(chunk, keys)))
-        parted = dict(zip(keys, ex.map(lambda k: low_streets.cuts(k, CHUNK, FINE_CELL, bank) if k in fine else ([], []), keys)))
-    print(f"{sum(len(w) for _, w in parted.values())} pieces of wall between streets and the line")
 
     platforms, shapes, to_furnish = [], [], []
     named = stations + [{"name": n, "s": round(float(nearest_s(q, project([a], [b]))[0, 0]), 1)} for n, (a, b) in conf["passing"].items()]
@@ -1507,6 +1505,11 @@ def main():
     rail_decks, rail_blocks = scenery.rail_bridges(laid, dem, STEP, conf["directions"], steel)
     road_decks, road_blocks, lifted = scenery.road_bridges(osm, geometry, lines, tree, all_z, dem, ground, OVERPASS, over, ways, np.column_stack([every, all_z])[inside], shapes)
     decks = [scenery.outline(d) for d in road_decks]
+    above = unary_union(decks).buffer(0.3)
+    prepare(above)
+    with ThreadPoolExecutor() as ex:
+        parted = dict(zip(keys, ex.map(lambda k: low_streets.cuts(k, CHUNK, FINE_CELL, bank, above) if k in fine else ([], []), keys)))
+    print(f"{sum(len(w) for _, w in parted.values())} pieces of wall between streets and the line")
     crossings = scenery.crossings(osm, geometry, main_lines, lines, tree, all_z, ground, ways) if sides else []
     crossed = [scenery.outline(c) for c in crossings]
     bores, dark = scenery.tunnels(ref, rest, ground, STEP, hall, room)
@@ -1563,7 +1566,8 @@ def main():
     # Nothing may stand on or hang into the space the trains need.
     solid = [("building", Polygon(b["p"]).buffer(0), b["z"]) for b in buildings]
     solid += [("bridge support", p, b[5]) for p, b in zip(piers, road_blocks)]
-    solid += [("road deck", p, min(s[4] for s in d["sections"]) - d["depth"]) for p, d in zip(decks, road_decks)]
+    # Piece by piece, as a footbridge can come down to the land beside the line
+    solid += [("road deck", MultiPoint([a[:2], a[2:4], b[:2], b[2:4]]).convex_hull, min(a[4], b[4]) - d["depth"]) for d in road_decks for a, b in zip(d["sections"], d["sections"][1:])]
     for m in masts:
         x, y, dx, dy = m[1:5]
         solid += [("mast", Point(x - dy * o, y + dx * o).buffer(0.4), m[5]) for o in m[6:8]]

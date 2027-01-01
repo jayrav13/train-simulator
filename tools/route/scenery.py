@@ -22,6 +22,7 @@ OVER_ROAD = 4.9  # from a road to the underside of a bridge over it
 BRIDGE_REACH = 300.0  # bridges further from the line than this are not drawn
 SPAN = 24.0  # longest road span wanted between supports
 RAMP = 0.07  # steepest approach added where a deck had to be raised
+ROOM = 4.6  # from the middle of a track to where a wall can stand, as in land.py
 FOOT_RAMP = 0.16  # and the steepest on a footbridge that has its ramps on the map: some have turns that are not there
 RAMP_LONG = 130  # and the longest, m
 LONGER = 60  # a bridge is made longer than on the map by this much at most, m
@@ -254,17 +255,24 @@ def onward(node, start, out, length, ways, geometry):
 def out_of_cutting(path, width, tracks, ground):
     """How far a bridge must go on along `path` to end on the land beside a cutting, which can be wider than the bridge
     on the map is long, and always is where the land is levelled for the tracks: to where its end wall stands clear of the tracks and the land climbs no steeper than a ramp.
+    The wall below a street that lies high beside the tracks goes below the bridge too, if that wall is not too far aslant.
     None if there is no such place."""
     at = np.arange(0, LONGER + 9.0)
     p = np.array([path.interpolate(v).coords[0] for v in at])
     n = left(unit(np.gradient(p, axis=0))) * width / 2
-    land = np.median([ground(*(p + n * u).T) for u in (-0.5, 0, 0.5)], axis=0)
+    across = np.array([ground(*(p + n * u).T) for u in (-1, -0.5, 0, 0.5, 1)])
+    land, step = np.median(across[1:4], axis=0), across.max(0) - across.min(0)
+    first = None
     for v in range(LONGER + 1):
         if v and LineString(p[:v + 1]).intersects(tracks):
-            return None
-        if land[v:v + 9].max() - land[v] < 8 * RAMP and LineString([p[v] - n[v], p[v] + n[v]]).distance(tracks) > 3.8:
-            return float(v)
-    return None
+            break
+        if land[v:v + 9].max() - land[v] < 8 * RAMP and (far := LineString([p[v] - n[v], p[v] + n[v]]).distance(tracks)) > 3.8:
+            first = v if first is None else first
+            if far > ROOM + 0.3 and step[v] < 1:
+                return float(v)
+            if v > first + width:
+                break
+    return None if first is None else float(first)
 
 
 def piers(line, at, z, width, tracks, tree, dem, built, bored, avoid=None):

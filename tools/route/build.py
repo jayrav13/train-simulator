@@ -1503,6 +1503,11 @@ def main():
     # Beside a street the finished land can be lower than the survey, and a building would float.
     walls = [(b, shapely.get_coordinates(shapely.segmentize(Polygon(b["p"]).exterior, 1))) for b in buildings if "over" not in b]
     walls = [(b, p) for b, p in walls if tree.query(p[:1])[0][0] < land.WIDE + 150]
+    # One that stands over tracks well below it, in a tunnel or a cut, keeps its foot, or its walls would stand between the tracks.
+    def spans_tracks(b, p):
+        d, i = tree.query(p)
+        return bool(((d < 6) & (all_z[i] < b["z"] - 3)).any())
+    walls = [(b, p) for b, p in walls if not spans_tracks(b, p)]
     floor = np.minimum.reduceat(ground(*np.vstack([p for _, p in walls]).T), np.cumsum([0, *(len(p) for _, p in walls)])[:-1]) if walls else []
     for (b, _), z in zip(walls, floor):
         b["z"] = min(b["z"], round(float(z) - 0.5, 1))

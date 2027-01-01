@@ -301,15 +301,31 @@ describe.each(REGIONS.map((r) => r.id))('streets of %s', (id) => {
 
   it('has no building that floats over the finished land', () => {
     const floating: string[] = [];
+    const deep = new Map<string, number[][]>();
+    for (const t of [...Object.values(file.tracks), ...line.sides]) t.x.forEach((x, i) => {
+      const key = `${Math.floor(x / 10)},${Math.floor(t.y[i] / 10)}`;
+      deep.set(key, [...deep.get(key) ?? [], [x, t.y[i], t.z[i]]]);
+    });
+    /** Whether a track passes within 6 m of a place, lower than `z` */
+    const below = (x: number, y: number, z: number) => [-1, 0, 1].some((a) => [-1, 0, 1].some((b) =>
+      deep.get(`${Math.floor(x / 10) + a},${Math.floor(y / 10) + b}`)?.some(([u, v, w]) => w < z && Math.hypot(u - x, v - y) < 6)));
     const main = file.tracks[file.main];
     const along = main.x.flatMap((x, i) => (i % 8 ? [] : [[x, main.y[i]]]));
     for (const { at, square } of all) {
       const height = surface(square, at, file);
       for (const b of square.buildings) {
         if ('over' in b || !along.some(([x, y]) => Math.hypot(x - b.p[0][0], y - b.p[0][1]) < 250)) continue;
+        // One that stands over tracks well below it keeps its foot, so that its walls are not between them.
+        const over = b.p.some(([x, y], k) => {
+          const [u, v] = b.p[(k + 1) % b.p.length];
+          const n = Math.ceil(Math.hypot(u - x, v - y) / 2);
+          return Array.from({ length: n }, (_, i) => [x + ((u - x) * i) / n, y + ((v - y) * i) / n]).some(([p, q]) => below(p, q, b.z - 3));
+        });
+        if (over) continue;
         for (const [x, y] of b.p) {
           const land = height(x - at[0] * size, y - at[1] * size);
-          if (land !== null && b.z - land > 0.3) { floating.push(`${x}, ${y}: ${(b.z - land).toFixed(1)} m`); break; }
+          // A little more than the checks elsewhere, as the ground is drawn from a coarser grid than the one a building is founded on
+          if (land !== null && b.z - land > 0.35) { floating.push(`${x}, ${y}: ${(b.z - land).toFixed(1)} m`); break; }
         }
       }
     }

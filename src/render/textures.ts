@@ -141,7 +141,7 @@ export const chainLink = () => canvas(512, 256, (c) => {
   c.fillRect(0, 0, 10, 256);
 });
 
-export type Facade = 'house' | 'commercial' | 'shed';
+export type Facade = 'house' | 'commercial' | 'shed' | 'hall' | 'tower' | 'garage';
 /** One window bay by one floor. The left edge has no window, so narrow walls can use it alone. */
 export const facade = (kind: Facade) => canvas(256, 256, (c) => {
   const windowAt = (x: number, y: number, w: number, h: number, frame: string) => {
@@ -161,6 +161,33 @@ export const facade = (kind: Facade) => canvas(256, 256, (c) => {
     for (let y = 0; y < 256; y += 12) { c.fillStyle = 'rgba(40,40,40,0.2)'; c.fillRect(0, y, 256, 2); }
     speckle(c, 10, 21);
     if (kind === 'house') windowAt(90, 66, 76, 108, '#f6f5f1');
+  } else if (kind === 'hall') {
+    // Glass from floor to floor between slim posts, with a band at the foot of each floor
+    const g = c.createLinearGradient(0, 0, 0, 256);
+    g.addColorStop(0, '#9fb4bf');
+    g.addColorStop(1, '#5d717c');
+    c.fillStyle = g;
+    c.fillRect(0, 0, 256, 256);
+    c.fillStyle = '#e9ebea';
+    c.fillRect(0, 222, 256, 34);
+    for (const x of [0, 128]) c.fillRect(x, 0, 9, 256);
+    c.fillRect(0, 84, 256, 6);
+  } else if (kind === 'tower') {
+    speckle(c, 12, 25);
+    c.fillStyle = 'rgba(40,40,40,0.35)';
+    c.fillRect(0, 0, 256, 3);
+    c.fillRect(0, 0, 3, 256);
+    windowAt(96, 20, 64, 206, '#8e9494');
+  } else if (kind === 'garage') {
+    // A wall as high as a car's bonnet, and the dark of a parking deck over it
+    speckle(c, 12, 26);
+    const g = c.createLinearGradient(0, 30, 0, 150);
+    g.addColorStop(0, '#15181b');
+    g.addColorStop(1, '#3a3f42');
+    c.fillStyle = g;
+    c.fillRect(22, 30, 234, 120);
+    c.fillStyle = 'rgba(40,40,40,0.3)';
+    c.fillRect(0, 150, 256, 3);
   } else {
     const r = random(22);
     for (let y = 0; y < 256; y += 8) {
@@ -213,13 +240,44 @@ export const factory = (kind: 'metal' | 'panels') => canvas(1536, 384, (c) => {
   box(0, 8.52, 36, 0.08, 'rgba(20,20,20,0.4)');
 });
 
-export const sign = (name: string) => canvas(1024, 160, (c) => {
-  c.fillStyle = '#17365f';
-  c.fillRect(0, 0, 1024, 160);
+/** Bays on one picture of the wall of a small station */
+export const DEPOT = 4;
+/** Two floors of a small station. Below are two windows, a door, and a plain piece of wall; above there is a window in place of the door. */
+export const depot = () => canvas(1024, 512, (c) => {
+  c.fillStyle = '#eceae4';
+  c.fillRect(0, 0, 1024, 512);
+  speckle(c, 10, 27);
+  c.fillStyle = '#8d877c';
+  c.fillRect(0, 482, 1024, 30);
+  c.fillStyle = '#f4f2ec';
+  for (const y of [0, 256]) c.fillRect(0, y, 1024, 20);
+  const opening = (x: number, y: number, w: number, h: number) => {
+    c.fillStyle = '#6a6358';
+    c.fillRect(x - 9, y - 9, w + 18, h + 18);
+    const g = c.createLinearGradient(0, y, 0, y + h);
+    g.addColorStop(0, '#71838f');
+    g.addColorStop(1, '#2b353c');
+    c.fillStyle = g;
+    c.fillRect(x, y, w, h);
+    c.fillStyle = '#6a6358';
+    c.fillRect(x + w / 2 - 3, y, 6, h);
+  };
+  for (const [x, y] of [[86, 74], [342, 74], [598, 74], [86, 330], [342, 330]]) { opening(x, y, 84, 100); c.fillRect(x, y + 46, 84, 5); }
+  opening(588, 314, 104, 168);
+  c.fillRect(588, 406, 104, 76);
+});
+
+/** Width of a name board's picture against its height */
+export const BOARD = 1024 / 212;
+/** A station's name, in the colours of its railroad. */
+export const sign = (name: string, { ground, stripes }: { ground: string; stripes: string[] }) => canvas(1024, 212, (c) => {
+  c.fillStyle = ground;
+  c.fillRect(0, 0, 1024, 212);
+  const thick = 21 / stripes.length;
+  stripes.forEach((color, i) => { c.fillStyle = color; c.fillRect(0, 177 + i * thick, 1024, thick); });
   c.fillStyle = '#ffffff';
-  c.fillRect(0, 138, 1024, 6);
-  c.font = '600 92px "Helvetica Neue", Helvetica, Arial, sans-serif';
+  c.font = '600 138px "Helvetica Neue", Helvetica, Arial, sans-serif';
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  c.fillText(name, 512, 72, 980);
+  c.fillText(name, 512, 96, 972);
 });

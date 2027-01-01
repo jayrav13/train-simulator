@@ -30,6 +30,7 @@ import land
 import linemap
 import pack
 import scenery
+import stations as furnishing
 import streets
 from config import CACHE, COACHES, COARSE_BOUNDS, COARSE_RES, CONF, CRS, IDS, OUT, REGIONS
 
@@ -50,6 +51,9 @@ PARKED = 300  # parking bays and cars along streets are drawn this close to the 
 BUFFERS = 10  # between a train and the end of the track
 OVERPASS = 6.6  # underside of structures over the track, above the rail
 STOREY = 3.3  # of a building whose floors are counted on the map, m
+DEPOT = 1300  # footprint up to which the building of a station is a depot of its own, m2
+EAVES = 3.5  # no pitched roof of a depot whose walls are closer than this to the middle of a track, m
+TOWER = 60  # and up to which one of several floors beside a platform holds its stairs or lift, m2
 LARGE = 2500  # footprint of a building taken for a warehouse if nothing says otherwise, m2
 TALL = 4 * STOREY + 1  # no building this high has the walls of one, m
 LIVED_IN = {"house", "residential", "detached", "semidetached_house", "terrace", "static_caravan"}
@@ -835,8 +839,14 @@ def use(tags, area):
     t = tags["building"]
     if tank(tags):
         return "tank"
-    if t in ("roof", "carport"):
+    if t in ("roof", "carport") or (tags.get("amenity") == "shelter" and area < 120):
         return "roof"
+    if t == "parking" or (tags.get("amenity") == "parking" and area > 400):
+        return "garage"
+    if furnishing.station(tags):
+        # What the map says is of brick and as large as an office looks like one.
+        large = area > DEPOT or scenery.number(tags, "building:levels") > 2
+        return "commercial" if large and "building:material" in tags else "hall" if large else "depot"
     if t in ("garage", "garages", "shed", "greenhouse", "storage_tank"):
         return "shed"
     plain = t in ("industrial", "warehouse") or (area > LARGE and t not in NO_WAREHOUSE and "office" not in tags)
@@ -862,6 +872,8 @@ def height(tags, area):
         return 3.0
     if tags["building"] == "roof":
         return 5.0 if area > 60 else 3.5
+    if furnishing.station(tags) and area <= DEPOT:
+        return 4.4  # one floor below a pitched roof
     return 9.0 if area > 2000 else 7.0 if area > 60 else 3.5
 
 
@@ -1292,6 +1304,7 @@ def main():
     clearance = unary_union([line.buffer(2.2) for line in main_lines])
     # Tracks plus platforms: structures crossing the line are open underneath here.
     corridor = unary_union([line.buffer(11) for line in lines])
+    eaves = unary_union([line.buffer(EAVES) for line in lines])
     if "platformReach" in conf:
         # Those of a hall below ground are drawn in full on the map.
         near = [a for a in areas if a not in deep_areas and min(line.distance(a) for line in main_lines) < 100]
@@ -1307,6 +1320,7 @@ def main():
         pick = min if w.get("between") else max
         areas.append(pick((beside.buffer(side * w["width"], single_sided=True) for side in (1, -1)), key=lambda a: a.centroid.distance(others)))
     standing = unary_union(areas)
+    on_platforms = []  # roofs and shelters, which belong to their platform
     for a in areas:
         if tree.query(np.array(a.exterior.coords))[0].min() < 6:
             slabs.append(a)
@@ -1329,16 +1343,23 @@ def main():
         ground_z = round(float(np.nanmin(dem(g[:, 0], g[:, 1]))), 1)
         shape = make_valid(Polygon(g)) if d.min() < 100 else None
         kind = use(t, area)
-        if shape is not None and scenery.is_canopy(t, shape, areas, standing):
-            continue  # platforms are given canopies by the simulator
+        if shape is not None and (what := furnishing.part(t, shape, standing)):
+            on_platforms.append((what, {**t, "id": e["id"]}, shape))
+            continue
+        if shape is not None and area < TOWER and scenery.number(t, "building:levels") >= 2 and shape.distance(standing) < 6:
+            kind = "tower"
         if shape is None or not shape.intersects(clearance):
+            if shape is not None and shape.intersection(standing).area > 0.6 * shape.area:
+                # It begins at the floor of its platform.
+                ground_z = max(ground_z, round(float(all_z[i[d.argmin()]]) + conf["look"]["platformHeight"], 1))
             if deep_lines and shape is not None:
                 # Foundations end above the ceiling of a tunnel or hall below them.
                 under_it = shapely.contains_xy(shape.buffer(4), *every[dug].T)
                 if under_it.any():
                     ground_z = max(ground_z, round(float(all_z[dug][under_it].max()) + scenery.CROWN + 1.5, 1))
             b = {"p": r(g[:-1], 1), "z": ground_z - 1, "top": round(ground_z + height(t, area), 1), "kind": kind}
-            if kind == "house" and (ridge := scenery.house_roof(Polygon(g))):
+            # The eaves of a depot reach far out, which there is no room for right beside a track.
+            if (kind == "house" or kind == "depot" and not (shape is not None and shape.intersects(eaves))) and (ridge := scenery.house_roof(Polygon(g), 6 if kind == "depot" else 2.6)):
                 b["ridge"] = ridge
             buildings.append(b)
             continue
@@ -1355,10 +1376,11 @@ def main():
         halls.append((shape, deck))
         top = round(max(deck + 4, ground_z + height(t, area)), 1)
         overpasses.append(shape)
+        over_line = "hall" if furnishing.station(t) else "commercial"
         for p in polygons(shape.intersection(corridor)):
-            buildings.append({"p": r(p[:-1], 1), "z": round(deck, 1), "top": top, "kind": "commercial", "over": 1})
+            buildings.append({"p": r(p[:-1], 1), "z": round(deck, 1), "top": top, "kind": over_line, "over": 1})
         for p in polygons(shape.difference(corridor)):
-            buildings.append({"p": r(p[:-1], 1), "z": ground_z - 1, "top": top, "kind": "commercial"})
+            buildings.append({"p": r(p[:-1], 1), "z": ground_z - 1, "top": top, "kind": over_line})
         print(f"overpass: {t.get('name', e['id'])}")
 
     ways = json.loads((CACHE / "streets.json").read_text())["elements"]
@@ -1387,7 +1409,7 @@ def main():
         parted = dict(zip(keys, ex.map(lambda k: low_streets.cuts(k, CHUNK, FINE_CELL, bank) if k in fine else ([], []), keys)))
     print(f"{sum(len(w) for _, w in parted.values())} pieces of wall between streets and the line")
 
-    platforms, shapes = [], []
+    platforms, shapes, to_furnish = [], [], []
     named = stations + [{"name": n, "s": round(float(nearest_s(q, project([a], [b]))[0, 0]), 1)} for n, (a, b) in conf["passing"].items()]
     for g in slabs:
         beside = [t for t in laid.values() if LineString(t["q"]).distance(g) < 6]
@@ -1399,7 +1421,8 @@ def main():
             beside = [t for t in beside if min(abs(level_at(t) - z) for z in main) < 3]
         rails, z = cKDTree(np.vstack([t["q"] for t in beside])), np.concatenate([t["z"] for t in beside])
         deep = any(line.distance(g) < 6 for line in deep_lines)
-        shape, more = scenery.platform(g, deep_lines if deep else lines, named, LineString(q), lambda p: z[rails.query(p)[1]])
+        rail = lambda p, rails=rails, z=z: z[rails.query(p)[1]]
+        shape, more = scenery.platform(g, deep_lines if deep else lines, named, LineString(q), rail, deep)
         if min(line.distance(shape) for line in (deep_lines if deep else lines)) < scenery.PLATFORM_GAP - 0.02:
             raise SystemExit(f"ROUTE INVALID\na platform blocks the track near {shape.centroid.coords[0]}")
         if deep:
@@ -1411,11 +1434,26 @@ def main():
         level = z[rails.query(edge)[1]]
         low = np.where(all_bridge[tree.query(edge)[1]], level - 1, np.minimum(level - 1, ground(edge[:, 0], edge[:, 1]) - 0.3))
         platforms.append({"p": r(edge, 2), "wall": r(np.column_stack([level, low]), 2), **more})
+        if not deep:
+            # Stations made by hand bring their own.
+            own = by_hand(q, ref_tree.query([shape.centroid.coords[0]])[1] * STEP)[0]
+            to_furnish.append((furnishing.Platform(shape, more["name"], lines, rail, conf["look"]["platformHeight"]), None if own else platforms[-1]))
+
+    points = [{"mile": m["mile"], "at": [np.interp(m["s"], np.arange(len(q)) * STEP, q[:, i]) for i in (0, 1)]} for m in mileposts]
+    # A narrow platform between two tracks belongs to the one without another beside it, as at Broadway.
+    def along_platforms(track):
+        near = [p for p in platforms if LineString(tracks[track]["q"]).distance(Polygon(p["p"])) < 4]
+        own = [p for p in near if all(t == track or LineString(tracks[t]["q"]).distance(Polygon(p["p"])) > 4 for t in tracks)]
+        return [p for p in near if p in own or all(Polygon(o["p"]).distance(Polygon(p["p"])) > 30 for o in own)]
+
+    directions = {k: direction(k, paths.get(k, tracks[v]), k == "north", stops, stop_xy, points, platforms if k in paths else along_platforms(v), osm,
+                               conf["paths"][k]["name"] if k in paths else v, conf)
+                  for k, v in conf["directions"].items()}
 
     over = unary_union(overpasses)
     steel = scenery.steelwork(conf.get("steel", []), project, ref)
     rail_decks, rail_blocks = scenery.rail_bridges(laid, dem, STEP, conf["directions"], steel)
-    road_decks, road_blocks, lifted = scenery.road_bridges(osm, geometry, lines, tree, all_z, dem, ground, OVERPASS, over, ways, np.column_stack([every, all_z])[inside])
+    road_decks, road_blocks, lifted = scenery.road_bridges(osm, geometry, lines, tree, all_z, dem, ground, OVERPASS, over, ways, np.column_stack([every, all_z])[inside], shapes)
     decks = [scenery.outline(d) for d in road_decks]
     crossings = scenery.crossings(osm, geometry, main_lines, lines, tree, all_z, ground, ways) if sides else []
     crossed = [scenery.outline(c) for c in crossings]
@@ -1433,19 +1471,40 @@ def main():
     masts, hung, ended = scenery.supports(ref, wired, low, [*near_line, *piers, *crossed], shapes, lines, STEP, conf.get("wireReach", 15), road_decks, hall, steel, halls, conf.get("longBridge", 200), piers)
     rail_blocks += scenery.crossbeams(masts, hung, ref, STEP, conf.get("longBridge", 200))
     bare = scenery.bare(masts, wired, tracks, ended, {k: project([v], [next(iter(stops.values()))[1]])[0, 1] for k, v in conf.get("unwired", {}).items()})
+    # Platforms are furnished once everything is known that their stairs lead to, or that stands in their way.
+    platform_tags = [(make_valid(Polygon(g)) if len(g) > 3 and np.array_equal(g[0], g[-1]) else LineString(g), e["tags"]) for e in osm
+                     if e["type"] == "way" and e["tags"].get("railway") == "platform" for g in [geometry(e)]]
+    tags_of = lambda shape: {k: v for g, t in platform_tags if shape.buffer(0.5).intersection(g).length > 20 for k, v in t.items() if k in ("covered", "shelter") and v != "no"}
+    foot_ways = [w for w in {w["id"]: w for w in [*osm, *ways] if w["type"] == "way" and "highway" in w["tags"] and len(w["geometry"]) > 1}.values()
+                 if w["tags"]["highway"] in scenery.FOOT or w["tags"]["highway"] == "corridor"]
+
+    def height_on(deck):
+        s = np.array(deck["sections"])
+        middle = (s[:, :2] + s[:, 2:4]) / 2
+        return lambda p: float(s[np.hypot(*(middle - p).T).argmin(), 4])
+    ahead_of_trains = []
+    for way, d in directions.items():
+        track = paths.get(way, tracks[conf["directions"][way]])["q"][::1 if way == "north" else -1]
+        ahead_of_trains += [[[np.interp(st["mark"] + v, np.arange(len(track)) * STEP, track[:, k]) for k in (0, 1)] for v in (furnishing.AHEAD, -furnishing.BESIDE)] for st in d["stations"]]
+    posts = [Point(m[1] - m[4] * o, m[2] + m[3] * o).buffer(0.5) for m in masts for o in m[6:8]]
+    # What stands over the line is no obstacle on a platform below it.
+    in_the_way = [p for p, b in zip(footprints, buildings) if "over" not in b and p.intersects(wider)]
+    furnishing.furnish(to_furnish, on_platforms, foot_ways, geometry, tags_of, conf.get("canopies", {}), [(scenery.outline(d), height_on(d)) for d in road_decks if d["kind"] == "foot"],
+                       halls, ground, land.BELOW, [*in_the_way, *piers, *crossed, *posts], ahead_of_trains, conf["look"]["canopyWidth"])
+    if wrong := [w for p, _ in to_furnish for w in furnishing.blocked(p)]:
+        raise SystemExit("ROUTE INVALID\ntoo close to a track:\n" + "\n".join(wrong))
+    # Stairs, ramps and shelters beside the platforms
+    fitted = [s for p, about in to_furnish if about is not None for s in furnishing.beside(p)]
     painted, marks, walks = streets.streets(ways, geometry, lines, [scenery.outline(d) for d in rail_decks], shapes, crossed, lifted)
-    fences = scenery.fences(lines, [*near_line, *shapes, *decks, *crossed], [scenery.outline(d) for d in rail_decks], painted, ground)
+    fences = scenery.fences(lines, [*near_line, *shapes, *decks, *crossed, *fitted], [scenery.outline(d) for d in rail_decks], painted, ground)
     print(f"{sum(p.length for *_, p in painted) / 1000:.0f} km of streets and paths, {len(marks)} marked stretches, {len(walks)} crosswalks")
     plants = scenery.trees(sorted({(k[0] // 2, k[1] // 2) for k in keys}), tone, open_tree, ground,
-                           [*footprints, *decks, *shapes, *crossed, *streets.ground(painted)])
+                           [*footprints, *decks, *shapes, *crossed, *fitted, *streets.ground(painted)])
     # Cars may stand under a roof on posts.
     solid = [p for p, b in zip(footprints, buildings) if b["kind"] != "roof"]
-    solid += [*decks, *shapes, *crossed, *piers, *[LineString([p[:2] for p in f]) for f in fences], *[line.buffer(6) for line in lines]]
+    solid += [*decks, *shapes, *crossed, *fitted, *piers, *[LineString([p[:2] for p in f]) for f in fences], *[line.buffer(6) for line in lines]]
     near = unary_union([line.buffer(PARKED).simplify(5) for line in main_lines])
-    rows = streets.bays(ways, geometry, near, solid, plants[:, :2])
-    # Nor are there bays on the bank of the line.
-    slope = lambda p: np.abs(np.diff(ground(*shapely.get_coordinates(shapely.line_interpolate_point(p, np.arange(0, p.length, streets.BAY))).T))).max()
-    rows = [p for p in rows if slope(p) < 0.75]
+    rows = streets.bays(ways, geometry, near, solid, plants[:, :2], ground)
     kerbs = streets.kerbs(ways, geometry, near, solid, walks)
     print(f"{sum(p.length for p in kerbs) / 1000:.0f} km of kerbs to park at")
     print(f"{sum(p.length for p in rows) / streets.BAY:.0f} parking bays")
@@ -1527,17 +1586,6 @@ def main():
         }, [*[d for _, d in stored], data])
         (tmp / "world" / f"{k[0]}_{k[1]}.bin").write_bytes(body)
         index.append([*k, len(body)])
-
-    points = [{"mile": m["mile"], "at": [np.interp(m["s"], np.arange(len(q)) * STEP, q[:, i]) for i in (0, 1)]} for m in mileposts]
-    # A narrow platform between two tracks belongs to the one without another beside it, as at Broadway.
-    def beside(track):
-        near = [p for p in platforms if LineString(tracks[track]["q"]).distance(Polygon(p["p"])) < 4]
-        own = [p for p in near if all(t == track or LineString(tracks[t]["q"]).distance(Polygon(p["p"])) > 4 for t in tracks)]
-        return [p for p in near if p in own or all(Polygon(o["p"]).distance(Polygon(p["p"])) > 30 for o in own)]
-
-    directions = {k: direction(k, paths.get(k, tracks[v]), k == "north", stops, stop_xy, points, platforms if k in paths else beside(v), osm,
-                               conf["paths"][k]["name"] if k in paths else v, conf)
-                  for k, v in conf["directions"].items()}
 
     def points_of(t):
         return {"x": r(t["q"][:, 0]), "y": r(t["q"][:, 1]), "z": r(t["z"]), "grade": r(t["grade"], 6), "curvature": r(t["curv"], 7)}

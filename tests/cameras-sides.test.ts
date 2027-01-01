@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { make as makeNewark } from '../src/render/landmarks/newark-penn';
 import { make as makeYork } from '../src/render/landmarks/new-york-penn';
+import { make as makeSecaucus } from '../src/render/landmarks/secaucus';
 import { Sight } from '../src/render/sight';
 import { routeFor, type Direction } from '../src/route-file';
 import { HALF, ride } from './ride';
@@ -8,13 +9,13 @@ import { readRegion } from './world';
 
 const { file, line, squares } = readRegion('new-jersey');
 const data = { file, line } as Parameters<typeof makeNewark>[0];
-const [newark, york] = [makeNewark(data), makeYork(data)];
+const stations = [makeNewark(data), makeYork(data), makeSecaucus(data)];
 // With all buildings, as in the simulator: beside some the camera is only partly down.
 const sight = new Sight();
-for (const s of squares) sight.add({ ...s, buildings: s.buildings.filter((b) => ![newark, york].some((l) => l.replaces?.building?.(b))) }, york.ceiling);
-for (const l of [newark, york]) sight.add(l.sight!);
+for (const s of squares) sight.add({ ...s, buildings: s.buildings.filter((b) => !stations.some((l) => l.replaces?.building?.(b))) }, stations[1].ceiling);
+for (const l of stations) sight.add(l.sight!);
 
-it.each([['south', 'Newark Penn', -600, -230], ['north', 'Newark Penn', -400, 150], ['south', 'New York', 300, 700], ['north', 'New York', -1000, -400]] as [Direction, string, number, number][])(
+it.each([['south', 'Newark Penn', -600, -230], ['north', 'Newark Penn', -400, 150], ['south', 'New York', 300, 700], ['north', 'New York', -1000, -400], ['south', 'Secaucus', -450, 450], ['north', 'Secaucus', -450, 450]] as [Direction, string, number, number][])(
   'lets some seconds pass between two changes of side, going %s at %s', (way, name, from, to) => {
     const route = routeFor(file, way);
     const s = route.data.stations.find((st) => st.name.startsWith(name))!.mark;

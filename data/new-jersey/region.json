@@ -20,6 +20,7 @@
   "platformReach": 5,
   "skipPlatforms": [632679447, 297367016, 1594071207, 1594071208, 1594071213, 1594071214, 801819341, 801819342, 801819343, 801819344, 802046708, 756787778],
   "longBridge": 100,
+  "canopies": { "Trenton": [0.25, 0.75], "Linden": [0.02, 0.5] },
   "levelTo": 45,
   "steel": [
     { "kind": "arch", "spans": 3, "from": [40.753342, -74.097166], "to": [40.754693, -74.093242], "half": 8.6, "high": 24 },
@@ -49,7 +50,7 @@
   "blockLength": 1830,
   "endSignalMargin": { "north": -14, "south": 350 },
   "minRadius": 150,
-  "look": { "wires": "pennsylvania", "platformHeight": 1.22, "canopyWidth": 6 },
+  "look": { "wires": "pennsylvania", "platformHeight": 1.22, "canopyWidth": 6, "board": {"ground": "#17181c", "stripes": ["#f08a24", "#1565b0", "#7b2a86"]} },
   "paths": {
     "north": {
       "name": "1, then 2",

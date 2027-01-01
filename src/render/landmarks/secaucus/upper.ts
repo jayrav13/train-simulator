@@ -11,6 +11,9 @@ export const PILLAR = { along: 1.7, across: 0.8, v: 12 };
 /** The columns between tracks B and 3 */
 export const COLUMN = { size: 0.9, v: 24.2 };
 
+/** Where a pillar and a column stand in line with the piers of the walls: `u` */
+export const LINES = [PLAN.face + 0.6, ...POSTS, ...Array.from({ length: BAYS + 1 }, (_, k) => bayAt(k)).filter((u) => u < PLAN.end - 1)];
+
 /** An upper platform: its two long edges, and whether a track runs along each. */
 export interface Deck { name: 'south' | 'island' | 'north'; low: (u: number) => number; high: (u: number) => number; tracks: [boolean, boolean] }
 
@@ -77,8 +80,7 @@ export function* upper(look: Look, t: Tracks): Making {
   yield;
 
   // Pillars on the island platform and columns between tracks B and 3, in line with the piers of the walls.
-  const lines = [...POSTS, ...Array.from({ length: BAYS + 1 }, (_, k) => bayAt(k))].filter((u) => u < end - 1);
-  for (const u of [face + 0.6, ...lines]) {
+  for (const u of LINES) {
     const z = top(u);
     const deep = u > SPAN[0] && u < SPAN[1] ? ground : z - 2.5;
     hall.box(u - PILLAR.along / 2, u + PILLAR.along / 2, PILLAR.v - PILLAR.across / 2, PILLAR.v + PILLAR.across / 2, deep, soffit, 4.8);

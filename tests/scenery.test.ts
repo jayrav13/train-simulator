@@ -244,7 +244,7 @@ describe.each(REGIONS)('$name', ({ id }) => {
             const along = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1);
             const w = Math.min(Math.max(along, 0), 1);
             // Car parks and their bays end square. They may touch a fence, give or take the rounding.
-            if (!round && w !== along) continue;
+            if (!round && Math.min(along, 1 - along) * Math.hypot(bx - ax, by - ay) < 0.15) continue;
             if (Math.hypot(ax + (bx - ax) * w - x, ay + (by - ay) * w - y) < half - 0.15) wrong.push(`${x.toFixed()}, ${y.toFixed()}`);
           }
         }

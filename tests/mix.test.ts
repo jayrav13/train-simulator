@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { inverterHz, Listener, RUNNING, type Ear, type Mix } from '../src/audio/mix';
 import { journeys } from '../src/network';
@@ -8,6 +7,7 @@ import { Route } from '../src/sim/route';
 import { Simulation } from '../src/sim/simulation';
 import { DT, Train } from '../src/sim/train';
 import { CONSIST, setSpeed, straightRoute } from './helpers';
+import { routeFile } from './route-files';
 
 const signals = [{ s: 3000, name: '', kind: 'block' as const }];
 function setup(mph: number, front = 2000) {
@@ -133,7 +133,7 @@ it('rings the bell at its own pace when the trip runs faster', () => {
 describe('on a whole trip', () => {
   it.each(REGIONS)('stays within bounds in $name', (region) => {
     const [journey] = journeys(region);
-    const file = JSON.parse(readFileSync(`public/route/${region.id}/route.json`, 'utf8'));
+    const file = routeFile(region.id);
     const { route, trip } = prepare(file, journey);
     const sim = new Simulation(route, trip);
     sim.autopilot = new Driver(sim.train, sim.next);

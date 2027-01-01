@@ -4,7 +4,7 @@ import { Listener } from './audio/mix';
 import { GROUPS, Sounds, type Group } from './audio/sounds';
 import { Keyboard } from './input/keyboard';
 import { Cab } from './render/cab';
-import { Cameras, type CameraMode, NEAR } from './render/cameras';
+import { Cameras, type CameraMode, DRAWN, NEAR } from './render/cameras';
 import { toScene } from './render/geometry';
 import { installHaze } from './render/haze';
 import { Base, loadRouteFile, loadWorld } from './render/load';
@@ -123,7 +123,7 @@ async function main() {
     log.fault(text);
   });
 
-  const camera = new THREE.PerspectiveCamera(50, 1, NEAR, 12_000);
+  const camera = new THREE.PerspectiveCamera(50, 1, NEAR, DRAWN);
   const cameras = new Cameras(camera, renderer.domElement);
   const cab = new Cab(scene, (o) => picture.compile(o, scene, camera), (e) => {
     log.fault(`error in cab: ${String(e)}`);

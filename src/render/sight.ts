@@ -495,6 +495,8 @@ const TIGHT = 2.35;
 const WALLS = [150, 120, 90, 60, 40, 25, 15, -35, -50, -70];
 /** Distance of the trackside camera from the player's track, and the least from any track, m */
 const [BESIDE, CLEAR] = [11, 5];
+/** A standing locomotive is small from further away than this, which is then only for where nothing closer shows it, m */
+const FURTHEST = 250;
 
 export interface Spot { s: number; place: Place; seen: number }
 
@@ -564,8 +566,9 @@ export function trackside(sight: Sight, route: Route, near: number, masts: numbe
       if (!clear && best) continue; // tracks as far as it may go
       const shown = nose === undefined || sees(sight, route, place, nose);
       const seen = passed(place, s, 160);
-      const spot = { s, place, seen, worth: seen + (clear ? 2 : 0) + (shown ? 4 : 0) };
-      if (clear && shown && seen > 0.95) return spot;
+      const close = nose === undefined || Math.abs(s - nose) < FURTHEST;
+      const spot = { s, place, seen, worth: seen + (clear ? 2 : 0) + (shown ? 4 : 0) + (shown && close ? 1 : 0) };
+      if (clear && shown && close && seen > 0.95) return spot;
       if (!best || spot.worth > best.worth) best = spot;
     }
   }

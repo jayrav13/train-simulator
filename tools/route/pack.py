@@ -9,7 +9,10 @@ import json
 import numpy as np
 
 HEIGHT = 0.01  # one step of a stored height, m
+FAR_HEIGHT = 0.1  # one step of a stored height of the far land, m
 TREE = 0.1  # one step of a stored tree height, m
+# What is known at each point of a track, with the steps in a metre or a unit, and how often differences are taken
+TRACK = [("x", 1000, 3), ("y", 1000, 3), ("z", 1000, 2), ("grade", 10**6, 3), ("curvature", 10**7, 3)]
 
 
 def planes(a):
@@ -25,10 +28,10 @@ def fold(a):
     return out
 
 
-def grid(z):
+def grid(z, step=HEIGHT):
     """Heights, row by row: the first one in steps, and every other one as its difference from what
     the points before it and below it suggest."""
-    g = np.round(np.asarray(z, float) / HEIGHT).astype(np.int64)
+    g = np.round(np.asarray(z, float) / step).astype(np.int64)
     first = int(g[0, 0])
     d = g - first
     d[:, 1:] -= d[:, :-1].copy()
@@ -51,3 +54,38 @@ def bundle(about, parts):
     """A length, a JSON description of that length, and then the data."""
     head = json.dumps(about, separators=(",", ":")).encode()
     return np.uint32(len(head)).astype("<u4").tobytes() + head + b"".join(parts)
+
+
+def route(about, tracks):
+    """`route.bin`: what is known about a line, and the points of its tracks. `tracks` has lists of tracks by name, such
+    as `paths`. Each number comes back exactly as it was rounded."""
+    parts, index = [], {}
+    for kind, each in tracks.items():
+        index[kind] = {name: len(t["x"]) for name, t in each.items()}
+        for t in each.values():
+            for field, steps, times in TRACK:
+                d = np.round(np.asarray(t[field]) * steps).astype(np.int64)
+                for _ in range(times):
+                    d = np.diff(d, prepend=0)
+                # 32 bits leave room for the first ones, which are no differences. The bytes that stay empty cost nothing in transit.
+                if np.abs(d).max() >= 2**30:
+                    raise SystemExit("ROUTE INVALID\na track is too far away to store")
+                parts.append(((d << 1) ^ (d >> 63)).astype("<u4").view(np.uint8).reshape(-1, 4).T.tobytes())
+    return bundle({**about, **index}, parts)
+
+
+def read_route(data):
+    """What `route` wrote"""
+    head = 4 + int(np.frombuffer(data, "<u4", 1)[0])
+    about = json.loads(data[4:head])
+    for kind in ("tracks", "paths"):
+        for name, n in about.get(kind, {}).items():
+            about[kind][name] = {}
+            for field, steps, times in TRACK:
+                v = np.frombuffer(data, np.uint8, 4 * n, head).reshape(4, n).T.copy().view("<u4")[:, 0].astype(np.int64)
+                d = (v >> 1) ^ -(v & 1)
+                for _ in range(times):
+                    d = d.cumsum()
+                about[kind][name][field] = (d / steps).tolist()
+                head += 4 * n
+    return about

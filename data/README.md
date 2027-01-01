@@ -3,8 +3,12 @@
 One folder per region, listed in `src/regions.ts`.
 
 - `network.json`: stations and lines (types in `src/network.ts`). Its ids are permanent.
-- `region.json`: what the route build follows. Two of its fields are about stations made by rule:
+- `region.json`: what the route build follows. Some of its fields:
   - `canopies`: roofs that the map lacks, as the part of each platform that they cover, from 0 to 1. Only where a source says so. Trenton: press releases of NJ Transit on its platforms. Linden: its article in Wikipedia.
+  - `yards`: where a yard is known to be level, as an outline `at` and the height of the `rails` in metres. The land there lies just below the rails.
+  - `survey`: outlines where the survey took something else for ground, such as trams at a stop or an open building pit, with a `name` that says what. The land is drawn evenly from edge to edge there.
+  - `bridges`: numbers of ways that are bridges though the map does not say so, such as a ramp up to a freeway.
+  - `toBuffers`: the main tracks are drawn to their very last point on the map, where all tracks end in one row of buffers.
 - `map.json`: the line, streets, side tracks and water for the maps in the game, beside the train and in Career. Made by the route build or by `npm run route:map -- <region>`; never edit it.
 - `about.json`: what the Info page says about this region only. Each field is HTML.
 

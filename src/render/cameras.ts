@@ -9,6 +9,8 @@ import type { TrainView } from './train-view';
 
 /** Nothing closer to the camera than this is drawn, m. The less, the worse far things are told apart. */
 export const NEAR = 0.5;
+/** And nothing that lies further ahead than this, m. What tools/route/horizon.py leaves out of the far land depends on it */
+export const DRAWN = 12_000;
 /** Beyond this the chase view is an overview, and is left where the player put it, m. */
 const FAR = 120;
 /** At a bridge the camera comes in behind the train to here: distance behind or ahead of the middle of the
@@ -26,8 +28,8 @@ const HIGH = 17.5;
 /** The chase view moves away from a building this long before it would get in the way, once that has lasted for so
  *  long, and goes back when its own has been free for longer, so that it does not change at every gap, s */
 const [FORESEEN, LASTS, BACK] = [2, 0.5, 3];
-/** How far up a view may be, rad, and how far away, m */
-const [PITCH, DISTANCE]: [number, number][] = [[0.03, 1.5], [12, 600]];
+/** How far up a view may be, rad, and how far away, m, on which horizon.py depends too */
+export const [PITCH, DISTANCE]: [number, number][] = [[0.03, 1.5], [12, 600]];
 /** The most of a turn around the train it makes for at once, which keeps a turn to the other side slow, rad */
 const WIDE = 0.8;
 

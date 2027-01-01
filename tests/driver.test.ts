@@ -1,13 +1,12 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { prepare } from '../src/regions';
-import type { RouteFile } from '../src/route-file';
 import { SCORE } from '../src/sim/config';
 import { Driver } from '../src/sim/driver';
 import { Simulation } from '../src/sim/simulation';
 import { DT, Train } from '../src/sim/train';
 import { MPH } from '../src/sim/units';
 import { CONSIST, setSpeed, straightRoute } from './helpers';
+import { routeFile } from './route-files';
 
 interface Start { left: number; speed: number; slope: number; rail: Train['rail']; held: number }
 
@@ -75,7 +74,7 @@ describe.each(['wet', 'leaves'] as const)('on slippery rail, %s', (rail) => {
     ['bay-area', 'san-francisco', 'bayshore', 'express'],
     ['bay-area', 'burlingame', 'hayward-park', 'local'],
   ] as const)('%s: %s to %s, %s, keeps every point', (region, from, to, pattern) => {
-    const file: RouteFile = JSON.parse(readFileSync(`public/route/${region}/route.json`, 'utf8'));
+    const file = routeFile(region);
     const { route, trip } = prepare(file, { region, from, to, pattern });
     const sim = new Simulation(route, trip);
     sim.train.rail = rail;

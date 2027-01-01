@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Cues, sound, type Cue, type Heard } from '../src/audio/cues';
 import { groupOf, Sounds } from '../src/audio/sounds';
@@ -8,6 +7,7 @@ import { prepare, REGIONS } from '../src/regions';
 import { Driver } from '../src/sim/driver';
 import { CAB } from '../src/sim/signals';
 import { Simulation } from '../src/sim/simulation';
+import { routeFile } from './route-files';
 
 const quiet = () => ({
   time: 0, autopilot: null,
@@ -119,7 +119,7 @@ it('sounds the doors at a stop on the way', () => {
 describe('on a whole trip', () => {
   it.each(REGIONS)('is heard rarely in $name', (region) => {
     const [journey] = journeys(region);
-    const file = JSON.parse(readFileSync(`public/route/${region.id}/route.json`, 'utf8'));
+    const file = routeFile(region.id);
     const { route, trip } = prepare(file, journey);
     const sim = new Simulation(route, trip);
     sim.autopilot = new Driver(sim.train, sim.next);

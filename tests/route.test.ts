@@ -1,16 +1,17 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { REGIONS } from '../src/regions';
-import { routeFor, type Direction, type RouteFile } from '../src/route-file';
+import { routeFor, type Direction } from '../src/route-file';
 import { Driver } from '../src/sim/driver';
 import { DT, Train } from '../src/sim/train';
 import { MPH } from '../src/sim/units';
 import { ACS64, AMFLEET } from '../src/sim/config';
+import { routeFile } from './route-files';
 
 describe.each(REGIONS)('$name', ({ id, coaches, lines }) => {
-  const path = `public/route/${id}/route.json`;
+  const path = `public/route/${id}/route.bin`;
   if (!existsSync(path)) throw new Error('Route data is missing: run `npm run route` first.');
-  const file: RouteFile = JSON.parse(readFileSync(path, 'utf8'));
+  const file = routeFile(id);
   const routes = { north: routeFor(file, 'north'), south: routeFor(file, 'south') };
   const both = ['north', 'south'] as Direction[];
   const consist = [ACS64, ...Array(coaches).fill(AMFLEET)];

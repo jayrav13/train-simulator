@@ -1,7 +1,6 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { REGIONS } from '../src/regions';
-import { routeFor, type RouteFile } from '../src/route-file';
+import { routeFor } from '../src/route-file';
 import type { Advice } from '../src/sim/advice';
 import { ADVICE, SAFETY } from '../src/sim/config';
 import { Route } from '../src/sim/route';
@@ -10,6 +9,7 @@ import { Signals } from '../src/sim/signals';
 import { DT, Train } from '../src/sim/train';
 import { MPH } from '../src/sim/units';
 import { CONSIST, setSpeed, straightRoute } from './helpers';
+import { routeFile } from './route-files';
 
 /**
  * Coast towards a lower limit at `mph`, and do as the advice says: `late` is the share of the
@@ -82,7 +82,7 @@ it('stops the train short of a signal at stop', () => {
 
 describe('on the real lines', () => {
   const places = REGIONS.flatMap(({ id }) => {
-    const file: RouteFile = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
+    const file = routeFile(id);
     return (['north', 'south'] as const).flatMap((way) => {
       const route = routeFor(file, way);
       const { speedLimits } = route.data;
@@ -96,7 +96,7 @@ describe('on the real lines', () => {
     });
   });
   it.each(places)('$id $way: $from to $to mph at $s m', ({ id, way, s, mph, begin }) => {
-    const file: RouteFile = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
+    const file = routeFile(id);
     const start = Math.max(begin + 250, s - 3500);
     if (s - start < 100) return;
     const route = new Route({ ...routeFor(file, way).data, signals: CLEAR });
@@ -143,7 +143,7 @@ describe('at least 5 seconds between the first warning and an automatic stop', (
     }
   });
   describe.each(REGIONS.flatMap(({ id }) => (['north', 'south'] as const).map((way) => ({ id, way }))))('$id $way', ({ id, way }) => {
-    const file: RouteFile = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
+    const file = routeFile(id);
     const route = new Route({ ...routeFor(file, way).data, signals: [140, 141, 142, 143].map((k) => ({ s: k * 1000, name: '', kind: 'block' as const })) });
     const { speedLimits } = route.data;
     it.each([true, false])('before every lower limit, at full power: %s', (power) => {

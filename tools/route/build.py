@@ -578,10 +578,14 @@ def run_ins(tracks):
                 total = chainage(line)
                 if host is t or off > 1.5 or total[-1] - sa < 100:
                     continue
+                if off < 0.02:
+                    break  # it ends on the other track already
                 # Beside the other track, the distance to it shrinks by this much a metre. An even curve goes on
-                # for twice as long as it would take straight ahead, and then lies on that track.
+                # for twice as long as it would take straight ahead, and then lies on that track. From close by that
+                # is too short for a curve: the track then bends off a little where the piece begins.
                 long = 2 * off / max((before - off) / (sa - sb), 1e-9)
-                if not 8 < long < 80 or long**2 / (2 * off) < CONF["minRadius"]:
+                long = max(long, 10, np.sqrt(2 * off * CONF["minRadius"]))
+                if long > 80:
                     raise SystemExit(f"ROUTE INVALID\ntrack {ref} ends {off:.1f} m beside another, {long:.0f} m from meeting it")
                 s = sa + np.append(np.arange(STEP, long, STEP), long)
                 on = np.column_stack([np.interp(s, total, line[:, k]) for k in (0, 1)])

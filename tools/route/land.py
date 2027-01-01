@@ -37,7 +37,7 @@ EVEN = 5.0  # unevenness along a bed is smoothed out over about this distance, m
 SHOULDER = 4.0  # beside a street up to which the land is as high as the street, where the ground has its finer grid, m
 FOOT = 9.0  # and from where it is as the survey has it, m
 LEDGE = 12.0  # a street this close above a track, from its edge to the middle of the track, may need a wall, m
-NARROW = 12.0  # and so may one this close above another street, from edge to edge, m
+NARROW = 9.5  # and so may one this close above another street, from edge to edge, m
 DROP = (0.6, 1.0)  # how much higher it has to be for a wall to begin, and to stand in full, m
 KERB = 11.0  # a sidewalk this close to the middle of a street belongs to it, m
 WALLED = 120.0  # further from a track no walls are made between streets, m
@@ -350,17 +350,24 @@ class Beds:
             out.append(unary_union(found).buffer(1).buffer(-1).intersection(beside).difference(keep))
         outlines = shapely.buffer(self.pieces, self.half, cap_style="flat")
         seen = shapely.dwithin(self.pieces, tracks, WALLED)
-        for i, j in STRtree(self.pieces).query(shapely.buffer(self.pieces, self.half + NARROW), predicate="intersects").T:
+        for i in np.flatnonzero(seen & shapely.dwithin(self.pieces, tracks, REACH)):
+            # Below the line the land is cut for both of them already.
+            d, rail = self.nearest(shapely.get_coordinates(along[i]))
+            seen[i] = not ((levels[i] < rail - BELOW - 0.4) & (d < REACH - FADE)).any()
+        beside, lower = {}, {}
+        for i, j in STRtree(self.pieces).query(shapely.buffer(self.pieces, self.half + NARROW), predicate="intersects").T.tolist():
             gap = self.half[i] + self.half[j] + NARROW
             if i == j or not seen[i] or self.pieces[i].distance(self.pieces[j]) > gap:
                 continue
             v = shapely.line_locate_point(self.pieces[j], along[i])
             far = shapely.distance(self.pieces[j], along[i])
             if ((far < gap) & (levels[i] - np.interp(self.jump[j] + v, self.chain, self.heights) > fall(far - gap + NARROW)[0])).any():
-                lower = unary_union([outlines[k] for k in (j - 1, j, j + 1) if 0 <= k < len(outlines) and self.of[k] == self.of[j]])
+                beside.setdefault(i, []).append(self.pieces[j].buffer(self.half[j] + NARROW + 1))
+                lower.setdefault(i, []).extend(outlines[k] for k in range(max(j - 2, 0), min(j + 3, len(outlines))) if self.of[k] == self.of[j] != self.of[i] or k == j)
                 if met := self.joint(i, j):
-                    lower = unary_union([lower, *shapely.buffer(shapely.points(met[0]), met[1])])
-                out.append(self.pieces[i].buffer(self.half[i] + VERGE, cap_style="flat").intersection(self.pieces[j].buffer(self.half[j] + NARROW + 1)).difference(lower))
+                    lower[i] += shapely.buffer(shapely.points(met[0]), met[1]).tolist()
+        # No part of the upper street may lie on any of the lower ones.
+        out += [self.pieces[i].buffer(self.half[i] + VERGE, cap_style="flat").intersection(unary_union(beside[i])).difference(unary_union(lower[i])) for i in beside]
         return out
 
     def __call__(self, p, z, upper=False):

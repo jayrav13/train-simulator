@@ -438,6 +438,44 @@ class Beds:
         return out
 
 
+def between(some, others, least, same=False):
+    """The walls between pieces of ground that lie side by side, in whole centimetres, where one is higher than the other by more than
+    `least`: x, y, foot and top at both ends, the lower land on the left, and whether a street kept high is one of the two.
+    Each piece is its side and its corners, anticlockwise. With the `same` list twice each pair counts once."""
+    def edges(list_of):
+        a = np.vstack([q for _, q in list_of])
+        b = np.vstack([np.roll(q, -1, 0) for _, q in list_of])
+        which = np.repeat(np.arange(len(list_of)), [len(q) for _, q in list_of])
+        return a.astype(float), b.astype(float), which, np.array([side for side, _ in list_of])[which]
+    a, b, own, side = edges(some)
+    c, d, other, side_2 = edges(others)
+    along, long = b[:, :2] - a[:, :2], np.maximum(np.hypot(*(b - a)[:, :2].T), 1e-9)
+    along_2, long_2 = d[:, :2] - c[:, :2], np.maximum(np.hypot(*(d - c)[:, :2].T), 1e-9)
+    ahead = along / long[:, None]
+    # Where each corner of the others is along each edge, and how far off it
+    place = lambda p: ((p[None, :, :2] - a[:, None, :2]) * ahead[:, None]).sum(2)
+    off = lambda p: np.abs((p[None, :, 0] - a[:, None, 0]) * ahead[:, None, 1] - (p[None, :, 1] - a[:, None, 1]) * ahead[:, None, 0])
+    u, v = place(d), place(c)  # they run the other way round
+    first, last = np.maximum(u, 0), np.minimum(v, long[:, None])
+    good = (last - first > 0.9) & ((ahead @ along_2.T) < -0.8 * long_2)
+    if same:
+        good &= own[:, None] < other[None]
+    i, j = np.nonzero(good)
+    out = []
+    w = np.column_stack([off(d)[i, j], off(c)[i, j]])
+    for i, j, (wu, wv) in zip(i, j, w):
+        t = np.array([first[i, j], last[i, j]])
+        share = (t - u[i, j]) / max(v[i, j] - u[i, j], 1e-9)
+        # Corners are on whole centimetres, so that two edges that are one can be that far apart.
+        if np.max(wu + (wv - wu) * share) > 1.5:
+            continue
+        p = a[i, :2] + ahead[i] * t[:, None]
+        mine, theirs = a[i, 2] + (b[i, 2] - a[i, 2]) * t / long[i], d[j, 2] + (c[j, 2] - d[j, 2]) * share
+        if np.abs(mine - theirs).max() > least:
+            out += [(half, bool(max(side[i], side_2[j]) > 0)) for half in uncrossed(np.column_stack([p, mine, theirs]))]
+    return out
+
+
 def uncrossed(wall):
     """A wall as x, y, foot and top at both ends, turned round where the land is higher on the side that was taken for the lower one,
     and in two where it is so at one end only."""
@@ -649,6 +687,7 @@ class Streets:
         if not len(both):
             return pieces, walls
         n = round(size / cell)
+        outlines, corners = {}, {}
         edge = shapely.segmentize(shapely.boundary(both), cell / 4)
         at = np.unique(np.floor((shapely.get_coordinates(edge) - [x0, y0]) / cell).astype(int), axis=0)
         # The edge may only clip a corner of a square.
@@ -692,6 +731,7 @@ class Streets:
             upper = solid(upper.difference(inner))
             outer = shapely.set_precision(solid(whole.difference(inner)).difference(upper), 0.01)
             mine_first = len(pieces)
+            drawn_here = []
             for shape, side in ((inner, -1), (upper, 1), (outer, 0)):
                 for g in shapely.get_parts(shape):
                     if g.geom_type != "Polygon" or g.area < 1e-9:
@@ -702,6 +742,7 @@ class Streets:
                         if side < 0:
                             z = self.low(p, z)
                         pieces.append([i, j, *np.column_stack([cm(p), np.round(z * 100)]).astype(int).ravel().tolist()])
+                        drawn_here.append((side, np.array(pieces[-1][2:]).reshape(-1, 3)))
             # An edge that runs less than a centimetre from a corner of the square may have lost it: that keeps the height it has in
             # the grid, for its last centimetre only, or the whole square would be a ramp.
             for x, y in ((0, 0), (cell, 0), (0, cell), (cell, cell)):
@@ -711,19 +752,31 @@ class Streets:
                 if own_z and min(abs(piece[m + 2] - level) for piece, m in own_z) > 1:
                     fan = [[x, y], [abs(x - 0.01), y], [x, abs(y - 0.01)]]
                     pieces.append([i, j, *(n for q in (fan if round(x) == round(y) else fan[::-1]) for n in (round(q[0] * 100), round(q[1] * 100), level))])
-            for own, ends, top, foot in edges:
-                if not len(ends):
-                    continue
-                along = ends[:, 2:] - ends[:, :2]
-                left = np.column_stack([-along[:, 1], along[:, 0]]) / np.hypot(*along.T)[:, None]
-                # The lower land is on the left.
-                turned = shapely.contains_xy(own, *((ends[:, :2] + ends[:, 2:]) / 2 + left * 0.01).T) == (own is raised)
-                self.walled.append(ends.reshape(-1, 2))
-                if own is raised:
-                    top = np.where(shapely.contains_xy(decks, *ends.reshape(-1, 2).T) & (top > foot), np.maximum(top - UNDER, foot), top)
-                sides = np.hstack([ends.reshape(-1, 2), foot[:, None], top[:, None]]).reshape(-1, 2, 4)
-                sides[turned] = sides[turned][:, ::-1]
-                for s in [half for side in sides for half in uncrossed(side)]:
-                    if (s[:, 3] - s[:, 2]).max() > STEP:
-                        walls.append([i, j, *np.column_stack([cm(s[:, :2]), np.round(s[:, 2:] * 100)]).astype(int).ravel().tolist()])
+            self.walled += [ends.reshape(-1, 2) for _, ends, *_ in edges if len(ends)]
+            # Walls stand between what was drawn, with the height of the land on either side all along: it can bend where no wall ends.
+            shift = np.array([i, j, 0]) * round(cell * 100)
+            outlines[i, j] = [(side, q + shift) for side, q in drawn_here]
+            corners[i, j] = np.round(grid[k] * 100)
+        long = round(cell * 100)
+        for (i, j), own in outlines.items():
+            # Each pair once: inside a square, and across its borders to the east and north, or wherever no cut square is
+            found = between(own, own, STEP * 100, True)
+            for a, b, (u, v) in ((1, 0, (1, 3)), (0, 1, (2, 3)), (-1, 0, (0, 2)), (0, -1, (0, 1))):
+                if (i + a, j + b) in outlines:
+                    found += between(own, outlines[i + a, j + b], STEP * 100) if a + b > 0 else []
+                elif 0 <= i + a < n and 0 <= j + b < n:
+                    # The two triangles of a whole square, of which only the edge between them and this one matters
+                    at_corner = [np.array([(i + c % 2) * long, (j + c // 2) * long, corners[i, j][c]]) for c in (u, v)]
+                    beyond = (at_corner[0] + at_corner[1]) / 2 + np.array([a, b, 0]) * long
+                    flat = np.array([*at_corner, beyond])
+                    (ax, ay), (bx, by) = flat[1, :2] - flat[0, :2], flat[2, :2] - flat[0, :2]
+                    if ax * by - ay * bx < 0:
+                        flat = flat[::-1]
+                    found += between(own, [(0, flat)], ROUGH * 100)
+            for wall, high in found:
+                if high:
+                    below = shapely.contains_xy(decks, *(wall[:, :2] / 100 + [x0, y0]).T) & (wall[:, 3] > wall[:, 2])
+                    wall[:, 3] = np.where(below, np.maximum(wall[:, 3] - UNDER * 100, wall[:, 2]), wall[:, 3])
+                if (wall[:, 3] - wall[:, 2]).max() > STEP * 100:
+                    walls.append([i, j, *np.round(wall - [i * long, j * long, 0, 0]).astype(int).ravel().tolist()])
         return pieces, walls

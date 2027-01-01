@@ -40,8 +40,7 @@ describe.each(REGIONS.map((r) => r.id))('main tracks of %s', (id) => {
 });
 
 describe('San Francisco', () => {
-  const read = (name: string) => JSON.parse(readFileSync(`public/route/bay-area/${name}`, 'utf8'));
-  const { tracks } = read('route.json') as { tracks: Record<string, Line> };
+  const { tracks } = routeFile('bay-area');
   const last = (t: Line) => ({ x: t.x.at(-1)!, y: t.y.at(-1)!, z: t.z.at(-1)! });
   const [a, b] = [tracks['1'], tracks['2']].map(last);
 

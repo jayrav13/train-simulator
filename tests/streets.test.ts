@@ -232,6 +232,63 @@ describe.each(REGIONS.map((r) => r.id))('streets of %s', (id) => {
     expect(steep).toEqual([]);
   });
 
+  it('has a wall wherever the cut ground has a step', () => {
+    const open: string[] = [];
+    const { chunk } = file.terrain;
+    for (const { at, square } of all) {
+      const height = surface(square, at, file);
+      for (const [cx, cy, pieces, walls] of square.cuts ?? []) {
+        const [ox, oy] = [cx * chunk - at[0] * size, cy * chunk - at[1] * size];
+        const n = Math.round(Math.sqrt(square.ground.find((g) => g.key === `${cx}_${cy}`)!.heights.length));
+        const cell = chunk / (n - 1);
+        // By the grid square they belong to, and its neighbours, as a step can lie right between two
+        const near = new Map<string, number[][]>();
+        for (const w of walls) for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) {
+          const key = `${w[0] + a},${w[1] + b}`;
+          near.set(key, [...near.get(key) ?? [], w]);
+        }
+        for (const piece of pieces) {
+          const own = corners(piece);
+          own.forEach(([ax, ay], k) => {
+            const [bx, by] = own[(k + 1) % own.length];
+            const long = Math.hypot(bx - ax, by - ay);
+            if (long < 0.1) return;
+            const [x, y] = [piece[0] * cell + (ax + bx) / 2, piece[1] * cell + (ay + by) / 2];
+            const [nx, ny] = [(-(by - ay) / long) * 0.01, ((bx - ax) / long) * 0.01];
+            const [one, other] = [height(ox + x + nx, oy + y + ny), height(ox + x - nx, oy + y - ny)];
+            if (one === null || other === null || Math.abs(one - other) < 0.3) return;
+            const [low, high] = [Math.min(one, other), Math.max(one, other)];
+            const stands = (near.get(`${piece[0]},${piece[1]}`) ?? []).some(([i, j, x1, y1, f1, t1, x2, y2, f2, t2]) => {
+              const [px, py, dx, dy] = [(x - i * cell) * 100 - x1, (y - j * cell) * 100 - y1, x2 - x1, y2 - y1];
+              const u = Math.min(Math.max((px * dx + py * dy) / (dx * dx + dy * dy || 1), 0), 1);
+              // Below a bridge a wall ends 25 cm lower.
+              return Math.hypot(px - dx * u, py - dy * u) < 6 && (f1 + (f2 - f1) * u) / 100 < low + 0.25 && (t1 + (t2 - t1) * u) / 100 > high - 0.4;
+            });
+            if (!stands) open.push(`${(cx * chunk + x).toFixed(1)}, ${(cy * chunk + y).toFixed(1)}: ${(high - low).toFixed(2)} m`);
+          });
+        }
+      }
+    }
+    expect(open).toEqual([]);
+  });
+
+  it('has no building that floats over the finished land', () => {
+    const floating: string[] = [];
+    const main = file.tracks[file.main];
+    const along = main.x.flatMap((x, i) => (i % 8 ? [] : [[x, main.y[i]]]));
+    for (const { at, square } of all) {
+      const height = surface(square, at, file);
+      for (const b of square.buildings) {
+        if ('over' in b || !along.some(([x, y]) => Math.hypot(x - b.p[0][0], y - b.p[0][1]) < 250)) continue;
+        for (const [x, y] of b.p) {
+          const land = height(x - at[0] * size, y - at[1] * size);
+          if (land !== null && b.z - land > 0.3) { floating.push(`${x}, ${y}: ${(b.z - land).toFixed(1)} m`); break; }
+        }
+      }
+    }
+    expect(floating).toEqual([]);
+  });
+
   it('cuts the ground beside a wall without a gap', () => {
     const { chunk } = file.terrain;
     for (const { square } of all) {

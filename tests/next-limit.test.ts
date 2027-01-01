@@ -1,9 +1,9 @@
-import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { REGIONS } from '../src/regions';
 import { routeFor } from '../src/route-file';
 import { nextLimit } from '../src/sim/next-limit';
 import { Route, type RouteData } from '../src/sim/route';
+import { routeFile } from './route-files';
 
 const LONG = 200;
 const along = (...limits: [s: number, mph: number][]) => {
@@ -76,9 +76,7 @@ describe('what the panel says about the next limit', () => {
   it('never promises a limit that does not come, on any line', () => {
     let promised = 0;
     for (const { id, coaches } of REGIONS) {
-      const path = `public/route/${id}/route.json`;
-      if (!existsSync(path)) throw new Error('Route data is missing: run `npm run route` first.');
-      const file = JSON.parse(readFileSync(path, 'utf8'));
+      const file = routeFile(id);
       for (const way of ['north', 'south'] as const) {
         const route = routeFor(file, way);
         const long = 21 + 26 * coaches;

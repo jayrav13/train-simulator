@@ -33,6 +33,8 @@ export interface RouteFile {
     platformHeight: number;
     /** Widest platform canopy, m */
     canopyWidth: number;
+    /** Colours of the name boards: the ground, and the stripes below the name */
+    board: { ground: string; stripes: string[] };
   };
   /** Size of each file that a region needs all the time, bytes */
   files: Record<'line.json' | 'far.bin' | 'photo/far.webp', number>;
@@ -126,8 +128,9 @@ export interface Building {
   p: [number, number][];
   z: number;
   top: number;
-  /** A `roof` is open below, on posts; a `tank` has no windows */
-  kind: 'house' | 'commercial' | 'industrial' | 'shed' | 'roof' | 'tank';
+  /** A `roof` is open below, on posts; a `tank` has no windows. A `depot` is the small building of a station, a `hall` a large one or one over the
+   *  line, a `tower` holds the stairs or the lift of a footbridge, and in a `garage` cars park */
+  kind: 'house' | 'commercial' | 'industrial' | 'shed' | 'roof' | 'tank' | 'depot' | 'hall' | 'tower' | 'garage';
   /** Set on what stands over the line, so that its underside shows */
   over?: 1;
   /** Doors where a side track runs in: x, y, foot, angle of the wall, height */
@@ -140,13 +143,36 @@ export interface Platform {
   /** At each point of the outline: height of the rails beside it, and of the foot of the platform's wall */
   wall: [number, number][];
   name: string;
-  /** Centre line every 4 m: x, y, width, 1 if the nearest track is on the left, and the height of its rails */
-  axis: [number, number, number, number, number][];
   /** The surface and the warning strips, cut into short pieces as they follow the track up and down: x, y and height of the rails */
   top: [number, number, number][][];
   strip: [number, number, number][][];
   /** In a hall below ground */
   hall?: 1;
+  /** Only in such a hall, whose posts carry the ceiling: the centre line every 4 m, as x, y, width, 1 if the nearest track is on the left, and the height of its rails */
+  axis?: [number, number, number, number, number][];
+  // What stands on it, from tools/route/stations.py. All heights are absolute.
+  roofs?: PlatformRoof[];
+  /** x, y, angle with the track on the right, length, depth, floor, height */
+  shelters?: [x: number, y: number, angle: number, length: number, depth: number, floor: number, high: number][];
+  /** Steps and ramps, from the top down. An `open` one leads up from a platform, and has air below it */
+  flights?: { p: [x: number, y: number, z: number][]; w: number; ramp?: 1; open?: 1 }[];
+  /** Steps down through the platform: the way at the height of its top, and how deep the opening is before it gets dark */
+  wells?: { p: [x: number, y: number, z: number][]; w: number; deep: number }[];
+  /** Railings: their foot */
+  rails?: [x: number, y: number, z: number][][];
+  /** Name boards: x, y, angle of the board, width, lower edge, and how far above that the roof is that it hangs from, or below it, as less than 0, the ground that it stands on beside the platform */
+  boards?: [x: number, y: number, angle: number, width: number, z: number, hung?: number][];
+  /** x, y, angle, floor */
+  lamps?: [x: number, y: number, angle: number, z: number][];
+  benches?: [x: number, y: number, angle: number, z: number][];
+}
+export interface PlatformRoof {
+  /** Where its straight pieces meet: left x, y, right x, y, underside */
+  s: [number, number, number, number, number][];
+  /** 0 flat, 1 highest in the middle, 2 lowest in the middle, 3 sloping to one side */
+  form: 0 | 1 | 2 | 3;
+  /** x, y, angle, foot, top */
+  posts: [x: number, y: number, angle: number, z: number, top: number][];
 }
 export interface Tunnel {
   sections: [number, number, number, number, number][];

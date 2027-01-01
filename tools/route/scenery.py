@@ -291,7 +291,7 @@ def merge(decks):
             decks[i]["sections"][k][4] = round(decks[i]["sections"][k][4] - 0.04, 2)
 
 
-def far_bridges(osm, ways, geometry, tracks, tree, dem, bored, crossing, taken, ground, grounded, lifted):
+def far_bridges(osm, ways, geometry, tracks, tree, dem, bored, crossing, taken, ground, grounded, lifted, standing):
     """Road bridges near the line that do not cross it. The land is known without them, so a road would dive into each
     creek or street below. Their ends lie on the ground, and between those they run evenly, also where several meet
     in the air, but always clear of the roads below. `crossing` are the bridges over the line: [way, line, at, z].
@@ -312,8 +312,8 @@ def far_bridges(osm, ways, geometry, tracks, tree, dem, bored, crossing, taken, 
     for w in driven + join_ways([w for i, w in all_ways.items() if kinds.get(i) == streets.PATH]):
         line = LineString(geometry(w))
         foot = kinds[w["id"]] == streets.PATH
-        if foot and (line.length < 8 or line.distance(beside) < 14):
-            continue  # a plank, or the pavement of a road bridge
+        if foot and (line.length < 8 or line.distance(beside) < 14 or on_platform(line, standing)):
+            continue  # a plank, the pavement of a road bridge, or a platform that passes over a street
         _, width, lanes = streets.shape(flat(w["tags"]))
         if line.length > 4 and width / 2 + 3 < line.distance(tracks) < BRIDGE_REACH:
             nodes = [line.project(Point(p)) for p in geometry(w)]
@@ -434,7 +434,12 @@ def join_heights(roads, geometry):
     raise SystemExit("bridges that meet found no height in common")
 
 
-def road_bridges(osm, geometry, lines, tree, rail_z, dem, ground, clear, overpasses, ways, bored):
+def on_platform(line, standing):
+    """Whether a footway is part of a platform, which the map has as a bridge where it passes over a street."""
+    return line.intersection(standing).length > 0.5 * line.length
+
+
+def road_bridges(osm, geometry, lines, tree, rail_z, dem, ground, clear, overpasses, ways, bored, platforms):
     grounded, on_map = {}, ways
     for w in ways:
         if w["type"] == "way" and (s := streets.shape(w["tags"])) and s[0] != streets.PATH:
@@ -442,7 +447,7 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, ground, clear, overpas
                 grounded.setdefault(n, []).append(w)
 
     decks, blocks, taken, drawn, over, lifted = [], [], [], [], [], {}
-    tracks = unary_union(lines)
+    tracks, standing = unary_union(lines), unary_union([p.buffer(1.5) for p in platforms])
     ways = [e for e in osm if e["type"] == "way" and "highway" in e["tags"] and e["tags"].get("bridge", "no") != "no"]
     foot = {"footway", "path", "cycleway", "steps"}
     roads = join_ways([w for w in ways if w["tags"]["highway"] not in foot])
@@ -456,7 +461,7 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, ground, clear, overpas
         name = t.get("name", w["id"])
         if not line.intersects(tracks):
             continue
-        if t["highway"] in foot and (line.length < 22 or line.intersects(overpasses)
+        if t["highway"] in foot and (line.length < 22 or line.intersects(overpasses) or on_platform(line, standing)
                                      or any(line.distance(o) < 14 for o in taken)):
             continue  # stairs, a corridor inside a station, or the pavement of a road bridge
         width, lanes = road_width(t)
@@ -534,7 +539,7 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, ground, clear, overpas
         blocks += piers(line, at, z, width, tracks, tree, dem, bored)
         print(f"road bridge: {name}, {line.length:.0f} m, deck {tops[0] - r['rail']:.1f} m above the rail"
               f"{', raised' if max(np.array(tops) - ends) > 0.3 else ''}")
-    more = far_bridges(osm, on_map, geometry, tracks, tree, dem, bored, drawn, unary_union([overpasses, *taken]), ground, grounded, lifted)
+    more = far_bridges(osm, on_map, geometry, tracks, tree, dem, bored, drawn, unary_union([overpasses, *taken]), ground, grounded, lifted, standing)
     decks += more[0]
     merge(decks)
     return decks, blocks + more[1], lifted
@@ -982,7 +987,7 @@ def fences(lines, solid, bridges, painted, ground):
     return out
 
 
-WIDEST = 10.5  # platform with a canopy, m
+STRIP = 0.7  # width of the warning strip along the edge of a platform, m
 
 
 def platform_areas(outlines, lines):
@@ -1039,18 +1044,48 @@ def slices(shape, line, step=12):
     along = unit(np.sum(cuts[-1], 0) - np.sum(cuts[0], 0)) * 60
     cuts = [tuple(c - along for c in cuts[0]), *cuts[1:-1], tuple(c + along for c in cuts[-1])]
     for (a, b), (c, d) in zip(cuts, cuts[1:]):
-        piece = shape.intersection(Polygon([a, b, d, c]).buffer(0))
-        yield from (g for g in getattr(piece, "geoms", [piece]) if g.geom_type == "Polygon" and g.area > 0.05)
+        yield from whole(shape.intersection(Polygon([a, b, d, c]).buffer(0)))
 
 
-def platform(shape, lines, stations, ref, height):
+def whole(shape):
+    """The parts of an area, cut in two through each hole, so that outlines describe them fully."""
+    for g in getattr(shape, "geoms", [shape]):
+        if g.geom_type != "Polygon" or g.area <= 0.05:
+            continue
+        if not g.interiors:
+            yield g
+            continue
+        (x, y), (x0, y0, x1, y1) = Polygon(g.interiors[0]).centroid.coords[0], g.bounds
+        for half in (box(x0, y0, x, y1), box(x, y0, x1, y1)) if x1 - x0 > y1 - y0 else (box(x0, y0, x1, y), box(x0, y, x1, y1)):
+            yield from whole(g.intersection(half))
+
+
+def levelled(shape, line, height):
+    """An area cut into pieces that follow a track up and down: x, y and height of the rails at each corner."""
+    def level(g):
+        p = np.array(g.exterior.coords)[:-1]
+        return np.column_stack([p, height(p)]).round(2).tolist()
+    return [level(g) for one in getattr(shape, "geoms", [shape]) if one.geom_type == "Polygon" and one.area > 0.3 for g in slices(one, line)]
+
+
+def platform(shape, lines, stations, ref, height, hall=False):
     """Trim a platform to clear the trains, and describe it for the scenery. `height` gives that of the rails beside a point."""
     beside = [x.intersection(shape.buffer(50)) for x in lines if x.distance(shape) < 45]
     shape = shape.difference(unary_union([x.buffer(PLATFORM_GAP) for x in beside])).buffer(0)
     shape = max(getattr(shape, "geoms", [shape]), key=lambda g: g.area)
-    strip = shape.difference(shape.buffer(-0.7)).intersection(unary_union([x.buffer(4) for x in beside]))
-    # Follow the platform along its nearest track, measuring its width.
     line = min(lines, key=shape.distance)
+    where = np.mean([ref.project(Point(c)) for c in shape.exterior.coords])
+    about = {"name": min(stations, key=lambda st: abs(st["s"] - where))["name"]}
+    if hall:
+        about["axis"] = middle(shape, line, height)
+    # Only the edges that face a track are painted: on a narrow platform the back is as close to it.
+    edge = facing(shape, beside, 4)
+    strip = shape.intersection(edge.simplify(0.15).buffer(STRIP, cap_style="flat", join_style="mitre")) if edge else Polygon()
+    return shape, {**about, "top": levelled(shape, line, height), "strip": levelled(strip, line, height) if strip.area > 0.3 else []}
+
+
+def middle(shape, line, height):
+    """Points along the middle of a platform, every 4 m: x, y, width, 1 if the nearest track is on the left, and the height of its rails."""
     s = [line.project(Point(c)) for c in shape.exterior.coords]
     axis = []
     for v in np.arange(min(s) + 2, max(s) - 1, 4):
@@ -1060,33 +1095,24 @@ def platform(shape, lines, stations, ref, height):
         cut = max(getattr(cut, "geoms", [cut]), key=lambda g: g.length, default=None)
         if cut is None or cut.length < 1:
             continue
-        c, wide = np.array(cut.interpolate(0.5, normalized=True).coords[0]), cut.length
-        if wide > WIDEST:
-            # Furnish only the strip beside the track of a platform as wide as a square.
-            edge = min((np.array(e) for e in (cut.coords[0], cut.coords[-1])), key=lambda e: np.hypot(*(e - p)))
-            c, wide = edge + unit(c - edge) * WIDEST / 2, WIDEST
-        # Positive when the nearest track is on the left of the direction of travel along the axis.
-        axis.append([*c.round(2).tolist(), round(wide, 2), 1 if (p - c) @ n > 0 else -1, round(float(height(c[None])[0]), 2)])
-    where = np.mean([ref.project(Point(c)) for c in shape.exterior.coords])
-    name = min(stations, key=lambda st: abs(st["s"] - where))["name"]
-    parts = [g for g in getattr(strip, "geoms", [strip]) if g.geom_type == "Polygon" and g.area > 0.5]
-    # The strip can be a ring; cut it so that outlines describe it fully.
-    simple = []
-    for g in parts:
-        if not g.interiors:
-            simple.append(g)
-            continue
-        x0, y0, x1, y1 = g.bounds
-        for half in (box(x0, y0, (x0 + x1) / 2, y1), box((x0 + x1) / 2, y0, x1, y1)):
-            cut = g.intersection(half)
-            simple += [c for c in getattr(cut, "geoms", [cut]) if c.geom_type == "Polygon"]
+        c = np.array(cut.interpolate(0.5, normalized=True).coords[0])
+        axis.append([*c.round(2).tolist(), round(cut.length, 2), 1 if (p - c) @ n > 0 else -1, round(float(height(c[None])[0]), 2)])
+    return axis
 
-    def level(g):
-        p = np.array(g.exterior.coords)[:-1]
-        return np.column_stack([p, height(p)]).round(2).tolist()
 
-    return shape, {"name": name, "axis": axis, "top": [level(g) for g in slices(shape, line)],
-                   "strip": [level(g) for whole in simple if whole.area > 0.3 for g in slices(whole, line)]}
+def facing(shape, lines, reach):
+    """The parts of a platform's outline that have a track along them, or None."""
+    ring = np.array(shape.exterior.segmentize(1.0).coords)
+    a, b = ring[:-1], ring[1:]
+    mid, way = (a + b) / 2, unit(b - a)
+    near = [x for x in lines if x.distance(shape) < reach]
+    if not near:
+        return None
+    out = shapely.get_coordinates(shapely.shortest_line(unary_union(near), points(mid))).reshape(-1, 2, 2)[:, 0] - mid
+    # The track lies straight out from the edge, and on its outer side.
+    outward = np.column_stack([way[:, 1], -way[:, 0]]) * (1 if shape.exterior.is_ccw else -1)
+    good = (np.hypot(*out.T) < reach) & ((unit(out) * outward).sum(1) > 0.8)
+    return shapely.line_merge(unary_union([LineString([p, q]) for p, q in zip(a[good], b[good])])) if good.any() else None
 
 
 def clear(band, black=30):
@@ -1149,23 +1175,17 @@ def trees(blocks, tone, tree, ground, solid):
         return np.vstack(list(ex.map(one, blocks)))
 
 
-def is_canopy(tags, shape, platforms, standing):
-    """Whether a building on the map is the roof over a platform: a roof or something else that begins above the ground, or
-    whatever takes up most of the platform it stands on, where nobody would have room to wait."""
-    on = shape.intersection(standing).area / max(shape.area, 0.1)
-    if on > 0.4 and (tags["building"] == "roof" or raised(tags)):
-        return True
-    return on > 0.6 and any(shape.intersection(p).area > 0.5 * p.area for p in platforms if p.intersects(shape))
+def number(tags, key):
+    """A measure on the map, or 0."""
+    try:
+        return float(tags.get(key, "0").split()[0])
+    except (ValueError, IndexError):
+        return 0
 
 
 def raised(tags):
     """Whether a building begins above the ground."""
-    def number(key):
-        try:
-            return float(tags.get(key, "0").split()[0])
-        except (ValueError, IndexError):
-            return 0
-    return number("min_height") > 0 or number("building:min_level") > 0
+    return number(tags, "min_height") > 0 or number(tags, "building:min_level") > 0
 
 
 DOOR = 5.8  # height of a door for trains
@@ -1203,7 +1223,7 @@ def doors(buildings, tracks):
             b["doors"] = found
 
 
-def house_roof(p):
+def house_roof(p, longest=2.6):
     """Ridge line for a simple house: centre, long direction, length and width, or None for a flat roof."""
     rect = p.minimum_rotated_rectangle
     if rect.geom_type != "Polygon" or p.area / rect.area < 0.72:
@@ -1213,7 +1233,7 @@ def house_roof(p):
     if np.hypot(*a) < np.hypot(*b):
         a, b = b, a
     length, width = np.hypot(*a), np.hypot(*b)
-    if width < 4 or width > 16 or length / width > 2.6:
+    if width < 4 or width > 16 or length / width > longest:
         return None  # row houses here mostly have flat roofs
     d = a / length
     return [round(float(v), 3) for v in (*np.array(rect.centroid.coords[0]), *d, length, width)]

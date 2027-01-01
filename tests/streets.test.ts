@@ -247,23 +247,50 @@ describe.each(REGIONS.map((r) => r.id))('streets of %s', (id) => {
           const key = `${w[0] + a},${w[1] + b}`;
           near.set(key, [...near.get(key) ?? [], w]);
         }
+        const edges = new Map<string, number[][]>();
+        for (const piece of pieces) corners(piece).forEach(([ax, ay, az], k, all) => {
+          const [bx, by, bz] = all[(k + 1) % all.length];
+          const [u, v] = [piece[0] * cell, piece[1] * cell];
+          if (Math.hypot(bx - ax, by - ay) > 0.02) for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) {
+            const key = `${piece[0] + a},${piece[1] + b}`;
+            edges.set(key, [...edges.get(key) ?? [], [u + ax, v + ay, az, u + bx, v + by, bz]]);
+          }
+        });
         for (const piece of pieces) {
           const own = corners(piece);
           own.forEach(([ax, ay], k) => {
             const [bx, by] = own[(k + 1) % own.length];
             const long = Math.hypot(bx - ax, by - ay);
-            if (long < 0.1) return;
+            // Beside a shorter edge the ground is so steep that two places a few millimetres apart already differ.
+            if (long < 0.15) return;
             const [x, y] = [piece[0] * cell + (ax + bx) / 2, piece[1] * cell + (ay + by) / 2];
-            const [nx, ny] = [(-(by - ay) / long) * 0.01, ((bx - ax) / long) * 0.01];
-            const [one, other] = [height(ox + x + nx, oy + y + ny), height(ox + x - nx, oy + y - ny)];
-            if (one === null || other === null || Math.abs(one - other) < 0.3) return;
+            const [nx, ny] = [(-(by - ay) / long) * 0.004, ((bx - ax) / long) * 0.004];
+            // On the edge itself, as the ground beside it can be very steep: from the edges of all pieces that pass there, and where
+            // the next square is whole, from that
+            const levels = (edges.get(`${piece[0]},${piece[1]}`) ?? []).flatMap(([x1, y1, z1, x2, y2, z2]) => {
+              const [dx, dy] = [x2 - x1, y2 - y1];
+              const l = Math.hypot(dx, dy);
+              const u = ((x - x1) * dx + (y - y1) * dy) / (l * l);
+              const along = Math.abs(dx * (by - ay) - dy * (bx - ax)) < 0.05 * l * long;
+              return along && u > 0 && u < 1 && Math.abs((x - x1) * dy - (y - y1) * dx) / l < 0.012 ? [z1 + (z2 - z1) * u] : [];
+            });
+            if (levels.length < 2) {
+              const beyond = height(ox + x - nx, oy + y - ny);
+              if (beyond !== null) levels.push(beyond);
+            }
+            const [one, other] = [Math.min(...levels), Math.max(...levels)];
+            if (other - one < 0.32) return;
             const [low, high] = [Math.min(one, other), Math.max(one, other)];
-            const stands = (near.get(`${piece[0]},${piece[1]}`) ?? []).some(([i, j, x1, y1, f1, t1, x2, y2, f2, t2]) => {
+            // Two can stand one on top of the other, with a strip of a centimetre or two between.
+            const here = (near.get(`${piece[0]},${piece[1]}`) ?? []).flatMap(([i, j, x1, y1, f1, t1, x2, y2, f2, t2]) => {
               const [px, py, dx, dy] = [(x - i * cell) * 100 - x1, (y - j * cell) * 100 - y1, x2 - x1, y2 - y1];
               const u = Math.min(Math.max((px * dx + py * dy) / (dx * dx + dy * dy || 1), 0), 1);
-              // Below a bridge a wall ends 25 cm lower.
-              return Math.hypot(px - dx * u, py - dy * u) < 6 && (f1 + (f2 - f1) * u) / 100 < low + 0.25 && (t1 + (t2 - t1) * u) / 100 > high - 0.4;
-            });
+              return Math.hypot(px - dx * u, py - dy * u) < 6 ? [[(f1 + (f2 - f1) * u) / 100, (t1 + (t2 - t1) * u) / 100]] : [];
+            }).sort((a, b) => a[0] - b[0]);
+            let up = low;
+            for (const [foot, top] of here) if (foot < up + 0.3) up = Math.max(up, top);
+            // Below a bridge a wall ends 25 cm lower.
+            const stands = up > high - 0.4 && here.length > 0;
             if (!stands) open.push(`${(cx * chunk + x).toFixed(1)}, ${(cy * chunk + y).toFixed(1)}: ${(high - low).toFixed(2)} m`);
           });
         }

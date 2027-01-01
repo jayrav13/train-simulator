@@ -452,9 +452,13 @@ def far_bridges(osm, ways, geometry, tracks, tree, dem, bored, crossing, taken, 
         # Where it meets the ground or another bridge it keeps the height it has there.
         reach = np.min([np.abs(at - v) if n in fixed or uses[n] > 1 else np.full(len(at), np.inf) for n, v in zip(w["nodes"], r["along"])], axis=0)
         z = np.maximum(flat_z, np.minimum(need, flat_z + RAMP * reach))
-        # Clear of the land as it is drawn, which beside a street is not as the survey has it
+        # Clear of the land as it is drawn. To its sides only where the bed of a street made that higher than the survey, which can
+        # have a part of the bridge itself as a hump.
         side = left(unit(np.gradient(xy, axis=0))) * width * 0.4
-        z = np.maximum(z, np.max([ground(*(xy + side * v).T) for v in (-1, 0, 1)], axis=0) + 0.08)
+        z = np.maximum(z, ground(*xy.T) + 0.08)
+        for p in (xy - side, xy + side):
+            drawn_there = ground(*p.T)
+            z = np.maximum(z, np.where(drawn_there > dem(*p.T) + 0.3, drawn_there + 0.08, z))
         drawn.append((line, at, z, r["layer"]))
         decks.append(slab(xy, z, width / 2, "foot" if r["foot"] else "road", ROAD_DEPTH, lanes=r["lanes"], oneway=w["tags"].get("oneway") == "yes"))
         for k, o in ((0, 1), (-1, -2)):

@@ -51,7 +51,7 @@ TURNOUT = 60  # length of the turning side of a switch, to where the tracks run 
 PARKED = 300  # parking bays and cars along streets are drawn this close to the line, m
 LED, EVENLY = 60, 1000  # see `to_buffers`, m
 BUFFERS = 10  # between a train and the end of the track
-FLUSH = 0.4  # from the rails down to the land in a yard, m
+FLUSH = 0.45  # from the rails down to the land in a yard, m
 YARD = 6.0  # beside which it takes this far to be as the survey has it, m
 OVERPASS = 6.6  # underside of structures over the track, above the rail
 STOREY = 3.3  # of a building whose floors are counted on the map, m
@@ -1501,7 +1501,7 @@ def main():
     with ThreadPoolExecutor() as ex:
         heights = dict(zip(keys, ex.map(chunk, keys)))
     # Beside a street the finished land can be lower than the survey, and a building would float.
-    walls = [(b, shapely.get_coordinates(shapely.segmentize(Polygon(b["p"]).exterior, 3))) for b in buildings if "over" not in b]
+    walls = [(b, shapely.get_coordinates(shapely.segmentize(Polygon(b["p"]).exterior, 1))) for b in buildings if "over" not in b]
     walls = [(b, p) for b, p in walls if tree.query(p[:1])[0][0] < land.WIDE + 150]
     floor = np.minimum.reduceat(ground(*np.vstack([p for _, p in walls]).T), np.cumsum([0, *(len(p) for _, p in walls)])[:-1]) if walls else []
     for (b, _), z in zip(walls, floor):

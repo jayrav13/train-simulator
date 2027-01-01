@@ -437,6 +437,16 @@ class Beds:
         return out
 
 
+def uncrossed(wall):
+    """A wall as x, y, foot and top at both ends, in two where the land on one side is higher at one end and lower at the other."""
+    high = wall[:, 3] - wall[:, 2]
+    if high.min() >= -0.01 or high.max() <= 0.01:
+        return [wall]
+    middle = wall[0] + (wall[1] - wall[0]) * high[0] / (high[0] - high[1])
+    halves = [np.array([wall[0], middle]), np.array([middle, wall[1]])]
+    return [half if at >= 0 else half[::-1][:, [0, 1, 3, 2]] for half, at in zip(halves, high)]
+
+
 def steps(gap):
     """How much higher a street has to be than the land below a track this far beside it for a wall to begin, and to stand
     in full: side by side they have no room for even a low bank."""
@@ -517,8 +527,8 @@ class Streets:
             d, i = cKDTree(self.middle.data[~walks]).query(self.middle.data[walks])
             self.level[walks] = np.where(d < KERB, np.minimum(self.level[walks], self.level[~walks][i]), self.level[walks])
         keep = unary_union([line.buffer(ROOM) for line in lines]).difference(self.carried)
-        # Strips between a street and its sidewalk go with them.
-        whole = unary_union(areas).buffer(1.5).buffer(-1.5).intersection(near).difference(unary_union([keep, *trenches.parts, *self.stands])).simplify(0.15)
+        # Strips between a street and its sidewalk go with them. One is left beside a platform, or the two would be one cut without a wall between.
+        whole = unary_union(areas).buffer(1.5).buffer(-1.5).intersection(near).difference(unary_union([keep, *trenches.parts, *[g.buffer(EDGE) for g in self.stands]])).simplify(0.15)
         whole = whole.difference(unary_union(self.high)).buffer(-0.05).buffer(0.05)
         own = [p for p in shapely.get_parts(whole) if p.geom_type == "Polygon" and p.area > 4]
         self.parts = np.array([*trenches.parts, *own, *self.stands, *self.abut([*own, *self.stands])])
@@ -705,10 +715,10 @@ class Streets:
                 turned = shapely.contains_xy(own, *((ends[:, :2] + ends[:, 2:]) / 2 + left * 0.01).T) == (own is raised)
                 self.walled.append(ends.reshape(-1, 2))
                 if own is raised:
-                    top = np.maximum(top - UNDER * shapely.contains_xy(decks, *ends.reshape(-1, 2).T), np.minimum(top, foot))
+                    top = np.where(shapely.contains_xy(decks, *ends.reshape(-1, 2).T) & (top > foot), np.maximum(top - UNDER, foot), top)
                 sides = np.hstack([ends.reshape(-1, 2), foot[:, None], top[:, None]]).reshape(-1, 2, 4)
                 sides[turned] = sides[turned][:, ::-1]
-                for s in sides:
+                for s in [half for side in sides for half in uncrossed(side)]:
                     if (s[:, 3] - s[:, 2]).max() > STEP:
                         walls.append([i, j, *np.column_stack([cm(s[:, :2]), np.round(s[:, 2:] * 100)]).astype(int).ravel().tolist()])
         return pieces, walls

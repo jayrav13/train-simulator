@@ -266,6 +266,26 @@ describe.each(REGIONS)('$name', ({ id }) => {
       for (const b of squares.flatMap((s) => s.buildings)) if (b.kind === 'industrial') expect(b.top - b.z - 1).toBeLessThan(14.25);
     });
 
+    // Walls go down to the land outside, which at the mouth of a tunnel is as low as the rails.
+    it('no wall of a building above a tunnel reaches down to its tracks', () => {
+      const below = new Map<string, [number, number, number][]>();
+      for (const t of [...Object.values(file.tracks), ...line.sides]) t.x.forEach((x, i) => {
+        if (!buried(x, t.y[i])) return;
+        // In every square that it reaches into, so that a wall has to look in one only
+        const keys = [[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([a, b]) => `${Math.floor((x + a * 3.5) / 20)},${Math.floor((t.y[i] + b * 3.5) / 20)}`);
+        for (const key of new Set(keys)) below.set(key, [...below.get(key) ?? [], [x, t.y[i], t.z[i]]]);
+      });
+      const faults: string[] = [];
+      for (const b of squares.flatMap((s) => s.buildings)) {
+        if (b.kind === 'roof' || b.over) continue; // open below
+        for (const [x, y] of around(b.p)) {
+          const hit = below.get(`${Math.floor(x / 20)},${Math.floor(y / 20)}`)?.find(([u, v, z]) => Math.hypot(u - x, v - y) < 3.5 && b.z < z + 3 && b.top > z);
+          if (hit) { faults.push(`${x.toFixed(0)}, ${y.toFixed(0)}: its foot is ${(b.z - hit[2]).toFixed(1)} m above the rails`); break; }
+        }
+      }
+      expect(faults).toEqual([]);
+    });
+
     it('no building stands on a platform along most of it', () => {
       const inside = (x: number, y: number, p: [number, number][]) => p.reduce((odd, [ax, ay], i) => {
         const [bx, by] = p[(i + 1) % p.length];

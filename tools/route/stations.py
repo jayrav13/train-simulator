@@ -536,6 +536,8 @@ def furniture(p):
 def furnish(platforms, found, ways, geometry, tags_of, canopies, decks, halls, ground, land, solid, widest):
     """Everything on all platforms. `found` is what the map has on them: [kind, tags, shape]. `canopies` are roofs that are
     known to be there although the map has none: {station: [from, to]} as shares of a platform. Adds to the description of each."""
+    if not platforms:  # in a trial away from every station
+        return
     shapes = [p.shape for p, _ in platforms]
     index = STRtree(shapes)
     mine = {i: [] for i in range(len(shapes))}

@@ -28,13 +28,13 @@ export function greeter(board: Board, tracks: Tracks) {
         const names = { '2': tracks.two, A: tracks.a, B: tracks.b, '3': tracks.three };
         const [track] = Object.entries(names).sort((a, b) => Math.abs(a[1](u).v - v) - Math.abs(b[1](u).v - v))[0];
         const end = sim.calls.at(-1);
-        const call = sim.trip.calls.find((c) => c.station === 'secaucus');
-        const late = call ? sim.time - call.arrive : 0;
+        const due = sim.score?.arrivals[sim.calls.findIndex((c) => c.id === 'secaucus')];
+        const late = due === undefined ? 0 : sim.time - due;
         const last = !sim.trip.open && end?.id === 'secaucus';
         board.welcome(last ? 'ENDS HERE' : (end?.name ?? 'YOUR TRAIN'), track, last ? 'ARRIVED' : 'ALL ABOARD', t);
         board.say(
           last ? 'YOU MADE IT. THANK YOU, ENGINEER'
-            : sim.trip.open || !call ? 'WELCOME TO SECAUCUS JUNCTION'
+            : due === undefined ? 'WELCOME TO SECAUCUS JUNCTION'
               : late > 60 ? 'WORTH THE WAIT. WELCOME!'
                 : late < -45 ? 'EARLY! TIME FOR A DOUGHNUT'
                   : 'RIGHT ON TIME. NICELY DONE', t + 1.2);

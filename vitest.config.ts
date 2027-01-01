@@ -36,6 +36,10 @@ const name = (f: string) => relative('src', f).replace(/\.ts$/, '').replaceAll('
 // Other checkouts of this project, where agents work, have tests of their own.
 export default mergeConfig(base, defineConfig({
   // GitHub's computers can be several times slower than usual, and a test that is only slow must not stop a publish.
-  test: { exclude: [...configDefaults.exclude, '.claude/**'], testTimeout: 30_000 },
+  test: {
+    exclude: [...configDefaults.exclude, '.claude/**'], testTimeout: 30_000,
+    // On a trial build of the map every place that fails counts, not how many there are.
+    chaiConfig: process.env.TRIAL ? { truncateThreshold: 1500 } : {},
+  },
   plugins: process.argv.includes('run') ? [plainModules()] : [],
 }));

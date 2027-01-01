@@ -335,9 +335,10 @@ class Beds:
             return []
         out = []
         tracks = unary_union(lines)
+        prepare(tracks)
         levels = [np.interp(j + np.arange(0, l + 4, 4.0).clip(max=l), self.chain, self.heights) for j, l in zip(self.jump, shapely.length(self.pieces))]
         along = [shapely.line_interpolate_point(g, np.arange(0, g.length + 4, 4.0).clip(max=g.length)) for g in self.pieces]
-        close = np.flatnonzero(shapely.dwithin(self.pieces, tracks, self.half + LEDGE))
+        close = np.flatnonzero(shapely.dwithin(tracks, self.pieces, self.half + LEDGE))
         found = []
         for i in close:
             d, rail = self.nearest(shapely.get_coordinates(along[i]))
@@ -350,8 +351,8 @@ class Beds:
             keep = unary_union([line.buffer(ROOM) for line in lines] + [c.buffer(BANK) for c in crossed])
             out.append(unary_union(found).buffer(1).buffer(-1).intersection(beside).difference(keep))
         outlines = shapely.buffer(self.pieces, self.half, cap_style="flat")
-        seen = shapely.dwithin(self.pieces, tracks, WALLED)
-        for i in np.flatnonzero(seen & shapely.dwithin(self.pieces, tracks, REACH)):
+        seen = shapely.dwithin(tracks, self.pieces, WALLED)
+        for i in np.flatnonzero(seen & shapely.dwithin(tracks, self.pieces, REACH)):
             # Below the line the land is cut for both of them already.
             d, rail = self.nearest(shapely.get_coordinates(along[i]))
             seen[i] = not ((levels[i] < rail - BELOW - 0.4) & (d < REACH - FADE)).any()
@@ -372,8 +373,11 @@ class Beds:
                 mine.setdefault(i, []).append(self.pieces[i].buffer(self.half[i] + VERGE, cap_style="flat")
                                               .intersection(self.pieces[j].buffer(self.half[j] + NARROW + 1)).difference(unary_union(own)))
         # No part of the upper street may lie on any of the lower ones, nor a step stand beside a level crossing.
-        level = [c.buffer(BANK) for c in crossed]
-        out += [unary_union(some).difference(unary_union([*lower.get(i, []), *level])) for i, some in mine.items()]
+        level = np.array([c.buffer(BANK) for c in crossed])
+        near = STRtree(level)
+        for i, some in mine.items():
+            own = unary_union(some)
+            out.append(own.difference(unary_union([*lower.get(i, []), *level[np.sort(near.query(own))]])))
         return out
 
     def __call__(self, p, z, upper=False):
@@ -405,7 +409,8 @@ class Beds:
         first, full = fall(a + b)
         walled = np.clip((apart - first) / (full - first), 0, 1) * np.clip((NARROW - a - b) / 3, 0, 1)
         # Only where the land is cut too
-        walled *= self.fine(p) * np.clip((WALLED - self.nearest(p)[0]) / 10, 0, 1)
+        away, rails = self.nearest(p)
+        walled *= self.fine(p) * np.clip((WALLED - away) / 10, 0, 1)
         there = np.flatnonzero(walled > 0)
         for pair in np.unique(np.column_stack([high, deep])[there], axis=0):
             if met := self.joint(*pair.tolist()):
@@ -421,7 +426,7 @@ class Beds:
         on = np.flatnonzero(total > 0)
         own = own[on] / total[on]
         share = np.clip((FOOT - least[on]) / (FOOT - SHOULDER), 0, 1) * (1 - self.skip(p[on]))
-        d, rail = self.nearest(p[on])
+        d, rail = away[on], rails[on]
         if not upper:
             # Where the line lies higher `Streets` cuts the land.
             share *= 1 - beneath(d, rail - own)
@@ -579,8 +584,9 @@ class Streets:
 
     def ledges(self, lines, ways, geometry):
         tracks = unary_union(lines)
+        prepare(tracks)
         crossed = [c for w in ways if w["type"] == "way" and len(w["geometry"]) > 1 and streets.shape(w["tags"])
-                   for g in [LineString(geometry(w))] if g.intersects(tracks) for m in [g.intersection(tracks)] for c in getattr(m, "geoms", [m])]
+                   for g in [LineString(geometry(w))] if tracks.intersects(g) for m in [g.intersection(tracks)] for c in getattr(m, "geoms", [m])]
         found = [g for g in self.beds.ledges(lines, crossed) if not g.is_empty]
         if found:
             # Nor does one kept high between two streets reach on to a track or a platform.
@@ -677,15 +683,16 @@ class Streets:
     def cuts(self, chunk, size, cell, bank, decks):
         """Squares of the ground that the edge of a street runs through, each in pieces: [column, row, then x, y and height
         of each corner], and the walls: [column, row, x, y, foot and top at one end, and at the other], with the
-        street on the left. In centimetres, x and y from the corner of the square. `decks` are the bridges above the land."""
-        pieces, walls = [], []
+        street on the left. In centimetres, x and y from the corner of the square. `decks` are the bridges above the land.
+        Also where those edges are, which is for `walled`: this runs in several processes, so it changes nothing here."""
+        pieces, walls, walled = [], [], []
         x0, y0 = chunk[0] * size, chunk[1] * size
         here = box(x0, y0, x0 + size, y0 + size)
         mine = self.parts[self.tree.query(here, predicate="intersects")] if len(self.parts) else np.array([])
         high = np.array(self.high)[self.ledge.query(here, predicate="intersects")] if self.high else np.array([])
         both = np.concatenate([mine, high])
         if not len(both):
-            return pieces, walls
+            return pieces, walls, walled
         n = round(size / cell)
         outlines, corners = {}, {}
         edge = shapely.segmentize(shapely.boundary(both), cell / 4)
@@ -700,59 +707,94 @@ class Streets:
         within, on_high = (np.tile(shapely.contains_xy(unary_union(some), shapely.get_x(middle), shapely.get_y(middle)), 4) for some in (mine, high))
         near = np.concatenate([[x0, y0] + (at + step) * cell for step in ([0, 0], [1, 0], [0, 1], [1, 1])])
         flat = bank(*near.T)
-        own_level = np.where(within, self.low(near, flat), np.where(on_high, self.above(near), flat) if len(high) else flat)
+        own_level = flat.copy()
+        on_high &= ~within
+        own_level[within] = self.low(near[within], flat[within])
+        own_level[on_high] = self.above(near[on_high])
         grid = self(near, flat)
         tilted = (np.abs(grid - own_level) > STEP).reshape(4, -1).any(0)
         grid = grid.reshape(4, -1).T
-        for k in np.union1d(which, np.flatnonzero(tilted)).astype(int):
-            i, j = at[k].tolist()
-            corner = np.array([x0 + i * cell, y0 + j * cell])
-            sunk, raised = (unary_union(some[shapely.intersects(some, squares[k])]) for some in (mine, high))
-            # Of each: its edge, and how high the land is above and below the wall there
-            edges = []
-            for own in (sunk, raised):
+        # Heights are asked for all squares at once: one question for thousands of places takes hardly longer than one for two.
+        todo = np.union1d(which, np.flatnonzero(tilted)).astype(int)
+        parts_in = []
+        for some in (mine, high):
+            inside = [[] for _ in todo]
+            for k, m in sorted(zip(*STRtree(some).query(squares[todo], predicate="intersects").tolist())) if len(some) else ():
+                inside[k].append(some[m])
+            parts_in.append(inside)
+        cut = []
+        for k, *some in zip(todo, *parts_in):
+            shapes, ends_of = [unary_union(own) for own in some], []
+            for own in shapes:
                 line = [g for g in ([] if own.is_empty else shapely.get_parts(own.boundary.intersection(squares[k]))) if g.geom_type == "LineString"]
                 ends = np.vstack([np.hstack([c[:-1], c[1:]]) for c in map(shapely.get_coordinates, line)]) if line else np.zeros((0, 4))
-                ends = ends[np.hypot(*(ends[:, 2:] - ends[:, :2]).T) > 0.005]
-                at_ends = ends.reshape(-1, 2)
-                land = bank(*at_ends.T)
-                edges.append((own, ends, land, self.low(at_ends, land)) if own is sunk else (own, ends, self.above(at_ends), land))
-            def drawn(p):
-                """Height of the two triangles that the browser makes of a square, which share the corners that are not on the diagonal from the first."""
-                (u, v), (a, b, c, d) = ((p - corner) / cell).T, grid[k]
-                return np.where(u + v <= 1, a + (b - a) * u + (c - a) * v, d + (c - d) * (1 - u) + (b - d) * (1 - v))
+                ends_of.append(ends[np.hypot(*(ends[:, 2:] - ends[:, :2]).T) > 0.005])
+            cut.append((k, shapes, ends_of))
+        # Of the edges of each kind: how high the land is above and below the wall there
+        levels = []
+        for kind in (0, 1):
+            places = [ends_of[kind].reshape(-1, 2) for *_, ends_of in cut]
+            p = np.vstack([np.zeros((0, 2)), *places])
+            land = bank(*p.T)
+            other = self.above(p) if kind else self.low(p, land)
+            at_end = np.cumsum([0, *map(len, places)])
+            levels.append([(u[a:b], v[a:b]) for u, v in [(other, land) if kind else (land, other)] for a, b in zip(at_end, at_end[1:])])
 
-            if not tilted[k] and not any((top - foot).max(initial=0) >= STEP or np.abs(drawn(ends.reshape(-1, 2)) - foot).max(initial=0) > ROUGH for _, ends, top, foot in edges):
+        def drawn(p, corner, grid):
+            """Height of the two triangles that the browser makes of a square, which share the corners that are not on the diagonal from the first."""
+            (u, v), (a, b, c, d) = ((p - corner) / cell).T, grid
+            return np.where(u + v <= 1, a + (b - a) * u + (c - a) * v, d + (c - d) * (1 - u) + (b - d) * (1 - v))
+
+        shaped = []
+        for (k, (sunk, raised), ends_of), *tops in zip(cut, *levels):
+            corner = np.array([x0 + at[k, 0] * cell, y0 + at[k, 1] * cell])
+            if not tilted[k] and not any((top - foot).max(initial=0) >= STEP or np.abs(drawn(ends.reshape(-1, 2), corner, grid[k]) - foot).max(initial=0) > ROUGH
+                                         for ends, (top, foot) in zip(ends_of, tops)):
                 continue
-            cm = lambda p: np.round((p - corner) * 100)
             # On the grid of whole centimetres first, as rounding later could make an outline cross itself.
             whole = box(0, 0, cell, cell)
             inner, upper = (solid(shapely.set_precision(translate(solid(some.intersection(squares[k])), *-corner), 0.01).intersection(whole)) for some in (sunk, raised))
             upper = solid(upper.difference(inner))
             outer = shapely.set_precision(solid(whole.difference(inner)).difference(upper), 0.01)
-            mine_first = len(pieces)
-            drawn_here = []
+            rings = []
             for shape, side in ((inner, -1), (upper, 1), (outer, 0)):
                 for g in shapely.get_parts(shape):
                     if g.geom_type != "Polygon" or g.area < 1e-9:
                         continue
                     for h in shapely.get_parts(shapely.constrained_delaunay_triangles(g)) if len(g.interiors) else [g]:
-                        p = shapely.get_coordinates(shapely.orient_polygons(h))[:-1] + corner
-                        z = self.above(p) if side > 0 else bank(*p.T)
-                        if side < 0:
-                            z = self.low(p, z)
-                        pieces.append([i, j, *np.column_stack([cm(p), np.round(z * 100)]).astype(int).ravel().tolist()])
-                        drawn_here.append((side, np.array(pieces[-1][2:]).reshape(-1, 3)))
+                        rings.append((side, shapely.get_coordinates(shapely.orient_polygons(h))[:-1] + corner))
+            shaped.append((k, corner, rings))
+            walled += [ends.reshape(-1, 2) for ends in ends_of if len(ends)]
+        if not shaped:
+            return pieces, walls, walled
+        # The corners of all pieces, and those of the squares themselves
+        p = np.vstack([q for *_, rings in shaped for _, q in rings])
+        sides = np.concatenate([np.full(len(q), side) for *_, rings in shaped for side, q in rings])
+        z, up, down = np.zeros(len(p)), sides > 0, sides < 0
+        z[~up] = bank(*p[~up].T)
+        z[down] = self.low(p[down], z[down])
+        z[up] = self.above(p[up])
+        four = [(0, 0), (cell, 0), (0, cell), (cell, cell)]
+        at_corners = np.vstack([corner[None] + [x, y] for _, corner, _ in shaped for x, y in four])
+        levels_at = self(at_corners, bank(*at_corners.T)).reshape(-1, 4)
+        start = 0
+        for (k, corner, rings), level_at in zip(shaped, levels_at):
+            i, j = at[k].tolist()
+            mine_first = len(pieces)
+            drawn_here = []
+            for side, q in rings:
+                own_z = z[start:start + len(q)]
+                start += len(q)
+                pieces.append([i, j, *np.column_stack([np.round((q - corner) * 100), np.round(own_z * 100)]).astype(int).ravel().tolist()])
+                drawn_here.append((side, np.array(pieces[-1][2:]).reshape(-1, 3)))
             # An edge that runs less than a centimetre from a corner of the square may have lost it: that keeps the height it has in
             # the grid, for its last centimetre only, or the whole square would be a ramp.
-            for x, y in ((0, 0), (cell, 0), (0, cell), (cell, cell)):
-                at_corner = corner[None] + [x, y]
-                level = round(float(self(at_corner, bank(*at_corner.T))[0]) * 100)
+            for (x, y), level in zip(four, level_at):
+                level = round(float(level) * 100)
                 own_z = [(piece, m) for piece in pieces[mine_first:] for m in range(2, len(piece), 3) if piece[m] == round(x * 100) and piece[m + 1] == round(y * 100)]
                 if own_z and min(abs(piece[m + 2] - level) for piece, m in own_z) > 1:
                     fan = [[x, y], [abs(x - 0.01), y], [x, abs(y - 0.01)]]
                     pieces.append([i, j, *(n for q in (fan if round(x) == round(y) else fan[::-1]) for n in (round(q[0] * 100), round(q[1] * 100), level))])
-            self.walled += [ends.reshape(-1, 2) for _, ends, *_ in edges if len(ends)]
             # Walls stand between what was drawn, with the height of the land on either side all along: it can bend where no wall ends.
             shift = np.array([i, j, 0]) * round(cell * 100)
             outlines[i, j] = [(side, q + shift) for side, q in drawn_here]
@@ -779,4 +821,4 @@ class Streets:
                     wall[:, 3] = np.where(below, np.maximum(wall[:, 3] - UNDER * 100, wall[:, 2]), wall[:, 3])
                 if (wall[:, 3] - wall[:, 2]).max() > STEP * 100:
                     walls.append([i, j, *np.round(wall - [i * long, j * long, 0, 0]).astype(int).ravel().tolist()])
-        return pieces, walls
+        return pieces, walls, walled

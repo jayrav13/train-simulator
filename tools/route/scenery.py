@@ -297,7 +297,7 @@ def piers(line, at, z, width, tracks, tree, dem, built, bored, avoid=None):
             low = max(low, bored[near, 2].max() + CROWN + 0.3)  # it stands on the roof of a tunnel
         b = [*block(*p, left(along), (width - 1) / max(abs(turn(d, along)), 0.45), 1.0, low, top), 1]
         # Partly before the mouth of a tunnel there is no roof to stand on.
-        if (top - ground > 2.5 and footprint(b).distance(tracks) > 2.7 and not (avoid and avoid(footprint(b)))
+        if (top - ground > 2.5 and not tracks.dwithin(footprint(b), 2.7) and not (avoid and avoid(footprint(b)))
                 and (low < ground - 1.4 or lowest(b) >= low)):
             choice = (v, b)
         if v - last >= SPAN and choice and choice[0] > last + 6:
@@ -510,6 +510,7 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, ground, clear, overpas
 
     decks, blocks, taken, drawn, over, lifted = [], [], [], [], [], {}
     tracks, standing = unary_union(lines), unary_union([p.buffer(1.5) for p in platforms])
+    shapely.prepare(tracks)
     ways = [e for e in osm if e["type"] == "way" and "highway" in e["tags"] and e["tags"].get("bridge", "no") != "no"]
     foot = {"footway", "path", "cycleway", "steps"}
     roads = join_ways([w for w in ways if w["tags"]["highway"] not in foot])
@@ -914,6 +915,8 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
     d = unit(np.gradient(q, axis=0))
     clear, tight, rows_of = STRtree([*solid, *platforms]), STRtree(solid), STRtree(piers)
     all_lines = unary_union(lines)
+    shapely.prepare(all_lines)
+    room = {}  # for a pole beside the track at each of its points, on each side: how far out, its outline, and whether it is free
     rows, last = [], -1e9
     high = long_bridges(ref, step, limit)
     spans = [LineString([p[:2] for p in t["ends"]]).buffer(t["half"], cap_style="flat") for t in steel if t["kind"] == "lift"]
@@ -953,12 +956,17 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
                 break
             poles = []
             for side, edge in ((-1, min(offsets)), (1, max(offsets))):
-                for out in np.arange(3.6, far_out, 0.4):
-                    o = edge + side * out
-                    p = Point(q[i] + n * o).buffer(0.5)
-                    if p.distance(all_lines) > 2.6 and not len(inside.query(p, "intersects")):
-                        poles.append(o)
-                        break
+                if (i, side) not in room:
+                    o = edge + side * np.arange(3.6, reach, 0.4)
+                    p = shapely.buffer(points(q[i] + n * o[:, None]), 0.5)
+                    room[i, side] = o, p, ~shapely.dwithin(all_lines, p, 2.6), {}
+                o, p, good, hit = room[i, side]
+                if inside not in hit:
+                    hit[inside] = np.zeros(len(p), bool)
+                    hit[inside][inside.query(p, "intersects")[0]] = True
+                free = np.flatnonzero((good & ~hit[inside])[:len(np.arange(3.6, far_out, 0.4))])
+                if len(free):
+                    poles.append(float(o[free[0]]))
             if len(poles) < 2:
                 continue
             span = LineString([q[i] + n * o for o in poles]).buffer(3)

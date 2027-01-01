@@ -39,6 +39,9 @@ function withFolder(work) {
 }
 
 function upload() {
+  // The mark of a trial build (tools/route/trial.py): most of its squares are from an older build.
+  const tried = regions().filter((region) => existsSync(join(ROUTES, region, 'trial.json')));
+  if (tried.length) throw new Error(`Not uploaded: ${tried.join(', ')} holds a trial build. Run: npm run route -- ${tried[0]}`);
   const there = new Set(JSON.parse(gh('release', 'view', TAG, '--json', 'assets')).assets.map((a) => a.name));
   const list = {};
   withFolder((dir) => {

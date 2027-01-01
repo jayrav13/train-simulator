@@ -21,7 +21,14 @@ npm run dev
 To build the route data yourself instead of downloading it:
 
 ```sh
-npm run route   # downloads and builds every region; several minutes and about 3 GB the first time, about a minute after
+npm run route   # downloads and builds every region; several minutes and about 3 GB the first time, two to three minutes after
+```
+
+To try a change to the build, build only the land around a place, in about a minute, and see what it does to the roads and the tests there:
+
+```sh
+npm run route:try -- bay-area --near "22nd Street"   # or "0.5 mi before Palo Alto south", or x,y as `npm run roads` prints them
+TRIAL=bay-area npx vite                              # the same in the game
 ```
 
 - `/` is the simulator. Choose a region, where to start and where to go. The address then names the trip, such as `/?region=new-jersey&from=hamilton&to=trenton&pattern=express`, and opening it skips the choice; adding `&auto` starts it with the autopilot (`L`) driving. Older addresses with station names still work.

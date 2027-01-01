@@ -47,10 +47,11 @@ def parts(g):
     return [p for p in getattr(g, "geoms", [g]) if p.geom_type == "LineString" and p.length > 0.5]
 
 
-def streets(ways, geometry, rails, decks, platforms, crossings, lifted):
+def streets(ways, geometry, rails, decks, platforms, crossings, lifted, all_ways):
     """Ways to paint as [kind, width, line], markings as [lanes, one way, edge lines, line], and
     crosswalks as [line], all on the ground. `lifted` has the outlines of bridges that are longer than on the map, by the
-    way that they carry there, which is then not on the ground."""
+    way that they carry there, which is then not on the ground. `all_ways` are those of the whole region, when `ways` are only those
+    near a place: medians come in an order that depends on all of them."""
     known = []
     for w in ways:
         if w["type"] == "way" and (s := shape(w["tags"])) and len(w["geometry"]) > 1:
@@ -85,7 +86,7 @@ def streets(ways, geometry, rails, decks, platforms, crossings, lifted):
             continue
         line = line.difference(pavements) if kind == PATH else line.difference(lifted.get(w["id"], Point()))
         painted += [(kind, width, p) for p in parts(line.difference(keep))]
-    between = medians(known)
+    between = medians(all_ways, geometry)
     for line, width, both in between:
         for i in both:
             line = line.difference(lifted.get(i, Point()))
@@ -93,12 +94,13 @@ def streets(ways, geometry, rails, decks, platforms, crossings, lifted):
     print(f"{len(between)} medians of divided roads paved, {sum(line.length for line, *_ in between) / 1000:.1f} km")
     stripes = STRtree(stripes)
     own = unary_union([c.buffer(1) for c in crossings])
+    own = STRtree(list(getattr(own, "geoms", [own])))
     for i, (w, line, kind, width, lanes) in enumerate(known):
         t = w["tags"]
         if kind != ROAD or not (t["highway"] in MARKED or (t["highway"] == "unclassified" and "lanes" in t)):
             continue
         # No lines across a junction with another street.
-        gaps = [own, lifted.get(w["id"], Point())]
+        gaps = [*own.geometries[np.sort(own.query(line))], lifted.get(w["id"], Point())]
         for n, g in zip(w["nodes"], line.coords):
             if len(arms[n]) > 2:
                 gaps.append(Point(g).buffer(max([known[j][3] / 2 for j in arms[n] if j != i], default=0) + 3.5))
@@ -112,11 +114,11 @@ def streets(ways, geometry, rails, decks, platforms, crossings, lifted):
     return painted, marks, walks
 
 
-def medians(known):
+def medians(ways, geometry):
     """Between the halves of a divided road, mapped as two one-way ones, a strip of changing width would be left bare. A
     narrow one is paved: lines halfway between the two, each with its width and the ways it lies between."""
-    halves = [(w, line, width) for w, line, kind, width, _ in known if kind == ROAD and w["tags"].get("oneway") == "yes" and w["tags"].get("name")
-              and not w["tags"]["highway"].endswith("_link")]
+    halves = [(w, LineString(geometry(w)), s[1]) for w in ways if w["type"] == "way" and w["tags"].get("oneway") == "yes" and w["tags"].get("name") and len(w["geometry"]) > 1
+              and not w["tags"]["highway"].endswith("_link") and (s := shape(w["tags"])) and s[0] == ROAD]
     tree, out = STRtree([line for _, line, _ in halves]), []
     for i, (w, line, width) in enumerate(halves):
         at = np.arange(0, line.length, 4.0)

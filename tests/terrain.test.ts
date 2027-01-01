@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { REGIONS } from '../src/regions';
 import { surface } from '../src/render/streets';
 import { CROWN, HOLE, mouthsOf } from '../src/render/tunnels';
+import { folderOf } from './route-files';
 import { readRegion } from './world';
 
 describe.each(REGIONS)('$name', ({ id }) => {
@@ -199,6 +200,6 @@ describe.each(REGIONS)('$name', ({ id }) => {
   });
 
   it('has an aerial photo for every chunk', () => {
-    for (const k of keys) expect(existsSync(`public/route/${id}/photo/${k.join('_')}.webp`), k.join()).toBe(true);
+    for (const k of keys) expect(existsSync(`${folderOf(id)}/photo/${k.join('_')}.webp`), k.join()).toBe(true);
   });
 });

@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import type { LineFile } from '../src/route-file';
 import { readSquare } from '../src/render/world-file';
-import { routeFile } from './route-files';
+import { folderOf, routeFile } from './route-files';
 
 /** A region as built, with every square of its world. */
 export function readRegion(id: string) {
-  const at = `public/route/${id}`;
+  const at = folderOf(id);
   const file = routeFile(id);
   const line: LineFile = JSON.parse(readFileSync(`${at}/line.json`, 'utf8'));
   const squares = file.world.squares.map(([kx, ky]) => readSquare(file, kx, ky, readFileSync(`${at}/world/${kx}_${ky}.bin`)));

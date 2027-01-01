@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import type { Train } from '../sim/train';
+import { Look } from './cab/look';
 import { closest, EYE, SIGHT } from './cab/plan';
 import { place as inCab } from './cab/shape';
+import { ease } from './ease';
 import { clearOrbit, orbitPlace, runsThrough, sees, shows, trackside, turnAside, type Offset, type Orbit, type Place, type Room, type Sight } from './sight';
 import type { TrainView } from './train-view';
 
@@ -54,14 +56,6 @@ const [DIP, LEAD] = [4, 0.4];
 /** How far apart the places are at which the bend of the track is looked up, m */
 const BEND = 10;
 
-/** One step towards a target that sets off and arrives gently, from a value and how fast it changes. */
-function ease(value: number, speed: number, target: number, dt: number, rate = SWING): [value: number, speed: number] {
-  // Long steps, at a low frame rate or when the trip runs faster, would overshoot.
-  if (dt > 0.05) return ease(...ease(value, speed, target, dt / 2, rate), target, dt / 2, rate);
-  const next = speed + ((target - value) * rate - 2 * speed) * rate * dt;
-  return [value + next * dt, next];
-}
-
 export type CameraMode = 'chase' | 'front' | 'trackside';
 
 export class Cameras {
@@ -71,6 +65,10 @@ export class Cameras {
   /** Whether there is a cab to sit in, and which share of the screen's height is above the panel of the game */
   cab = false;
   free = 0.8;
+  /** Whether the trip is paused or covered. The driver then looks where the player left it, as at a stand. */
+  paused = false;
+  /** Where the driver in the cab looks */
+  private readonly look = new Look();
   /** The chase view the player chose, the one in use while something is in the way, and the one drawn */
   private readonly wanted: Orbit = { yaw: 0.35, pitch: 0.22, distance: 38 };
   private target = this.wanted;
@@ -125,15 +123,26 @@ export class Cameras {
   private toTrack: (x: number, y: number) => number = () => Infinity;
 
   constructor(readonly camera: THREE.PerspectiveCamera, el: HTMLElement) {
-    el.addEventListener('pointerdown', (e) => el.setPointerCapture(e.pointerId));
+    el.addEventListener('pointerdown', (e) => { el.setPointerCapture(e.pointerId); this.look.hold(true); });
+    for (const end of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) el.addEventListener(end, () => this.look.hold(false));
     el.addEventListener('pointermove', (e) => {
-      if (!e.buttons) return;
+      if (!e.buttons) return this.look.hold(false);
+      if (this.mode === 'front') {
+        if (this.cab) this.look.drag(e.movementX, e.movementY);
+        return;
+      }
       this.turn({ yaw: this.wanted.yaw - e.movementX * 0.005, pitch: THREE.MathUtils.clamp(this.wanted.pitch + e.movementY * 0.005, ...PITCH) });
     });
     el.addEventListener('wheel', (e) => {
       e.preventDefault();
       this.turn({ distance: THREE.MathUtils.clamp(this.wanted.distance * Math.exp(e.deltaY * 0.001), ...DISTANCE) });
     }, { passive: false });
+  }
+
+  /** The player asks for a camera. The one in the cab, asked for again, looks ahead. */
+  choose(mode: CameraMode) {
+    if (mode === 'front' && this.mode === 'front') this.look.ahead();
+    this.mode = mode;
   }
 
   /** The player moved the view: follow at once, unless it is being held clear of something. */
@@ -203,7 +212,7 @@ export class Cameras {
       let far = this.target[k] - this.shown[k];
       // The short way round
       if (k === 'yaw') far = THREE.MathUtils.clamp(Math.atan2(Math.sin(far), Math.cos(far)), -WIDE, WIDE);
-      [this.shown[k], this.turning[k]] = ease(this.shown[k], this.turning[k], this.shown[k] + far, dt);
+      [this.shown[k], this.turning[k]] = ease(this.shown[k], this.turning[k], this.shown[k] + far, dt, SWING);
     }
     this.hold();
     return this.shown;
@@ -270,7 +279,7 @@ export class Cameras {
     const anew = this.fresh;
     if (anew) this.low = 0;
     if (anew) [this.lowAhead, this.stride] = [ahead, 0];
-    else [this.lowAhead, this.stride] = ease(this.lowAhead, this.stride, ahead, dt);
+    else [this.lowAhead, this.stride] = ease(this.lowAhead, this.stride, ahead, dt, SWING);
     // Over the track itself, as on a curve straight back from the nose would stray into the supports.
     const rail = train.route.position(train.front - MIDDLE + this.lowAhead);
     const astray = (rail.y - focus[1]) * fx - (rail.x - focus[0]) * fy;
@@ -284,14 +293,14 @@ export class Cameras {
     const side = middle(here + this.lowAhead) ?? middle(here + this.lowAhead + soon / 2) ?? middle(here + this.lowAhead + soon)
       ?? this.beside(this.sight, focus, [fx, fy], THREE.MathUtils.clamp(wanted[1], -ASIDE, ASIDE), train, soon, anew);
     if (anew) [this.lowSide, this.drift] = [side, 0];
-    else [this.lowSide, this.drift] = ease(this.lowSide, this.drift, side, dt);
+    else [this.lowSide, this.drift] = ease(this.lowSide, this.drift, side, dt, SWING);
     const at = ([u, v, w]: Offset): Place => [focus[0] + fx * u - fy * v, focus[1] + fy * u + fx * v, focus[2] + w];
     // Where a hall is low, at the train or where the camera is or soon will be, it keeps below the ceiling.
     const next = train.route.position(here + (soon < 0 ? this.lowAhead : 0) + soon);
     const roof = Math.min(...[focus, at([this.lowAhead, astray + this.lowSide, 0]), [next.x, next.y, 0] as Place].map((p) => this.sight!.ceiling(p) ?? Infinity));
     const under = Math.min(UNDER, roof - focus[2] - HEADROOM);
     if (anew) [this.lowUp, this.rise] = [under, 0];
-    else [this.lowUp, this.rise] = ease(this.lowUp, this.rise, under, dt);
+    else [this.lowUp, this.rise] = ease(this.lowUp, this.rise, under, dt, SWING);
     const low: Offset = [this.lowAhead, astray + this.lowSide, Math.min(wanted[2], this.lowUp)];
     this.down = at(low);
     // Going between under and over is not begun while a bridge is straight above or below.
@@ -327,6 +336,7 @@ export class Cameras {
     this.runs = new WeakMap();
     this.toTrack = toTrack;
     this.mode = 'chase';
+    this.look.reset();
     this.masts = masts;
     this.spot = null;
     this.stood = false;
@@ -341,12 +351,16 @@ export class Cameras {
     // At the end of the line there is no track ahead to look along.
     if (heading.lengthSq() < 0.01) view.loco.getWorldDirection(heading);
     heading.normalize();
+    const now = performance.now() / 1000;
+    const dt = Math.min(now - this.last, 0.1);
+    this.last = now;
     let fov = 50;
     let near = NEAR;
     this.subject = 0;
     // Coming back from another view, take the best one at once rather than from where it was left.
     if (this.mode !== 'chase') this.fresh = true;
     if (this.mode !== 'trackside') this.stood = false;
+    if (this.mode !== 'front') this.look.reset();
     if (this.mode === 'front') {
       fov = 60;
       if (this.cab) {
@@ -354,8 +368,11 @@ export class Cameras {
         camera.position.copy(view.loco.localToWorld(inCab(EYE)));
         camera.lookAt(this.focus.copy(camera.position).add(heading));
         const slope = Math.tan(THREE.MathUtils.degToRad(fov / 2));
-        camera.rotateX(Math.atan((2 * this.free - 1) * slope) - SIGHT);
-        near = Math.min(NEAR, closest(slope * camera.aspect));
+        const tilt = Math.atan((2 * this.free - 1) * slope) - SIGHT;
+        this.look.update(dt, this.paused || Math.abs(train.speed) < STILL, tilt, slope, slope * camera.aspect);
+        if (this.look.yaw) camera.rotateY(this.look.yaw);
+        camera.rotateX(tilt + this.look.pitch);
+        near = Math.min(NEAR, closest(slope * camera.aspect, this.look.turned));
       } else {
         camera.position.copy(nose.position).addScaledVector(heading, 0.4).y += 2.9;
         this.focus.copy(nose.position).addScaledVector(heading, 30).y += 2.6;
@@ -367,9 +384,6 @@ export class Cameras {
       const focus: Place = [this.focus.x, -this.focus.z, this.focus.y];
       const flat = Math.hypot(heading.x, heading.z);
       const behind: [number, number] = [-heading.x / flat, heading.z / flat];
-      const now = performance.now() / 1000;
-      const dt = Math.min(now - this.last, 0.1);
-      this.last = now;
       const speed = train.speed * rate;
       const stands = Math.abs(train.speed) < STILL;
       const orbit = this.chase(focus, behind, speed * FORESEEN, dt, now);

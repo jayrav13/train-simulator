@@ -73,7 +73,7 @@ Short cues for alarms, countdown ticks, lever clicks, signal changes and arrival
 
 ## Trips
 
-The main menu has two modes. Open is just driving, from any station towards either end of the line, with no timetable or score; its addresses have `pattern=open`. In Career you can run between any two stations of a region, either way: `local` stops at each station between, `express` runs past them. Nothing about a trip is written by hand. `src/sim/plan.ts` works out the timetable from the track, limits and train, plus the train ahead and signals held at stop; `PLAN` in `src/sim/config.ts` holds the rules. Stations and lines are in each region's `network.json`, with permanent ids. In New Jersey northbound trains use track 1 and southbound trains track 4; in the Bay Area they use tracks 1 and 2. The route build works out signals, stop marks and limits for each direction.
+The main menu has two modes. Open is just driving, from any station towards either end of the line, with no timetable or score; its addresses have `pattern=open`. In Career you can run between any two stations of a region, either way: `local` stops at each station between, `express` runs past them. Nothing about a trip is written by hand. `src/sim/plan.ts` works out the timetable from the track, limits and train (with more time where you drive on leaves), plus the train ahead and signals held at stop; `PLAN` in `src/sim/config.ts` holds the rules. Stations and lines are in each region's `network.json`, with permanent ids. In New Jersey northbound trains use track 1 and southbound trains track 4; in the Bay Area they use tracks 1 and 2. The route build works out signals, stop marks and limits for each direction.
 
 ## Trip speed
 

@@ -25,7 +25,7 @@ const rows = (list: string[][]) => list.map((r) => `<tr>${r.map((c) => `<td>${c}
 
 export const SECTIONS = ['run', 'score', 'driving', 'panel', 'signals', 'protection', 'sound', 'brakes', 'power', 'grip', 'route', 'accuracy', 'credits'] as const;
 
-export function infoHtml({ route, train, trip, origin, destination, calls }: Pick<Simulation, 'route' | 'train' | 'trip' | 'origin' | 'destination' | 'calls'>, region: Region): string {
+export function infoHtml({ route, train, trip, origin, destination, calls, score }: Pick<Simulation, 'route' | 'train' | 'trip' | 'origin' | 'destination' | 'calls' | 'score'>, region: Region): string {
   const { stations, speedLimits, signals } = route.data;
   const km = (destination.mark - origin.mark) / 1000;
   const { about } = region;
@@ -33,7 +33,7 @@ export function infoHtml({ route, train, trip, origin, destination, calls }: Pic
   const way = y[y.length - 1] > y[0] ? 'north' : 'south';
   const stops = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]);
   const listed = REGIONS.map((r) => `${r.name} (${stops(choices(r).map((s) => s.name))})`).join(' or ');
-  const schedule = trip.calls[trip.calls.length - 1].arrive;
+  const due = score?.arrivals ?? [];
   const passed = between(region, origin.id, destination.id).map((s) => s.name);
   const kind = trip.open ? '' : calls.length > 1 ? `This is a local trip: you also stop at ${stops(calls.slice(0, -1).map((c) => c.name))}. `
     : passed.length ? `This is an express trip: you run past ${stops(passed)} without stopping. ` : '';
@@ -62,9 +62,9 @@ ${about.invented ? `<p>${about.invented}</p>
 <p>The address of the page names the trip you are on, so you can bookmark or share it, and reloading starts that trip again. While the main menu is open the address names no trip, and reloading brings you back to the menu. Links made before trips had such addresses still work, and open as express.</p></section>
 
 <section id="score"><h2>Your score</h2>
-<p>${trip.open ? 'You are in open mode, which has no score. In Career, each' : 'Each'} trip is scored out of ${SCORE.time + SCORE.smooth + SCORE.stop}.${trip.open ? '' : ` This one is timetabled at ${duration(schedule)} minutes.`}${!trip.open && calls.length > 1 ? ` You are due at ${stops(trip.calls.map((c, i) => `${calls[i].name} at ${duration(c.arrive)}`))}.` : ''} On a local trip, the points for time and stop are the average over all its stops, a missed stop counts as none, and the points lost to a rough ride are divided by the number of stops, so long and short trips compare fairly.</p>
+<p>${trip.open ? 'You are in open mode, which has no score. In Career, each' : 'Each'} trip is scored out of ${SCORE.time + SCORE.smooth + SCORE.stop}.${trip.open ? '' : ` This one is timetabled at ${duration(due[due.length - 1])} minutes${train.rail === 'leaves' ? ', with more time for the leaves on the rails' : ''}.`}${!trip.open && calls.length > 1 ? ` You are due at ${stops(calls.map((c, i) => `${c.name} at ${duration(due[i])}`))}.` : ''} On a local trip, the points for time and stop are the average over all its stops, a missed stop counts as none, and the points lost to a rough ride are divided by the number of stops, so long and short trips compare fairly.</p>
 <table><tr><th>Part</th><th>Points</th><th>How it works</th></tr>${rows([
-    ['Time', `${SCORE.time}`, `Arrive by the timetabled time for full points, then lose one for every ${SCORE.secondsPerPoint} seconds late. Being early earns nothing extra. The clock starts at once. The timetable is worked out from the track, limits and train for a careful driver, with some time to spare for signals and the train ahead, and ${PLAN.dwell} seconds at each stop on the way.`],
+    ['Time', `${SCORE.time}`, `Arrive by the timetabled time for full points, then lose one for every ${SCORE.secondsPerPoint} seconds late. Being early earns nothing extra. The clock starts at once. The timetable is worked out from the track, limits and train for a careful driver, with some time to spare for signals and the train ahead, and ${PLAN.dwell} seconds at each stop on the way. It is made for dry rail, and has room for wet rail. Leaves on the rails add the time that their low grip costs a careful driver who uses sand, for the part of the trip that you drive on them.`],
     ['Smooth ride', `${SCORE.smooth}`, `Lose points while accelerating or braking harder than ${SCORE.push} m/s², and for sudden changes, such as stopping with the brake still well on. Full power from a standing start can be a little too much with few coaches or downhill, and 80% is mostly gentle enough. Ease the brake to its lowest step for the last few metres. A full service stop from 80 mph costs most of them, and an emergency or penalty stop can cost them all.`],
     ['Stop', `${SCORE.stop}`, `Full points within ${SCORE.stopFull} m of the mark, falling to none at ${SCORE.stopNone} m. You can finish up to ${SCORE.finishWithin} m away, without these points.`],
   ])}</table>

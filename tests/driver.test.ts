@@ -74,7 +74,7 @@ describe.each(['wet', 'leaves'] as const)('on slippery rail, %s', (rail) => {
     ['maryland', 'new-carrollton', 'odenton', 'local'],
     ['bay-area', 'san-francisco', 'bayshore', 'express'],
     ['bay-area', 'burlingame', 'hayward-park', 'local'],
-  ] as const)('%s: %s to %s, %s, loses no point for the ride', (region, from, to, pattern) => {
+  ] as const)('%s: %s to %s, %s, keeps every point', (region, from, to, pattern) => {
     const file: RouteFile = JSON.parse(readFileSync(`public/route/${region}/route.json`, 'utf8'));
     const { route, trip } = prepare(file, { region, from, to, pattern });
     const sim = new Simulation(route, trip);
@@ -86,6 +86,10 @@ describe.each(['wet', 'leaves'] as const)('on slippery rail, %s', (rail) => {
       if (sim.time > trip.calls.at(-1)!.arrive + 600) throw new Error(`stuck at ${sim.train.front}`);
     }
     expect(sim.score!.result.smooth).toBe(SCORE.smooth);
-    for (const { off } of sim.score!.stops) expect(Math.abs(off!)).toBeLessThan(1);
+    for (const { off, late } of sim.score!.stops) {
+      expect(Math.abs(off!)).toBeLessThan(1);
+      // In time, also on leaves, which the timetable allows for.
+      expect(late).toBeLessThan(-5);
+    }
   }, 60_000);
 });

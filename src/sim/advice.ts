@@ -42,6 +42,9 @@ export function slopeTo(train: Train, distance: number): number {
   return Math.min(sum / parts, 0);
 }
 
+/** Share of `stopRate` that a careful driver plans a stop with */
+export const CALM = 0.7;
+
 /** Deceleration to count on for a complete stop, m/s^2: less than usual where the rail is slippery. */
 export const stopRate = (rail: Train['rail'], v: number, slope: number) =>
   clamp(G * (SAFETY.usableGrip * peakAdhesion(v, rail, false) + slope), 0.1, SAFETY.curve);

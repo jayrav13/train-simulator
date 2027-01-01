@@ -51,6 +51,20 @@ describe('turning the head', () => {
     return look;
   };
 
+  it('comes to rest where the hand put it at any frame rate, never past it', () => {
+    for (const fps of [5, 10, 15, 20, 21, 24, 30, 60, 120]) {
+      const look = new Look();
+      look.hold(true);
+      look.drag(100, 0);
+      for (let t = 0; t < 1.5; t += 1 / fps) {
+        look.update(Math.min(1 / fps, 0.1), true, TILT, HIGH, wide(1440, 800));
+        expect(look.yaw, `${fps} fps`).toBeGreaterThanOrEqual(0);
+        expect(look.yaw, `${fps} fps`).toBeLessThan(0.35 * 1.001);
+      }
+      expect(look.yaw, `${fps} fps`).toBeCloseTo(0.35, 2);
+    }
+  });
+
   it('goes with the hand, smoothly, to the left when dragged to the right', () => {
     const look = new Look();
     look.hold(true);

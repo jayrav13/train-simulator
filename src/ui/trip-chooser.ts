@@ -63,6 +63,8 @@ export class TripChooser {
     private readonly shown: (open: boolean) => void,
     /** Show past trips, starting with the one picked */
     career: (j: Journey) => void,
+    /** Told of a trip the player seems to be about to start, as they picked a station or a kind of trip or reached for Start, and null when that is over */
+    private readonly soon: (j: Journey | null) => void = () => {},
   ) {
     this.saved = look();
     this.part('career').addEventListener('click', () => career(this.journey));
@@ -70,7 +72,11 @@ export class TripChooser {
     this.part('region').append(...regions.map((r) => {
       // The line, with the place in smaller type below it.
       const [line, place] = r.name.split(': ');
-      const label = this.radio('region', r.id, '', () => this.show(this.endToEnd(r)), r.name);
+      const label = this.radio('region', r.id, '', () => {
+        // Looking at a region is not wanting a trip there yet.
+        this.soon(null);
+        this.show(this.endToEnd(r));
+      }, r.name);
       const text = make('span', '', line);
       if (place) text.append(make('small', '', place));
       label.append(text);
@@ -85,20 +91,21 @@ export class TripChooser {
     // Browsers do not always let a page refuse Escape, so at launch the screen comes back.
     this.dialog.addEventListener('close', () => {
       if (!this.canClose) this.dialog.showModal();
-      else if (!this.starting) this.shown(false);
+      else if (!this.starting) { this.soon(null); this.shown(false); }
       this.starting = false;
     });
     this.part('back').addEventListener('click', () => this.dialog.close());
+    this.dialog.querySelector('[type=submit]')!.addEventListener('pointerenter', () => this.soon(this.journey));
     for (const input of this.part('pattern').querySelectorAll('input')) {
       input.addEventListener('change', () => {
         this.pattern = input.value as Pattern;
-        this.show({ ...this.journey, pattern: this.pattern });
+        this.pick({ ...this.journey, pattern: this.pattern });
       });
     }
     for (const input of this.part('mode').querySelectorAll('input')) {
       input.addEventListener('change', () => {
         this.free = input.value === 'open';
-        this.show({ ...this.journey, pattern: this.kind });
+        this.pick({ ...this.journey, pattern: this.kind });
       });
     }
   }
@@ -128,7 +135,7 @@ export class TripChooser {
       const next = this.free
         ? { ...this.journey, [end]: id, ...(end === 'from' && { to: headFor(n, id, this.journey.to) }) }
         : choose(this.journey, end, id);
-      this.show({ ...next, pattern: this.kind });
+      this.pick({ ...next, pattern: this.kind });
     };
     this.map.replaceChildren(...[...choices(n)].reverse().map(({ id, name }) => {
       const row = make('div', 'station');
@@ -139,6 +146,11 @@ export class TripChooser {
       );
       return row;
     }));
+  }
+
+  private pick(wanted: Journey) {
+    this.show(wanted);
+    this.soon(this.journey);
   }
 
   private show(wanted: Journey) {

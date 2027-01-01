@@ -7,7 +7,7 @@ import { Cab } from './render/cab';
 import { Cameras, type CameraMode, NEAR } from './render/cameras';
 import { toScene } from './render/geometry';
 import { installHaze } from './render/haze';
-import { loadRouteFile, loadWorld } from './render/load';
+import { Base, loadRouteFile, loadWorld } from './render/load';
 import { loadModels, type TrainModels } from './render/models';
 import { Picture } from './render/picture';
 import { Tracks } from './render/signal-place';
@@ -81,6 +81,34 @@ async function main() {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   document.querySelector('#view')!.append(renderer.domElement);
 
+  let trains = null as Promise<TrainModels> | null;
+  const fetchModels = () => trains ??= loadModels((t) => renderer.initTexture(t)).catch((e: unknown) => {
+    trains = null; // try again next time
+    throw e;
+  });
+  /** The region of a trip that the player seems about to start, on its way already */
+  type Soon = { region: string; base: Base | null };
+  let soon = null as Soon | null;
+  const expect = (region: string | null) => {
+    if (soon?.region === region) return;
+    soon?.base?.stop();
+    soon = null;
+    if (!region || place?.region.id === region) return;
+    const mine: Soon = { region, base: null };
+    soon = mine;
+    // If anything fails here, starting the trip tries again and says why.
+    const failed = () => {
+      mine.base?.stop(); // what is still coming would have no taker
+      if (soon === mine) soon = null;
+    };
+    fetchRoute(region).then((file) => {
+      if (soon !== mine) return;
+      mine.base = new Base(region, file);
+      mine.base.all.catch(failed);
+    }, failed);
+    fetchModels().catch(() => {});
+  };
+
   const address = readAddress(location.search, REGIONS);
   /** Whether the autopilot drives, kept when the same trip is run again or back */
   let auto = address.auto;
@@ -126,6 +154,7 @@ async function main() {
     document.body.classList.add('waiting');
   };
   const enter = async (region: Region, choice: Journey): Promise<Place> => {
+    expect(region.id);
     if (place?.region === region) return place;
     wait(region);
     if (run) {
@@ -138,12 +167,20 @@ async function main() {
     place = null;
     lineMap.leave();
     const file = await fetchRoute(region.id);
-    const [data, trains] = await Promise.all([
-      loadWorld(region.id, file, (share) => void loading.step('Downloading', share * 0.5), () => firstFiles(region.id, file, startOf(file, choice).from)),
-      models ?? loadModels(),
-    ]);
-    models = trains;
-    const world = await World.create(data, renderer, (o) => picture.compile(o, scene, camera));
+    const base = soon?.base ?? new Base(region.id, file);
+    soon = null; // from here on it is not broken off
+    const make = async () => {
+      const [data, both] = await Promise.all([
+        loadWorld(file, base, (share) => void loading.step('Downloading', share * 0.5), () => firstFiles(region.id, file, startOf(file, choice).from)),
+        fetchModels(),
+      ]);
+      models = both;
+      return { data, world: await World.create(data, renderer, (o) => picture.compile(o, scene, camera)) };
+    };
+    const { data, world } = await make().catch((e: unknown) => {
+      base.stop(); // or a file that is still coming would write over the reason
+      throw e;
+    });
     scene.add(world.group);
     world.resize(renderer.domElement.height);
     const { supports, sides, under } = data.line;
@@ -249,7 +286,7 @@ async function main() {
   }, () => career.look(), drive, (open) => {
     // Without a trip in the address, reloading shows the main menu again.
     history.replaceState(null, '', open ? location.pathname : writeAddress(run!.choice, auto));
-  }, (journey) => openCareer(journey));
+  }, (journey) => openCareer(journey), (journey) => expect(journey && journey.region));
   const openMenu = () => { if (run!.sim.score?.result || run!.sim.atEnd) chooser.next(run!.choice); else chooser.change(); };
   const done = new DoneScreen(() => begin(run!.choice), openMenu, () => {
     const { choice, saved } = run!;

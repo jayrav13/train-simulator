@@ -1,8 +1,12 @@
+import { peakAdhesion } from './adhesion';
 import { slopeTo, stopRate } from './advice';
 import { AIR, BRAKE_FADE, SAFETY, TRACTION } from './config';
 import type { Station } from './route';
 import { availableEffort, DT, type Train } from './train';
 import { clamp, G, MPH } from './units';
+
+/** Share of the grip that it pulls with where the rail is slippery. Dry rail holds all it asks for. */
+const USE = 0.9;
 
 /** How often it looks and moves the levers, s */
 const EVERY = 0.1;
@@ -84,6 +88,18 @@ export class Driver {
     return available > 0 ? clamp((this.pull * this.inertia + this.drag) / available, 0, 1) : 0;
   }
 
+  /** The most the locomotive can pull before its wheels slip, N, with sand or without. */
+  private grip(sand: boolean): number {
+    const { rail, speed, vehicles: [{ spec }] } = this.train;
+    if (rail === 'dry') return Infinity;
+    const mu = peakAdhesion(speed, rail, sand);
+    // The leading wheels slip first, as pulling takes weight off them.
+    return USE * mu * spec.mass * G / (1 + (2 * mu * TRACTION.drawHeight) / spec.truckSpacing);
+  }
+
+  /** Sand comes before the wheels slip, not after. It stays on for a little less than it took, so that it does not flicker. */
+  private needsSand(pull: number, sanded: boolean) { return pull > this.grip(false) * (sanded ? 0.8 : 1); }
+
   /** Steady deceleration needed to meet the hardest restriction ahead. */
   private needed(): number {
     const { train, braking, easeBelow, ease } = this;
@@ -145,7 +161,10 @@ export class Driver {
     this.feel();
     if (this.recover()) return;
     const left = this.target - train.front;
-    c.sand = train.vehicles[0].slipping;
+    const { slipping } = train.vehicles[0];
+    const sanded = c.sand;
+    // The motors take seconds to let go, so it sands until they have.
+    c.sand = slipping || this.needsSand(train.effort, sanded);
     if (left < 0.5 || (train.speed < 0.3 && left < 1)) {
       // Standing, it holds the train firmly. Too fast to ease, it brakes for what is left, and past the place as hard as it can.
       const rate = Math.max(this.ease, train.speed ** 2 / (2 * Math.max(left, 0.3)));
@@ -169,14 +188,17 @@ export class Driver {
     const ahead = this.braking ? this.brakeFor(need) : 0;
     // Over the signal limit, braking lighter than the suppression level would run out the countdown.
     const least = train.speed > (this.cabLimit + 1) * MPH ? SAFETY.suppression : 0.1;
-    const over = train.speed > limit + 1 ? Math.max(this.brakeFor(Math.min((train.speed - limit) * 0.12, this.firm)), least) : 0;
+    const over = train.speed > limit + 1 ? Math.max(this.brakeFor(Math.min((train.speed - limit) * 0.12, this.firm, stopRate(train.rail, train.speed, 0))), least) : 0;
     if (ahead || over) {
       c.throttle = 0;
       c.brake = Math.max(ahead, over);
     } else {
       c.brake = 0;
       // Creep up to the mark gently if it stopped short.
-      c.throttle = clamp((Math.min(limit, 0.5 + left / 8) - train.speed) * 0.6, 0, this.gentle);
+      const wanted = clamp((Math.min(limit, 0.5 + left / 8) - train.speed) * 0.6, 0, this.gentle);
+      const available = availableEffort(train.speed);
+      c.sand ||= this.needsSand(wanted * available, sanded);
+      c.throttle = available > 0 ? Math.min(wanted, this.grip(c.sand) / available) : 0;
     }
   }
 }

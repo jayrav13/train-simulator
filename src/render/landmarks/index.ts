@@ -13,7 +13,11 @@ export interface Landmark {
     building?: (b: Building) => boolean;
     /** Pieces of tunnel, such as the hall of a station below ground that it lines and lights itself */
     tunnel?: (t: Tunnel) => boolean;
+    /** Buffers at the end of a track, by where that end is, east and north: it stands its own there */
+    buffer?: (x: number, y: number) => boolean;
   };
+  /** The height of the picture in pixels has changed: for wires it hangs itself, whose material must know (`wireMaterial`) */
+  resize?: (height: number) => void;
   /** Where its ceiling is lower than a tunnel's: how high above the rails the lowest thing over a piece of tunnel hangs, m. The chase camera stays below it. */
   ceiling?: (t: Tunnel) => number | undefined;
   /** How much of the light of the sky a place in it has lost, from 0 to 1 as deep in a tunnel. Nothing elsewhere. */
@@ -31,6 +35,7 @@ export interface Landmark {
 /** By region, and fetched only with it. */
 const LANDMARKS: Record<string, (() => Promise<{ make: (data: WorldData) => Landmark }>)[] | undefined> = {
   'new-jersey': [() => import('./new-brunswick'), () => import('./secaucus'), () => import('./newark-penn'), () => import('./new-york-penn')],
+  'bay-area': [() => import('./san-francisco')],
 };
 
 export const landmarks = async (data: WorldData): Promise<Landmark[]> =>

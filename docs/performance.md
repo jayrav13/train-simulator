@@ -66,7 +66,7 @@ Numbers are from one strong computer (Apple M5 Max, headless Chrome, 1440 × 800
 
 **Memory**
 - A picture takes width × height × 4 × 1.33 bytes on the card. Ask who frees it, and when the page lets go of its own copy: never before the upload, and not much later.
-- Aerial photos are sent once and then closed in the page (`give` in `ground.ts`): afterwards nothing may ask for them again, as `needsUpdate`, `clone` and other filters do. That took the page from about 606 to 67 MB of decoded pictures. What is left are those of the train.
+- Aerial photos are sent once and then closed in the page (`give` in `ground.ts`): afterwards nothing may ask for them again, as `needsUpdate`, `clone` and other filters do. That took the page from about 606 to 67 MB of decoded pictures, and doing the same for those of the train (`givePictures` in `models.ts`) took the rest (c). Several textures of the train share one picture: all of them go to the card first, then it is closed. They stay there as long as the page does, so nothing may free them with a region.
 - Large photos are never marked as sRGB: 29 ms instead of 3 to send. The shader converts them.
 - Nothing new is held at 4 km that shows only within 600 m. `userData.reach` hides a thing, it does not free it. Old cases are left: the pictures of streets wait in the page that far out, and small detail of the track.
 - To compare with, New Jersey standing at a station: about 1,170 MB of pictures and 240 MB of shapes on the card.
@@ -80,7 +80,9 @@ Numbers are from one strong computer (Apple M5 Max, headless Chrome, 1440 × 800
 
 **Files**
 - What is added to `loadWorld` or to `files` in `build.py` holds up every first picture. Can it go in the squares?
-- The order at the start: what the region always needs, then the squares and sharp photos around the train (`firstFiles` in `world.ts`), while the world is still being made. Small photos come last. A new thing the first picture waits for belongs in that list.
+- The order at the start: what the region always needs (`Base` in `load.ts`), then the squares and sharp photos around the train (`firstFiles` in `world.ts`). Small photos come last. A new thing the first picture waits for belongs in one of the two.
+- The far photo comes last of the first group and takes about a second to read, without the page's own thread. The land and the line are made in that time (`cover` in `ground.ts`). What is made there must not need the photo, and nothing may be drawn before `settle` has waited for it.
+- In the main menu the first group and the train begin to come once the player picks a station, a mode or a kind of trip, or points at Start (`expect` in `main.ts`). Only looking, also at other regions, downloads no more than `route.json` and the list of files. Picking another region breaks off what is on its way. Who picks and then leaves has downloaded up to 18 MB for nothing in New Jersey, 5 in Maryland and 6 in the Bay Area. Squares wait for Start, as the station may still change.
 - After a publish a returning player downloads only what changed, and the page with its code, about 0.4 MB (`src/files.ts`). The host marks everything as new with each publish and lets browsers keep it for ten minutes, so a file fetched without `bytesOf` comes again every time. How long a browser keeps files is up to the browser.
 - A map build that writes the same land in other bytes costs every player that download: keep its output the same where nothing changed.
 - If `data/published.json` changes: size of each changed region, its largest square (726 kB in New Jersey), `far.webp` and `route.json`.

@@ -307,13 +307,16 @@ export function photosNear({ terrain: { keys, chunk } }: RouteFile, x: number, z
   return all.filter(({ d }) => d < LOAD).sort((a, b) => a.d - b.d).map(({ key }) => key);
 }
 
-async function decode(bytes: Uint8Array<ArrayBuffer>, anisotropy: number) {
-  const t = new THREE.Texture(await createImageBitmap(new Blob([bytes], { type: 'image/webp' }), { imageOrientation: 'flipY', colorSpaceConversion: 'none' }));
+const decoded = (bytes: Uint8Array<ArrayBuffer>) => createImageBitmap(new Blob([bytes], { type: 'image/webp' }), { imageOrientation: 'flipY', colorSpaceConversion: 'none' });
+
+/** A photo, or the texture for one that is still to come */
+function textureOf(photo: ImageBitmap | undefined, anisotropy: number) {
+  const t = new THREE.Texture(photo);
   t.flipY = false; // it is flipped already
   // Not marked as sRGB: copying one of these to the graphics card in that format takes about
   // 29 ms, against 3 ms like this. The shader converts the colours instead.
   t.anisotropy = anisotropy;
-  t.needsUpdate = true;
+  if (photo) t.needsUpdate = true;
   return t;
 }
 
@@ -341,14 +344,27 @@ export class Ground {
   /** The part of the coarse land where chunks come and go. It is apart from the rest because changing a short list was measured to hold up a frame less than changing the same few triangles in one of 52 MB. Why is not known for sure, as only what changed is sent either way. */
   private readonly gaps: THREE.Mesh;
 
-  static async create(data: WorldData, renderer: THREE.WebGLRenderer) {
+  /** Settled once the coarse photo is on the graphics card, or cannot be: nothing may be drawn before. */
+  whole: Promise<void> = Promise.resolve();
+
+  /** The land is made while its coarse photo is still coming and being read, which takes about a second. */
+  static create(data: WorldData, renderer: THREE.WebGLRenderer) {
     const anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
-    const coarse = await decode(data.photo!, anisotropy);
+    const ground = new Ground(data, textureOf(undefined, anisotropy), anisotropy, (t) => renderer.initTexture(t));
+    ground.whole = ground.cover(data.photo!);
+    // `settle` hears of an error.
+    ground.whole.catch(() => {});
     delete data.photo; // the page needs it no more
-    const ground = new Ground(data, coarse, anisotropy, (t) => renderer.initTexture(t));
-    // Not before: each copy of it that is made asks for the picture to be sent once more.
-    ground.give(coarse);
     return ground;
+  }
+
+  private async cover(coming: Promise<Uint8Array<ArrayBuffer>>) {
+    const photo = await decoded(await coming);
+    if (this.closed) return photo.close();
+    // All copies share it, and were made before: each new one would ask for the picture to be sent once more.
+    this.coarse.image = photo;
+    this.coarse.needsUpdate = true;
+    this.give(this.coarse);
   }
 
   private constructor({ region, file, line, far, early }: WorldData, private readonly coarse: THREE.Texture, private readonly anisotropy: number, private readonly send: (t: THREE.Texture) => void = () => {}) {
@@ -507,7 +523,8 @@ export class Ground {
 
   private unload(t: THREE.Texture) {
     t.dispose();
-    (t.image as ImageBitmap).close();
+    // The coarse one may never have come.
+    (t.image as ImageBitmap | undefined)?.close();
   }
 
   /** Drape the photos over roofs: triangles in scene coordinates, cut where they cross between photos. */
@@ -576,7 +593,7 @@ export class Ground {
 
   private async photo(key: string) {
     const path = photoAt(this.region, key);
-    return decode(await (this.early?.take(path) ?? bytesOf(path)), this.anisotropy);
+    return textureOf(await decoded(await (this.early?.take(path) ?? bytesOf(path))), this.anisotropy);
   }
 
   /** Load sharp photos around the camera, nearest first, and drop those left behind. `first` leaves out the small ones further away, which nothing waits for. */

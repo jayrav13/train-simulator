@@ -1,4 +1,4 @@
-import { bytesOf, Early, jsonOf, learn, listed } from '../files';
+import { bytesOf, Early, jsonOf, learn, listed, type Bytes } from '../files';
 import type { LineFile, RouteFile } from '../route-file';
 import { readFar, readSquare } from './world-file';
 
@@ -16,21 +16,43 @@ export async function loadRouteFile(region: string): Promise<RouteFile> {
   return file;
 }
 
-/** What a region needs all the time. `progress` is told the share downloaded, 0 to 1. Then `next` begins to come, for when the world is made. */
-export async function loadWorld(region: string, file: RouteFile, progress: (share: number) => void, next: () => ConstructorParameters<typeof Early>[0]) {
-  const total = Object.values(file.files).reduce((a, b) => a + b, 0);
-  let sum = 0;
-  const load = (name: keyof RouteFile['files']) => bytesOf(`${folder(region)}/${name}`, file.files[name], (n) => progress((sum += n) / total));
-  const coming = Promise.all([load('line.json'), load('far.bin'), load('photo/far.webp')]);
-  // Worked out while those are on their way, as it takes a moment too.
-  const then = next();
-  const [line, far, photo] = await coming;
-  return {
-    region, file, line: JSON.parse(new TextDecoder().decode(line)) as LineFile,
-    far: readFar(file, far), photo, early: new Early(then) as Early | undefined,
-  };
+/** What a region needs all the time, on its way: it can begin while the player is still choosing. */
+export class Base {
+  readonly line: Promise<Bytes>;
+  readonly far: Promise<Bytes>;
+  readonly photo: Promise<Bytes>;
+  readonly all: Promise<unknown>;
+  private sum = 0;
+  private readonly total: number;
+  private tell: (share: number) => void = () => {};
+  private readonly ending = new AbortController();
+
+  constructor(readonly region: string, file: RouteFile) {
+    this.total = Object.values(file.files).reduce((a, b) => a + b, 0);
+    const load = (name: keyof RouteFile['files']) => bytesOf(`${folder(region)}/${name}`, file.files[name], (n) => { this.sum += n; this.tell(this.sum / this.total); }, this.ending.signal);
+    [this.line, this.far, this.photo] = [load('line.json'), load('far.bin'), load('photo/far.webp')];
+    this.all = Promise.all([this.line, this.far, this.photo]);
+  }
+
+  /** `progress` is told the share downloaded from now on, 0 to 1. */
+  watch(progress: (share: number) => void) { this.tell = progress; }
+
+  /** Nobody wants it any more. */
+  stop() { this.ending.abort(); }
 }
-export type WorldData = Omit<Awaited<ReturnType<typeof loadWorld>>, 'photo' | 'early'> & { photo?: Uint8Array<ArrayBuffer>; early?: Early };
+
+/** What the world is made from. The photo of the far land is by far the largest file and may still be on its way; once it is here, `next` begins to come. */
+export async function loadWorld(file: RouteFile, base: Base, progress: (share: number) => void, next: () => ConstructorParameters<typeof Early>[0]) {
+  const { region, photo } = base;
+  base.watch(progress);
+  // Whoever waits for the photo hears of an error, but that may be later.
+  photo.catch(() => {});
+  // Worked out while those are on their way, as it takes a moment too.
+  const early = new Early(next(), base.all);
+  const [line, far] = await Promise.all([base.line, base.far]);
+  return { region, file, line: JSON.parse(new TextDecoder().decode(line)) as LineFile, far: readFar(file, far), photo, early: early as Early | undefined };
+}
+export type WorldData = Omit<Awaited<ReturnType<typeof loadWorld>>, 'photo' | 'early'> & { photo?: Promise<Bytes>; early?: Early };
 
 /** What stands in one square of the world. */
 export async function loadSquare({ region, file, early }: Pick<WorldData, 'region' | 'file' | 'early'>, [kx, ky, size]: RouteFile['world']['squares'][number]) {

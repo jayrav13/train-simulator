@@ -48,6 +48,18 @@ describe('chase camera beside buildings on a straight line', () => {
     return { cameras, inner, hands, step };
   };
 
+  it('keeps a place for camera 3 that is far ahead while the train stands', () => {
+    const { cameras, step } = stand(new Sight(), 0.35);
+    // No support of the wires for a kilometre: the middle of that is over 400 m ahead.
+    cameras.begin([1000, 2000], new Sight(), () => Infinity);
+    cameras.mode = 'trackside';
+    const inner = cameras as unknown as { spot: object };
+    step(900);
+    const { spot } = inner;
+    step(900);
+    expect(inner.spot).toBe(spot);
+  });
+
   it('takes the best view at once when it is chosen again', () => {
     const { cameras, step } = stand(street(house(1000, 1400, free())), 1.2);
     const best = step();

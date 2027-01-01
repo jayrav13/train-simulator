@@ -29,6 +29,8 @@ const [PITCH, DISTANCE]: [number, number][] = [[0.03, 1.5], [12, 600]];
 /** The most of a turn around the train it makes for at once, which keeps a turn to the other side slow, rad */
 const WIDE = 0.8;
 
+/** A place for camera 3 that is far ahead from the start is kept until the train has moved on by this, m */
+const AGAIN = 50;
 /** A train slower than this stands, m/s */
 const STILL = 0.05;
 /** A train has stood for this long before the view turns aside for a pole, s, and how quickly it does, per second */
@@ -38,7 +40,7 @@ const HALF_DOWN = 0.6;
 
 /** Air wanted between the low camera and a column or girder beside it, m */
 const AIR = 0.6;
-/** And so that it does not fill a third of the picture: where there is less, the other side is the better one, m */
+/** And below ground, where walls go on for long, so that one does not fill a third of the picture: with less, the other side is the better one. Not among the columns of a station, where it would only change sides more often, m */
 const VIEW = 1.2;
 /** How far on it looks for the better side of the train, m */
 const VISTA = 150;
@@ -101,7 +103,8 @@ export class Cameras {
   private stride = 0;
   /** Whether the train stood in the last picture of camera 3 */
   private stood = false;
-  private spot: { s: number; position: THREE.Vector3 } | null = null;
+  /** The place of camera 3, as a chainage and a position, and where the train was when it was picked */
+  private spot: { s: number; from: number; position: THREE.Vector3 } | null = null;
   private readonly focus = new THREE.Vector3();
 
   /** Chainages of the wire supports, in order */
@@ -237,8 +240,9 @@ export class Cameras {
     const reach = (way: number) => (way === own ? Math.abs(wish) : ASIDE);
     /** How far it has to come in at a stretch, m */
     const lack = (room: Room, way: number, air = AIR) => Math.max(reach(way) + air - (way > 0 ? room.left : room.right), 0);
+    const air = sight.buried(focus) ? VIEW : AIR;
     // What is there now counts for as much as several further on.
-    const cost = (way: number) => this.vista.rooms.reduce((sum, room) => sum + lack(room, way, VIEW) ** 2, NOW * lack(now, way, VIEW) ** 2);
+    const cost = (way: number) => this.vista.rooms.reduce((sum, room) => sum + lack(room, way, air) ** 2, NOW * lack(now, way, air) ** 2);
     const [mine, others] = [cost(own), cost(-own)];
     // A new trip, or the player went round to the other side
     if (anew || own !== this.own) this.way = mine <= others + (anew ? 0 : CHANGE) ? own : -own;
@@ -376,9 +380,9 @@ export class Cameras {
       // A train that has come to a stand behind something is looked at from elsewhere, once.
       const lost = stands && !this.stood && this.spot && !sees(this.sight!, train.route, [this.spot.position.x, -this.spot.position.z, this.spot.position.y], s);
       this.stood = stands;
-      if (!this.spot || lost || s > this.spot.s + train.length + 60 || s < this.spot.s - 400) {
+      if (!this.spot || lost || s > this.spot.s + train.length + 60 || (s < this.spot.s - 400 && Math.abs(s - this.spot.from) > AGAIN)) {
         const { s: there, place: [x, y, z] } = trackside(this.sight!, train.route, s + 180, this.masts, this.toTrack, stands ? s : undefined);
-        this.spot = { s: there, position: new THREE.Vector3(x, z, -y) };
+        this.spot = { s: there, from: s, position: new THREE.Vector3(x, z, -y) };
       }
       camera.position.copy(this.spot.position);
       view.centre(this.focus).y += 2;

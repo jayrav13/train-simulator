@@ -113,13 +113,20 @@ describe.each(REGIONS)('$name', ({ id }) => {
     expect(steps).toEqual([]);
   });
 
+  // No bed of a street and no slope from one may reach over a platform: a wall stands at its back instead. As it is drawn, with the cuts
   it('keeps the ground below the surface of every platform', () => {
+    const size = file.world.square;
+    const at = new Map(squares.map((s, i) => [file.world.squares[i].slice(0, 2).join('_'), surface(s, [file.world.squares[i][0], file.world.squares[i][1]], file)]));
+    const ground = (x: number, y: number) => {
+      const [kx, ky] = [Math.floor(x / size), Math.floor(y / size)];
+      return at.get(`${kx}_${ky}`)!(x - kx * size, y - ky * size)!;
+    };
     const through: string[] = [];
     for (const p of squares.flatMap((s) => s.platforms)) {
       if (p.hall) continue;
       for (const piece of p.top) {
         const middle = [0, 1, 2].map((k) => piece.reduce((t, c) => t + c[k], 0) / piece.length);
-        for (const [x, y, z] of [middle, ...piece]) {
+        for (const [x, y, z] of [middle, ...piece, ...piece.map((c, i) => c.map((v, k) => (v + piece[(i + 1) % piece.length][k]) / 2))]) {
           const above = ground(x, y) - z - file.look.platformHeight;
           if (above > -0.1) through.push(`${p.name} at ${x.toFixed(0)}, ${y.toFixed(0)}: ${above.toFixed(1)} m`);
         }

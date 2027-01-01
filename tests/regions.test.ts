@@ -1,9 +1,8 @@
-import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { journeys } from '../src/network';
 import { prepare, REGIONS } from '../src/regions';
-import type { RouteFile } from '../src/route-file';
 import { curveSpeed } from '../src/sim/advice';
+import { routeFile } from './route-files';
 
 it('has sound ids, and lines and signals that exist', () => {
   const ids = REGIONS.flatMap((r) => [r.id, ...r.formerly]);
@@ -12,7 +11,7 @@ it('has sound ids, and lines and signals that exist', () => {
     const stations = region.stations.map((s) => s.id);
     expect(new Set(stations).size).toBe(stations.length);
     for (const id of [region.id, ...stations, ...region.lines.map((l) => l.id)]) expect(id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
-    const file: RouteFile = JSON.parse(readFileSync(`public/route/${region.id}/route.json`, 'utf8'));
+    const file = routeFile(region.id);
     for (const l of region.lines) for (const stop of l.stops) expect(stations).toContain(stop);
     for (const s of region.stations) {
       expect(['regular', 'limited', 'closed']).toContain(s.service);

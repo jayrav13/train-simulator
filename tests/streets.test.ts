@@ -232,6 +232,106 @@ describe.each(REGIONS.map((r) => r.id))('streets of %s', (id) => {
     expect(steep).toEqual([]);
   });
 
+  it('has a wall wherever the cut ground has a step', () => {
+    const open: string[] = [];
+    const { chunk } = file.terrain;
+    for (const { at, square } of all) {
+      const height = surface(square, at, file);
+      for (const [cx, cy, pieces, walls] of square.cuts ?? []) {
+        const [ox, oy] = [cx * chunk - at[0] * size, cy * chunk - at[1] * size];
+        const n = Math.round(Math.sqrt(square.ground.find((g) => g.key === `${cx}_${cy}`)!.heights.length));
+        const cell = chunk / (n - 1);
+        // By the grid square they belong to, and its neighbours, as a step can lie right between two
+        const near = new Map<string, number[][]>();
+        for (const w of walls) for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) {
+          const key = `${w[0] + a},${w[1] + b}`;
+          near.set(key, [...near.get(key) ?? [], w]);
+        }
+        const edges = new Map<string, number[][]>();
+        for (const piece of pieces) corners(piece).forEach(([ax, ay, az], k, all) => {
+          const [bx, by, bz] = all[(k + 1) % all.length];
+          const [u, v] = [piece[0] * cell, piece[1] * cell];
+          if (Math.hypot(bx - ax, by - ay) > 0.02) for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) {
+            const key = `${piece[0] + a},${piece[1] + b}`;
+            edges.set(key, [...edges.get(key) ?? [], [u + ax, v + ay, az, u + bx, v + by, bz]]);
+          }
+        });
+        for (const piece of pieces) {
+          const own = corners(piece);
+          own.forEach(([ax, ay], k) => {
+            const [bx, by] = own[(k + 1) % own.length];
+            const long = Math.hypot(bx - ax, by - ay);
+            // Beside a shorter edge the ground is so steep that two places a few millimetres apart already differ.
+            if (long < 0.15) return;
+            const [x, y] = [piece[0] * cell + (ax + bx) / 2, piece[1] * cell + (ay + by) / 2];
+            const [nx, ny] = [(-(by - ay) / long) * 0.004, ((bx - ax) / long) * 0.004];
+            // On the edge itself, as the ground beside it can be very steep: from the edges of all pieces that pass there, and where
+            // the next square is whole, from that
+            const levels = (edges.get(`${piece[0]},${piece[1]}`) ?? []).flatMap(([x1, y1, z1, x2, y2, z2]) => {
+              const [dx, dy] = [x2 - x1, y2 - y1];
+              const l = Math.hypot(dx, dy);
+              const u = ((x - x1) * dx + (y - y1) * dy) / (l * l);
+              const along = Math.abs(dx * (by - ay) - dy * (bx - ax)) < 0.05 * l * long;
+              return along && u > 0 && u < 1 && Math.abs((x - x1) * dy - (y - y1) * dx) / l < 0.012 ? [z1 + (z2 - z1) * u] : [];
+            });
+            if (levels.length < 2) {
+              const beyond = height(ox + x - nx, oy + y - ny);
+              if (beyond !== null) levels.push(beyond);
+            }
+            const [one, other] = [Math.min(...levels), Math.max(...levels)];
+            if (other - one < 0.32) return;
+            const [low, high] = [Math.min(one, other), Math.max(one, other)];
+            // Two can stand one on top of the other, with a strip of a centimetre or two between.
+            const here = (near.get(`${piece[0]},${piece[1]}`) ?? []).flatMap(([i, j, x1, y1, f1, t1, x2, y2, f2, t2]) => {
+              const [px, py, dx, dy] = [(x - i * cell) * 100 - x1, (y - j * cell) * 100 - y1, x2 - x1, y2 - y1];
+              const u = Math.min(Math.max((px * dx + py * dy) / (dx * dx + dy * dy || 1), 0), 1);
+              return Math.hypot(px - dx * u, py - dy * u) < 6 ? [[(f1 + (f2 - f1) * u) / 100, (t1 + (t2 - t1) * u) / 100]] : [];
+            }).sort((a, b) => a[0] - b[0]);
+            let up = low;
+            for (const [foot, top] of here) if (foot < up + 0.3) up = Math.max(up, top);
+            // Below a bridge a wall ends 25 cm lower.
+            const stands = up > high - 0.4 && here.length > 0;
+            if (!stands) open.push(`${(cx * chunk + x).toFixed(1)}, ${(cy * chunk + y).toFixed(1)}: ${(high - low).toFixed(2)} m`);
+          });
+        }
+      }
+    }
+    expect(open).toEqual([]);
+  });
+
+  it('has no building that floats over the finished land', () => {
+    const floating: string[] = [];
+    const deep = new Map<string, number[][]>();
+    for (const t of [...Object.values(file.tracks), ...line.sides]) t.x.forEach((x, i) => {
+      const key = `${Math.floor(x / 10)},${Math.floor(t.y[i] / 10)}`;
+      deep.set(key, [...deep.get(key) ?? [], [x, t.y[i], t.z[i]]]);
+    });
+    /** Whether a track passes within 6 m of a place, lower than `z` */
+    const below = (x: number, y: number, z: number) => [-1, 0, 1].some((a) => [-1, 0, 1].some((b) =>
+      deep.get(`${Math.floor(x / 10) + a},${Math.floor(y / 10) + b}`)?.some(([u, v, w]) => w < z && Math.hypot(u - x, v - y) < 6)));
+    const main = file.tracks[file.main];
+    const along = main.x.flatMap((x, i) => (i % 8 ? [] : [[x, main.y[i]]]));
+    for (const { at, square } of all) {
+      const height = surface(square, at, file);
+      for (const b of square.buildings) {
+        if ('over' in b || !along.some(([x, y]) => Math.hypot(x - b.p[0][0], y - b.p[0][1]) < 250)) continue;
+        // One that stands over tracks well below it keeps its foot, so that its walls are not between them.
+        const over = b.p.some(([x, y], k) => {
+          const [u, v] = b.p[(k + 1) % b.p.length];
+          const n = Math.ceil(Math.hypot(u - x, v - y) / 2);
+          return Array.from({ length: n }, (_, i) => [x + ((u - x) * i) / n, y + ((v - y) * i) / n]).some(([p, q]) => below(p, q, b.z - 3));
+        });
+        if (over) continue;
+        for (const [x, y] of b.p) {
+          const land = height(x - at[0] * size, y - at[1] * size);
+          // A little more than the checks elsewhere, as the ground is drawn from a coarser grid than the one a building is founded on
+          if (land !== null && b.z - land > 0.35) { floating.push(`${x}, ${y}: ${(b.z - land).toFixed(1)} m`); break; }
+        }
+      }
+    }
+    expect(floating).toEqual([]);
+  });
+
   it('cuts the ground beside a wall without a gap', () => {
     const { chunk } = file.terrain;
     for (const { square } of all) {

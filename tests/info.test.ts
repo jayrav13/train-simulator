@@ -6,11 +6,12 @@ import { Simulation } from '../src/sim/simulation';
 import { versionHtml } from '../src/version';
 import { infoHtml, SECTIONS } from '../src/ui/info';
 import { tripsToDrive } from './sample';
+import { routeFile } from './route-files';
 
 const page = readFileSync('index.html', 'utf8');
 
 it.each(REGIONS.flatMap((r) => [...tripsToDrive(r), ...openRuns(r)]))('fills in every figure and section from $from to $to, $pattern', (journey) => {
-  const file = JSON.parse(readFileSync(`public/route/${journey.region}/route.json`, 'utf8'));
+  const file = routeFile(journey.region);
   const { route, trip } = prepare(file, journey);
   const html = infoHtml(new Simulation(route, trip), regionOf(journey.region));
   expect(html).not.toMatch(/undefined|NaN|Infinity|\[object/);

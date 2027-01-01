@@ -1,7 +1,7 @@
 /**
  * Works out what the published files hold, for the addresses that the page asks for them by (src/files.ts). Always from
  * the files themselves, at build time. The page itself knows only what it asks for first; the rest is in one list for
- * each region, `files.json`, which is fetched with its `route.json`.
+ * each region, `files.json`, which is fetched with its `route.bin`.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -25,11 +25,11 @@ export function survey(root: string) {
   for (const [path, content] of Object.entries(contentsOf(join(root, 'models')))) page[`models/${path}`] = content;
   const routes = join(root, 'route');
   for (const { name } of existsSync(routes) ? readdirSync(routes, { withFileTypes: true }).filter((d) => d.isDirectory()) : []) {
-    const { 'route.json': route, ...others } = contentsOf(join(routes, name));
-    if (!route) throw new Error(`${name} has no route.json. Run: npm run route:download`);
+    const { 'route.bin': route, ...others } = contentsOf(join(routes, name));
+    if (!route) throw new Error(`${name} has no route.bin. Run: npm run route:download`);
     const list = `route/${name}/files.json`;
     lists[list] = JSON.stringify(others);
-    page[`route/${name}/route.json`] = route;
+    page[`route/${name}/route.bin`] = route;
     page[list] = contentOf(lists[list]);
   }
   return { page, lists };

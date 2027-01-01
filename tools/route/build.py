@@ -23,9 +23,10 @@ from pyproj import Transformer
 from scipy.interpolate import CubicSpline, make_smoothing_spline, splev, splprep
 from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates, maximum_filter1d
 from scipy.spatial import cKDTree
-from shapely import LineString, Point, Polygon, make_valid, prepare, unary_union
+from shapely import LineString, MultiPoint, Point, Polygon, make_valid, prepare, unary_union
 
 import fetch
+import horizon
 import land
 import linemap
 import pack
@@ -48,7 +49,10 @@ FINE_CELL = 2.5  # grid spacing in chunks the line passes through
 FINE_REACH = 60.0  # chunks this close to a track are fine
 TURNOUT = 60  # length of the turning side of a switch, to where the tracks run side by side again, m; estimated
 PARKED = 300  # parking bays and cars along streets are drawn this close to the line, m
+LED, EVENLY = 60, 1000  # see `to_buffers`, m
 BUFFERS = 10  # between a train and the end of the track
+FLUSH = 0.45  # from the rails down to the land in a yard, m
+YARD = 6.0  # beside which it takes this far to be as the survey has it, m
 OVERPASS = 6.6  # underside of structures over the track, above the rail
 STOREY = 3.3  # of a building whose floors are counted on the map, m
 DEPOT = 1300  # footprint up to which the building of a station is a depot of its own, m2
@@ -420,7 +424,7 @@ def side_tracks(ways, mains, dem, main_z, ref):
         raw = chainage(pts)
         middle = (pts[:-1] + pts[1:]) / 2
         edge = np.array([np.argmin(np.hypot(*(middle - p).T) - np.diff(raw) / 2) for p in q])
-        ground = gaussian_filter(dem(*q.T), 8, mode="nearest")
+        ground = gaussian_filter(dem(*q.T) + land.BELOW - dem.below(*q.T), 8, mode="nearest")
         near = far < SIDE_REACH
         deep, over = np.array(below)[edge], main_dark[i]
         # What the map has as a tunnel below a bridge of the line is a passage that is open to see.
@@ -569,6 +573,27 @@ def smooth_plan(p):
     return q, (dx * ey - dy * ex) / np.hypot(dx, dy) ** 3
 
 
+def to_buffers(q, curv, raw):
+    """The track on to its very end on the map. Its curve is not fitted anew for that, or the whole line would move by centimetres, and
+    with it the gravel in every photo beside it. The points of the last `EVENLY` metres are apart by a little more or less, for one to lie at the end. Over the last `LED` it is led there."""
+    n = len(q) - 1 - int(LED / STEP)
+    total = chainage(raw)
+    end, before = raw[-1], np.array([np.interp(total[-1] - LED / 2, total, raw[:, k]) for k in (0, 1)])
+    long = np.hypot(*(end - q[n]))
+    u = np.arange(STEP, long - STEP / 2, STEP)[:, None] / long
+    # From where it goes there to where the map has the end, in both directions
+    now, then = scenery.unit(q[n + 1] - q[n - 1]), scenery.unit(end - before)
+    more = (1 + 2 * u) * (1 - u) ** 2 * q[n] + u * (1 - u) ** 2 * long * now + u * u * (3 - 2 * u) * end + u * u * (u - 1) * long * then
+    k = max(len(q) - 1 - int(EVENLY / STEP), 0)
+    path = np.vstack([q[k:n + 1], more, end])
+    arc = chainage(path)
+    at = np.linspace(0, arc[-1], round(arc[-1] / STEP) + 1)
+    curve = CubicSpline(arc, path)
+    (dx, dy), (ex, ey) = curve(at, 1).T, curve(at, 2).T
+    bend = (dx * ey - dy * ex) / np.hypot(dx, dy) ** 3
+    return np.vstack([q[:k], curve(at)]), np.concatenate([curv[:k], bend])
+
+
 def run_ins(tracks):
     """Where a main track ends at a switch on another one, which goes on: the last piece, curved evenly into that track.
     Smoothing leaves the end a few metres before the switch and beside the other rails."""
@@ -665,12 +690,47 @@ class Dem:
     def __init__(self, tiles):
         self.fine = {t: read_grid(f"dem_{t[0]}_{t[1]}.tif") for t in tiles}
         self.coarse = read_grid("dem_coarse.tif")
+        # Where the survey is wrong, see `survey` and `yards` in region.json
+        outline = lambda f: shapely.polygons(project(*zip(*f["at"])))
+        self.gaps = [(g, shapely.get_coordinates(shapely.segmentize(g.exterior, 3))) for g in map(outline, CONF.get("survey", []))]
+        self.rims = [self.as_surveyed(*rim.T) for _, rim in self.gaps]
+        self.yards = [(outline(f), f["rails"]) for f in CONF.get("yards", [])]
 
     @staticmethod
     def pick(a, x, y, x0, y1, res):
         return map_coordinates(a, [(y1 - y) / res - 0.5, (x - x0) / res - 0.5], order=1, mode="nearest")
 
     def __call__(self, x, y):
+        z = self.as_surveyed(x, y)
+        x, y = np.asarray(x, float), np.asarray(y, float)
+        for (g, rim), edge in zip(self.gaps, self.rims):
+            i = np.flatnonzero(shapely.contains_xy(g, x, y))
+            if len(i):
+                # Evenly from edge to edge
+                w = ((np.column_stack([x[i], y[i]])[:, None] - rim) ** 2).sum(2) + 0.01
+                z[i] = (edge / w).sum(1) / (1 / w).sum(1)
+        for g, rails in self.yards:
+            part = self.within(g, x, y)
+            z = z * (1 - part) + (rails - FLUSH) * part
+        return z
+
+    @staticmethod
+    def within(g, x, y):
+        """1 inside an outline, and 0 from a little way outside."""
+        out = np.zeros(len(x))
+        x0, y0, x1, y1 = g.bounds
+        i = np.flatnonzero((x > x0 - YARD) & (x < x1 + YARD) & (y > y0 - YARD) & (y < y1 + YARD))
+        out[i] = np.clip(1 - shapely.distance(g, shapely.points(x[i], y[i])) / YARD, 0, 1)
+        return out
+
+    def below(self, x, y):
+        """From the rails down to the land that carries them: less in a yard, where there is no bank."""
+        out = np.full(len(x), land.BELOW)
+        for g, _ in self.yards:
+            out -= (land.BELOW - FLUSH) * self.within(g, x, y)
+        return out
+
+    def as_surveyed(self, x, y):
         x, y = np.asarray(x, float) + OX, np.asarray(y, float) + OY
         z = self.pick(self.coarse, x, y, COARSE_BOUNDS[0], COARSE_BOUNDS[3], COARSE_RES)
         tx, ty = np.floor(x / 1000).astype(int), np.floor(y / 1000).astype(int)
@@ -704,6 +764,8 @@ def profile(q, away, dem):
         a, b = sorted(nearest_s(q, project(*zip(*ends)))[:, 0])
         ok &= (s < a) | (s > b)
     known = CONF.get("heights", [])
+    for g, rails in dem.yards:
+        z[shapely.contains_xy(g, *q.T)] = rails
     at, up = s[ok], z[ok]
     if known:
         at = np.concatenate([at, nearest_s(q, project([k[0] for k in known], [k[1] for k in known]))[:, 0]])
@@ -1008,8 +1070,28 @@ def photos(tmp, keys, fine, rails):
     for f in kept.iterdir():
         if f not in used:
             f.unlink()
-    far = Image.fromarray(tone(Image.open(CACHE / "photo_far.jpg")).astype(np.uint8))
-    far.save(tmp / "photo" / "far.webp", quality=60, method=5)
+
+
+def wide_view(points, dem):
+    """The photo and the land out to the horizon, as `far.webp` and `far.bin` hold them, where the land is, and its heights to the centimetre"""
+    x0, y0 = np.ceil((np.array(COARSE_BOUNDS[:2]) + 50 - [OX, OY]) / FAR_CELL) * FAR_CELL
+    x1, y1 = np.floor((np.array(COARSE_BOUNDS[2:]) - 50 - [OX, OY]) / FAR_CELL) * FAR_CELL
+    xs, ys = np.arange(x0, x1 + 1, FAR_CELL), np.arange(y0, y1 + 1, FAR_CELL)
+    gx, gy = np.meshgrid(xs, ys)
+    z = dem(gx.ravel(), gy.ravel()).reshape(gx.shape)
+    points = horizon.steady(points, CACHE / "far_line.npy")
+    first, data = pack.grid(horizon.heights(z, pack.FAR_HEIGHT, points, x0, y0, FAR_CELL), pack.FAR_HEIGHT)
+    # It takes long, so the last one is kept and used again if nothing that goes into it has changed.
+    source, area = CACHE / "photo_far.jpg", (np.array(COARSE_BOUNDS) - [OX, OY, OX, OY]).tolist()
+    recipe = repr((inspect.getsource(horizon), inspect.getsource(tone), HAZE, BRIGHT, area, source.stat().st_size, source.stat().st_mtime_ns))
+    kept = CACHE / f"far_photo_{hashlib.sha256(recipe.encode() + points.tobytes()).hexdigest()[:24]}.webp"
+    if not kept.exists():
+        photo = horizon.photo(Image.fromarray(tone(Image.open(source)).astype(np.uint8)), points, *area, 60)
+        for old in CACHE.glob("far_photo_*.webp"):
+            old.unlink()
+        kept.write_bytes(photo)
+    photo = kept.read_bytes()
+    return photo, pack.bundle({"first": first}, [data]), {"x0": float(x0), "y0": float(y0), "cell": FAR_CELL, "nx": len(xs), "ny": len(ys)}, np.round(z * 100).astype(np.int32)
 
 
 def main():
@@ -1017,7 +1099,10 @@ def main():
     CACHE.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(2) as ex:
         list(ex.map(lambda f: print(f()), [fetch.fetch_osm, fetch.fetch_coarse, fetch.fetch_streets, fetch.fetch_tanks]))
-    osm = json.loads((CACHE / "osm.json").read_text())["elements"]
+    osm, ways = (json.loads((CACHE / f).read_text())["elements"] for f in ("osm.json", "streets.json"))
+    for w in [*osm, *ways]:
+        if w["id"] in conf.get("bridges", []):
+            w["tags"]["bridge"] = "yes"
     rails = [e for e in osm if e["type"] == "way" and e["tags"].get("railway") == "rail"]
     straighten(rails)
     stops = conf["stations"]
@@ -1040,6 +1125,9 @@ def main():
         ends = np.column_stack([np.interp([lo, hi], rs, raw[:, k]) for k in (0, 1)])
         clip = np.vstack([ends[:1], raw[(rs > lo) & (rs < hi)], ends[1:]])
         q, curv = smooth_plan(clip)
+        if conf.get("toBuffers"):
+            clip = np.vstack([clip, raw[rs > hi]])
+            q, curv = to_buffers(q, curv, clip)
         for host in tracks.values() if ref in paths else []:
             places = {n: p for w in host["ways"] for n, p in zip(w["nodes"], geometry(w))}
             both = [LineString([places[n] for n in e]) for e in host["edges"] & edges if all(n in places for n in e)]
@@ -1240,6 +1328,10 @@ def main():
     roof = scenery.hall_roof(scenery.tunnels(ref, rest, dem, STEP, hall, room)[0]).buffer(1.5 * FINE_CELL) if hall.any() else None
 
     def bank(x, y):
+        """The land beside the track, level below streets that are not beneath a raised line."""
+        return beds(np.column_stack([x, y]), beside_track(x, y))
+
+    def beside_track(x, y):
         """DEM, levelled to just under the rails beside the track. At bridges it is only
         lowered, so roads and rivers keep their depth but abutments never cover the rails."""
         z = dem(x, y)
@@ -1247,14 +1339,15 @@ def main():
         d, i = levels.nearest(p, *tree.query(p))
         hidden = in_tunnel(p)
         w = np.clip((14 - d) / 8, 0, 1)
-        level = all_z[i] - land.BELOW
+        below = dem.below(x, y)
+        level = all_z[i] - below
         level = np.where(all_bridge[i], np.minimum(z, level), level)
         z = z * (1 - np.where(hidden, 0, w)) + level * np.where(hidden, 0, w)
         # The survey has what is left of a station, up to its roof, between the tracks.
-        z = np.where(hidden, z, np.minimum(z, all_z[i] - land.BELOW + yard(p)))
+        z = np.where(hidden, z, np.minimum(z, all_z[i] - below + yard(p)))
         # The bank of a track that passes over the main ones never spills on to them.
         d, i = mains_tree.query(p)
-        z = np.where(hidden | (d > 8), z, np.minimum(z, mains_z[i] - 0.75 + 2 * np.maximum(d - 5, 0)))
+        z = np.where(hidden | (d > 8), z, np.minimum(z, mains_z[i] - below + 2 * np.maximum(d - 5, 0)))
         z = np.where(hidden, z, np.minimum(z, levels.below(p)))
         # The land stays above a tunnel, where it is thin near the ends.
         d, i = dug_tree.query(p)
@@ -1273,6 +1366,10 @@ def main():
 
     reach = np.array([[a, b] for a in (-FINE_REACH, 0, FINE_REACH) for b in (-FINE_REACH, 0, FINE_REACH)])
     fine = set(map(tuple, np.floor((every[:, None] + reach) / CHUNK).astype(int).reshape(-1, 2).tolist()))
+
+    def is_fine(p):
+        of, which = np.unique(np.floor(p / CHUNK).astype(int), axis=0, return_inverse=True)
+        return np.array([tuple(k) in fine for k in of.tolist()], bool)[which.ravel()]
     fetch.fetch_photos(sorted({(k[0] // 2, k[1] // 2) for k in keys}), (OX, OY))
 
     def chunk(k):
@@ -1293,12 +1390,9 @@ def main():
         [~np.repeat((t["bridge"] | t.get("tunnel", False))[:-1], 25)] for t in laid.values()])
     photos(tmp, keys, fine, dense)
 
-    fx0, fy0 = np.ceil((np.array(COARSE_BOUNDS[:2]) + 50 - [OX, OY]) / FAR_CELL) * FAR_CELL
-    fx1, fy1 = np.floor((np.array(COARSE_BOUNDS[2:]) - 50 - [OX, OY]) / FAR_CELL) * FAR_CELL
-    xs, ys = np.arange(fx0, fx1 + 1, FAR_CELL), np.arange(fy0, fy1 + 1, FAR_CELL)
-    gx, gy = np.meshgrid(xs, ys)
-    first, data = pack.grid(dem(gx.ravel(), gy.ravel()).reshape(gx.shape))
-    (tmp / "far.bin").write_bytes(pack.bundle({"first": first}, [data]))
+    photo, far, far_grid, exact = wide_view(np.vstack([t["q"] for t in [*tracks.values(), *paths.values()]]), dem)
+    (tmp / "photo" / "far.webp").write_bytes(photo)
+    (tmp / "far.bin").write_bytes(far)
 
     buildings, slabs, overpasses, halls = [], [], [], []
     clearance = unary_union([line.buffer(2.2) for line in main_lines])
@@ -1383,7 +1477,6 @@ def main():
             buildings.append({"p": r(p[:-1], 1), "z": ground_z - 1, "top": top, "kind": over_line})
         print(f"overpass: {t.get('name', e['id'])}")
 
-    ways = json.loads((CACHE / "streets.json").read_text())["elements"]
     if "structures" in conf:
         lat, lon = to_utm.transform(*(q + [OX, OY]).T, direction="INVERSE")
         first, last = np.reshape(conf["structures"], (2, 2))
@@ -1403,11 +1496,21 @@ def main():
         d, i = open_tree.query(p)
         return np.where(in_tunnel(p), np.inf, d), all_z[~inside][i]
     at_hand = lambda p: by_hand(q, ref_tree.query(p)[1] * STEP)
-    low_streets = land.Streets(ways, geometry, lines, carried, dem, nearest_open, levels, land.Abutments(laid, all_bridge, dem, at_hand(every)), at_hand)
+    beds = land.Beds(ways, geometry, main_lines, dem, nearest_open, is_fine, lambda p: at_hand(p).astype(float))
+    low_streets = land.Streets(ways, geometry, lines, carried, dem, nearest_open, levels, land.Abutments(laid, all_bridge, dem, at_hand(every)), at_hand, beds, beside_track, in_open)
     with ThreadPoolExecutor() as ex:
         heights = dict(zip(keys, ex.map(chunk, keys)))
-        parted = dict(zip(keys, ex.map(lambda k: low_streets.cuts(k, CHUNK, FINE_CELL, bank) if k in fine else ([], []), keys)))
-    print(f"{sum(len(w) for _, w in parted.values())} pieces of wall between streets and the line")
+    # Beside a street the finished land can be lower than the survey, and a building would float.
+    walls = [(b, shapely.get_coordinates(shapely.segmentize(Polygon(b["p"]).exterior, 1))) for b in buildings if "over" not in b]
+    walls = [(b, p) for b, p in walls if tree.query(p[:1])[0][0] < land.WIDE + 150]
+    # One that stands over tracks well below it, in a tunnel or a cut, keeps its foot, or its walls would stand between the tracks.
+    def spans_tracks(b, p):
+        d, i = tree.query(p)
+        return bool(((d < 6) & (all_z[i] < b["z"] - 3)).any())
+    walls = [(b, p) for b, p in walls if not spans_tracks(b, p)]
+    floor = np.minimum.reduceat(ground(*np.vstack([p for _, p in walls]).T), np.cumsum([0, *(len(p) for _, p in walls)])[:-1]) if walls else []
+    for (b, _), z in zip(walls, floor):
+        b["z"] = min(b["z"], round(float(z) - 0.5, 1))
 
     platforms, shapes, to_furnish = [], [], []
     named = stations + [{"name": n, "s": round(float(nearest_s(q, project([a], [b]))[0, 0]), 1)} for n, (a, b) in conf["passing"].items()]
@@ -1455,6 +1558,11 @@ def main():
     rail_decks, rail_blocks = scenery.rail_bridges(laid, dem, STEP, conf["directions"], steel)
     road_decks, road_blocks, lifted = scenery.road_bridges(osm, geometry, lines, tree, all_z, dem, ground, OVERPASS, over, ways, np.column_stack([every, all_z])[inside], shapes)
     decks = [scenery.outline(d) for d in road_decks]
+    above = unary_union(decks).buffer(0.3)
+    prepare(above)
+    with ThreadPoolExecutor() as ex:
+        parted = dict(zip(keys, ex.map(lambda k: low_streets.cuts(k, CHUNK, FINE_CELL, bank, above) if k in fine else ([], []), keys)))
+    print(f"{sum(len(w) for _, w in parted.values())} pieces of wall between streets and the line")
     crossings = scenery.crossings(osm, geometry, main_lines, lines, tree, all_z, ground, ways) if sides else []
     crossed = [scenery.outline(c) for c in crossings]
     bores, dark = scenery.tunnels(ref, rest, ground, STEP, hall, room)
@@ -1511,7 +1619,8 @@ def main():
     # Nothing may stand on or hang into the space the trains need.
     solid = [("building", Polygon(b["p"]).buffer(0), b["z"]) for b in buildings]
     solid += [("bridge support", p, b[5]) for p, b in zip(piers, road_blocks)]
-    solid += [("road deck", p, min(s[4] for s in d["sections"]) - d["depth"]) for p, d in zip(decks, road_decks)]
+    # Piece by piece, as a footbridge can come down to the land beside the line
+    solid += [("road deck", MultiPoint([a[:2], a[2:4], b[:2], b[2:4]]).convex_hull, min(a[4], b[4]) - d["depth"]) for d in road_decks for a, b in zip(d["sections"], d["sections"][1:])]
     for m in masts:
         x, y, dx, dy = m[1:5]
         solid += [("mast", Point(x - dy * o, y + dx * o).buffer(0.4), m[5]) for o in m[6:8]]
@@ -1592,7 +1701,7 @@ def main():
         **({"hall": [round(float(np.flatnonzero(hall)[0] * STEP), 1), round((len(hall) - 1) * STEP, 1)]} if hall.any() else {}),
     }, separators=(",", ":")))
 
-    (tmp / "route.json").write_text(json.dumps({
+    (tmp / "route.bin").write_bytes(pack.route({
         "name": conf["name"],
         "attribution": "Track, stations and buildings © OpenStreetMap contributors (ODbL)." + (STRUCTURES if "structures" in conf else "") + " Elevation: USGS 3DEP. Aerial photos: USDA NAIP.",
         "step": STEP,
@@ -1601,16 +1710,15 @@ def main():
         "world": {"square": SQUARE, "squares": index},
         "directions": directions,
         "main": conf["directions"]["north"],
-        "tracks": {k: points_of(t) for k, t in tracks.items()},
-        **({"paths": {k: points_of(t) for k, t in paths.items()}} if paths else {}),
         "terrain": {"chunk": CHUNK, "keys": keys,
                     "cells": [FINE_CELL if k in fine else CELL for k in keys],
                     "photo": {"x0": COARSE_BOUNDS[0] - OX, "y0": COARSE_BOUNDS[1] - OY,
                               "x1": COARSE_BOUNDS[2] - OX, "y1": COARSE_BOUNDS[3] - OY},
-                    "far": {"x0": float(fx0), "y0": float(fy0), "cell": FAR_CELL, "nx": len(xs), "ny": len(ys)}},
-    }, separators=(",", ":")))
+                    "far": far_grid},
+    }, {kind: {k: points_of(t) for k, t in each.items()} for kind, each in (("tracks", tracks), ("paths", paths)) if each}))
     shutil.rmtree(OUT, ignore_errors=True)
     tmp.rename(OUT)
+    linemap.keep(exact, far_grid)
     print(f"{len(keys)} terrain chunks, {len(buildings)} buildings, {len(platforms)} platforms")
     for f in sorted(p for p in OUT.rglob("*") if p.parent == OUT and p.is_file()):
         print(f"  {f.name} {f.stat().st_size / 1e6:.2f} MB")

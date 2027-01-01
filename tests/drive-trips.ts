@@ -1,17 +1,17 @@
-import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { prepare, regionOf } from '../src/regions';
-import { directionOf, type Direction, type RouteFile } from '../src/route-file';
+import { directionOf, type Direction } from '../src/route-file';
 import { PLAN, SCORE } from '../src/sim/config';
 import { Driver } from '../src/sim/driver';
 import { Simulation } from '../src/sim/simulation';
 import { DT } from '../src/sim/train';
 import { MPH } from '../src/sim/units';
 import { tripsToDrive } from './sample';
+import { routeFile } from './route-files';
 
 /** Slow, so each direction in each region has its own test file and they run side by side. */
 export function driveTrips(id: string, way: Direction) {
-  const file: RouteFile = JSON.parse(readFileSync(`public/route/${id}/route.json`, 'utf8'));
+  const file = routeFile(id);
   /** For each trip, whether the cab signal changed */
   const met: boolean[] = [];
   it.each(tripsToDrive(regionOf(id)).filter((j) => directionOf(file, j) === way))('$from to $to, $pattern: starts at the platform and calls on the mark, gently and without a penalty', (journey) => {

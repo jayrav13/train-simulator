@@ -1,10 +1,10 @@
-import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { prepare } from '../src/regions';
 import { Simulation } from '../src/sim/simulation';
 import { Log } from '../src/ui/log';
+import { routeFile } from './route-files';
 
-const file = JSON.parse(readFileSync('public/route/maryland/route.json', 'utf8'));
+const file = routeFile('maryland');
 const { route, trip } = prepare(file, { region: 'maryland', from: 'new-carrollton', to: 'odenton', pattern: 'express' });
 
 function setup(full = false) {

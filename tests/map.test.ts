@@ -4,15 +4,15 @@ import { Keyboard } from '../src/input/keyboard';
 import { journeys, openRuns, type Journey } from '../src/network';
 import { prepare, REGIONS } from '../src/regions';
 import type { Station } from '../src/sim/route';
-import type { RouteFile } from '../src/route-file';
 import { Driver } from '../src/sim/driver';
 import { Simulation } from '../src/sim/simulation';
 import { DT } from '../src/sim/train';
 import { named, placeNames, title, wrap, type Measure } from '../src/ui/map/names';
 import { describe, marks, standing, upcoming, type Drive } from '../src/ui/map/stops';
 import { Aim, around, look, place, roomy, scaleOf, SPAN, strength, widest, wish } from '../src/ui/map/view';
+import { routeFile } from './route-files';
 
-const files = Object.fromEntries(REGIONS.map((r) => [r.id, JSON.parse(readFileSync(`public/route/${r.id}/route.json`, 'utf8')) as RouteFile]));
+const files = Object.fromEntries(REGIONS.map((r) => [r.id, routeFile(r.id)]));
 const plan = (region: string, from: string, to: string, pattern: Journey['pattern']) => prepare(files[region], { region, from, to, pattern });
 const SIZES = [{ width: 174, height: 180 }, { width: 178, height: 290 }, { width: 202, height: 400 }];
 /** About as wide as the real letters */

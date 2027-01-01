@@ -1387,7 +1387,7 @@ def main():
     low = unary_union([over, *scenery.low_over(road_decks, tree, all_z, 10.5)]) if conf["look"].get("wires") == "modern" else structures
     # Paths have wires of their own where they leave the tracks.
     wired = {**tracks, **paths}
-    masts, hung, ended = scenery.supports(ref, wired, low, [*near_line, *piers, *crossed], shapes, lines, STEP, conf.get("wireReach", 15), road_decks, hall, steel, halls, conf.get("longBridge", 200))
+    masts, hung, ended = scenery.supports(ref, wired, low, [*near_line, *piers, *crossed], shapes, lines, STEP, conf.get("wireReach", 15), road_decks, hall, steel, halls, conf.get("longBridge", 200), piers)
     rail_blocks += scenery.crossbeams(masts, hung, ref, STEP, conf.get("longBridge", 200))
     bare = scenery.bare(masts, wired, tracks, ended, {k: project([v], [next(iter(stops.values()))[1]])[0, 1] for k, v in conf.get("unwired", {}).items()})
     painted, marks, walks = streets.streets(ways, geometry, lines, [scenery.outline(d) for d in rail_decks], shapes, crossed, lifted)

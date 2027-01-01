@@ -22,6 +22,7 @@ OVER_ROAD = 4.9  # from a road to the underside of a bridge over it
 BRIDGE_REACH = 300.0  # bridges further from the line than this are not drawn
 SPAN = 24.0  # longest road span wanted between supports
 RAMP = 0.07  # steepest approach added where a deck had to be raised
+FOOT_RAMP = 0.16  # and the steepest on a footbridge that has its ramps on the map: some have turns that are not there
 RAMP_LONG = 130  # and the longest, m
 LONGER = 60  # a bridge is made longer than on the map by this much at most, m
 FOOT = {"footway", "path", "cycleway", "steps", "pedestrian"}
@@ -184,6 +185,30 @@ def rest_on(xy, at, z, half, ground):
     n = left(unit(np.gradient(xy, axis=0)))
     high = np.max([ground(*(xy + n * half * u).T) for u in (-0.8, -0.4, 0, 0.4, 0.8)], axis=0) + 0.08
     return np.maximum(z, (high[None] - RAMP * np.abs(at[:, None] - at[None])).max(1))
+
+
+def come_down(at, z, line, tracks, lands, low_streets, dem):
+    """A footbridge whose ramps are part of it on the map comes down to the path that goes on from it, as evenly as the
+    streets below let it. `lands` has the height of the ground at each end where such a path begins, or None."""
+    met = line.intersection(tracks)
+    over = [line.project(Point(c)) for g in getattr(met, "geoms", [met]) for c in g.coords]
+    need = [(line.project(p), float(dem(*np.array(p.coords[0])[:, None])[0]) + OVER_ROAD + ROAD_DEPTH) for o in low_streets for m in [line.intersection(o)]
+            for g in getattr(m, "geoms", [m]) if not g.is_empty for p in [g.centroid]]
+    z = z.copy()
+    for k, begin, way in ((0, min(over) - 6, -1), (-1, max(over) + 6, 1)):
+        long = begin if k == 0 else at[-1] - begin
+        if lands[k] is None or long < 10 or z[k] - lands[k] < 0.5:
+            continue
+        points = [(0.0, float(np.interp(begin, at, z))), (long, lands[k] + 0.05)]
+        for v, h in sorted(need, key=lambda n: way * n[0]):
+            u = way * (v - begin)
+            if 0 < u < long and h > np.interp(u, *zip(*points)):
+                points = sorted([*points, (u, h)])
+        u, h = np.array(points).T
+        if (np.abs(np.diff(h)) / np.diff(u)).max() <= FOOT_RAMP:
+            mine = way * (at - begin) > 0
+            z[mine] = np.interp(way * (at[mine] - begin), u, h)
+    return z
 
 
 def onward(node, start, out, length, ways, geometry):
@@ -510,7 +535,7 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, ground, clear, overpas
                 g = np.vstack([more[:0:-1], g]) if k == 0 else np.vstack([g, more[1:]])
                 print(f"{name}: {long:.0f} m longer than on the map, to the edge of the cutting")
         line = LineString(g)
-        xy, at = resample(g, 6)
+        xy, at = resample(g, 3 if t["highway"] in foot else 6)
         near, i = tree.query(np.array(line.intersection(tracks).centroid.coords[0]))
         met = line.intersection(tracks)
         met = [np.array(m.coords[0]) for m in getattr(met, "geoms", [met]) if m.geom_type == "Point"]
@@ -527,6 +552,11 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, ground, clear, overpas
             z[k] += short if short > 0.1 else 0
         if t["highway"] not in foot:
             z = rest_on(xy, at, z, width / 2, ground)
+        else:
+            goes_on = [any(w["nodes"][k] in o["nodes"] for o in on_map if o["type"] == "way" and o["tags"].get("highway") in foot - {"steps"} and o["tags"].get("bridge", "no") == "no") for k in (0, -1)]
+            driven = [o for o in on_map if o["type"] == "way" and len(o["geometry"]) > 1 and (streets.shape(o["tags"]) or [streets.PATH])[0] != streets.PATH]
+            crossed = [o for o in (LineString(geometry(o)) for o in driven) if o.intersects(line)]
+            z = come_down(at, z, line, tracks, [e if on else None for e, on in zip(ends, goes_on)], crossed, dem)
         over.append({"w": w, "line": line, "xy": xy, "at": at, "z": z, "width": width, "lanes": lanes, "out": out, "ends": ends, "rail": rail_z[i], "on": on,
                      "kind": "foot" if t["highway"] in foot else "road"})
         taken.append(line)

@@ -49,6 +49,8 @@ FINE_REACH = 60.0  # chunks this close to a track are fine
 TURNOUT = 60  # length of the turning side of a switch, to where the tracks run side by side again, m; estimated
 PARKED = 300  # parking bays and cars along streets are drawn this close to the line, m
 BUFFERS = 10  # between a train and the end of the track
+FLUSH = 0.4  # from the rails down to the land in a yard, m
+YARD = 6.0  # beside which it takes this far to be as the survey has it, m
 OVERPASS = 6.6  # underside of structures over the track, above the rail
 STOREY = 3.3  # of a building whose floors are counted on the map, m
 DEPOT = 1300  # footprint up to which the building of a station is a depot of its own, m2
@@ -420,7 +422,7 @@ def side_tracks(ways, mains, dem, main_z, ref):
         raw = chainage(pts)
         middle = (pts[:-1] + pts[1:]) / 2
         edge = np.array([np.argmin(np.hypot(*(middle - p).T) - np.diff(raw) / 2) for p in q])
-        ground = gaussian_filter(dem(*q.T), 8, mode="nearest")
+        ground = gaussian_filter(dem(*q.T) + land.BELOW - dem.below(*q.T), 8, mode="nearest")
         near = far < SIDE_REACH
         deep, over = np.array(below)[edge], main_dark[i]
         # What the map has as a tunnel below a bridge of the line is a passage that is open to see.
@@ -554,16 +556,17 @@ def nearest_s(p, points):
     return np.column_stack([shapely.line_locate_point(line, points), shapely.distance(line, points)])
 
 
-def smooth_plan(p):
-    """Curvature-continuous track sampled every STEP metres, with signed curvature."""
+def smooth_plan(p, whole=False):
+    """Curvature-continuous track sampled every STEP metres, with signed curvature. Up to 15 m are lost at the end, unless it is wanted
+    `whole`: the points are then further apart by what nobody could measure."""
     s = chainage(p)
-    grid = np.arange(0, s[-1], 10.0)
+    grid = np.linspace(0, s[-1], round(s[-1] / 10) + 1) if whole else np.arange(0, s[-1], 10.0)
     dense = np.column_stack([np.interp(grid, s, p[:, k]) for k in (0, 1)])
     tck, u = splprep(dense.T, u=grid, s=len(grid) * 0.15**2, k=5)
-    fine = np.arange(0, grid[-1], 0.5)
+    fine = np.append(np.arange(0, grid[-1], 0.5), grid[-1:] if whole else [])
     q = np.column_stack(splev(fine, tck))
     arc = chainage(q)
-    t = np.interp(np.arange(0, arc[-1], STEP), arc, fine)
+    t = np.interp(np.linspace(0, arc[-1], round(arc[-1] / STEP) + 1) if whole else np.arange(0, arc[-1], STEP), arc, fine)
     q = np.column_stack(splev(t, tck))
     (dx, dy), (ex, ey) = splev(t, tck, 1), splev(t, tck, 2)
     return q, (dx * ey - dy * ex) / np.hypot(dx, dy) ** 3
@@ -665,12 +668,47 @@ class Dem:
     def __init__(self, tiles):
         self.fine = {t: read_grid(f"dem_{t[0]}_{t[1]}.tif") for t in tiles}
         self.coarse = read_grid("dem_coarse.tif")
+        # Where the survey is wrong, see `survey` and `yards` in region.json
+        outline = lambda f: shapely.polygons(project(*zip(*f["at"])))
+        self.gaps = [(g, shapely.get_coordinates(shapely.segmentize(g.exterior, 3))) for g in map(outline, CONF.get("survey", []))]
+        self.rims = [self.as_surveyed(*rim.T) for _, rim in self.gaps]
+        self.yards = [(outline(f), f["rails"]) for f in CONF.get("yards", [])]
 
     @staticmethod
     def pick(a, x, y, x0, y1, res):
         return map_coordinates(a, [(y1 - y) / res - 0.5, (x - x0) / res - 0.5], order=1, mode="nearest")
 
     def __call__(self, x, y):
+        z = self.as_surveyed(x, y)
+        x, y = np.asarray(x, float), np.asarray(y, float)
+        for (g, rim), edge in zip(self.gaps, self.rims):
+            i = np.flatnonzero(shapely.contains_xy(g, x, y))
+            if len(i):
+                # Evenly from edge to edge
+                w = ((np.column_stack([x[i], y[i]])[:, None] - rim) ** 2).sum(2) + 0.01
+                z[i] = (edge / w).sum(1) / (1 / w).sum(1)
+        for g, rails in self.yards:
+            part = self.within(g, x, y)
+            z = z * (1 - part) + (rails - FLUSH) * part
+        return z
+
+    @staticmethod
+    def within(g, x, y):
+        """1 inside an outline, and 0 from a little way outside."""
+        out = np.zeros(len(x))
+        x0, y0, x1, y1 = g.bounds
+        i = np.flatnonzero((x > x0 - YARD) & (x < x1 + YARD) & (y > y0 - YARD) & (y < y1 + YARD))
+        out[i] = np.clip(1 - shapely.distance(g, shapely.points(x[i], y[i])) / YARD, 0, 1)
+        return out
+
+    def below(self, x, y):
+        """From the rails down to the land that carries them: less in a yard, where there is no bank."""
+        out = np.full(len(x), land.BELOW)
+        for g, _ in self.yards:
+            out -= (land.BELOW - FLUSH) * self.within(g, x, y)
+        return out
+
+    def as_surveyed(self, x, y):
         x, y = np.asarray(x, float) + OX, np.asarray(y, float) + OY
         z = self.pick(self.coarse, x, y, COARSE_BOUNDS[0], COARSE_BOUNDS[3], COARSE_RES)
         tx, ty = np.floor(x / 1000).astype(int), np.floor(y / 1000).astype(int)
@@ -704,6 +742,8 @@ def profile(q, away, dem):
         a, b = sorted(nearest_s(q, project(*zip(*ends)))[:, 0])
         ok &= (s < a) | (s > b)
     known = CONF.get("heights", [])
+    for g, rails in dem.yards:
+        z[shapely.contains_xy(g, *q.T)] = rails
     at, up = s[ok], z[ok]
     if known:
         at = np.concatenate([at, nearest_s(q, project([k[0] for k in known], [k[1] for k in known]))[:, 0]])
@@ -1017,7 +1057,10 @@ def main():
     CACHE.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(2) as ex:
         list(ex.map(lambda f: print(f()), [fetch.fetch_osm, fetch.fetch_coarse, fetch.fetch_streets, fetch.fetch_tanks]))
-    osm = json.loads((CACHE / "osm.json").read_text())["elements"]
+    osm, ways = (json.loads((CACHE / f).read_text())["elements"] for f in ("osm.json", "streets.json"))
+    for w in [*osm, *ways]:
+        if w["id"] in conf.get("bridges", []):
+            w["tags"]["bridge"] = "yes"
     rails = [e for e in osm if e["type"] == "way" and e["tags"].get("railway") == "rail"]
     straighten(rails)
     stops = conf["stations"]
@@ -1039,7 +1082,7 @@ def main():
         lo, hi = at[0] - conf["marginBefore"], min(at[-1] + conf["marginAfter"], rs[-1] - 0.5)  # some lines end at buffers
         ends = np.column_stack([np.interp([lo, hi], rs, raw[:, k]) for k in (0, 1)])
         clip = np.vstack([ends[:1], raw[(rs > lo) & (rs < hi)], ends[1:]])
-        q, curv = smooth_plan(clip)
+        q, curv = smooth_plan(clip, conf.get("toBuffers") and hi == rs[-1] - 0.5)
         for host in tracks.values() if ref in paths else []:
             places = {n: p for w in host["ways"] for n, p in zip(w["nodes"], geometry(w))}
             both = [LineString([places[n] for n in e]) for e in host["edges"] & edges if all(n in places for n in e)]
@@ -1251,11 +1294,12 @@ def main():
         d, i = levels.nearest(p, *tree.query(p))
         hidden = in_tunnel(p)
         w = np.clip((14 - d) / 8, 0, 1)
-        level = all_z[i] - land.BELOW
+        below = dem.below(x, y)
+        level = all_z[i] - below
         level = np.where(all_bridge[i], np.minimum(z, level), level)
         z = z * (1 - np.where(hidden, 0, w)) + level * np.where(hidden, 0, w)
         # The survey has what is left of a station, up to its roof, between the tracks.
-        z = np.where(hidden, z, np.minimum(z, all_z[i] - land.BELOW + yard(p)))
+        z = np.where(hidden, z, np.minimum(z, all_z[i] - below + yard(p)))
         # The bank of a track that passes over the main ones never spills on to them.
         d, i = mains_tree.query(p)
         z = np.where(hidden | (d > 8), z, np.minimum(z, mains_z[i] - 0.75 + 2 * np.maximum(d - 5, 0)))
@@ -1391,7 +1435,6 @@ def main():
             buildings.append({"p": r(p[:-1], 1), "z": ground_z - 1, "top": top, "kind": over_line})
         print(f"overpass: {t.get('name', e['id'])}")
 
-    ways = json.loads((CACHE / "streets.json").read_text())["elements"]
     if "structures" in conf:
         lat, lon = to_utm.transform(*(q + [OX, OY]).T, direction="INVERSE")
         first, last = np.reshape(conf["structures"], (2, 2))

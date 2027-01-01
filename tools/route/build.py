@@ -1018,8 +1018,18 @@ def wide_view(points, dem):
     xs, ys = np.arange(x0, x1 + 1, FAR_CELL), np.arange(y0, y1 + 1, FAR_CELL)
     gx, gy = np.meshgrid(xs, ys)
     z = dem(gx.ravel(), gy.ravel()).reshape(gx.shape)
+    points = horizon.steady(points, CACHE / "far_line.npy")
     first, data = pack.grid(horizon.heights(z, pack.FAR_HEIGHT, points, x0, y0, FAR_CELL), pack.FAR_HEIGHT)
-    photo = horizon.photo(Image.fromarray(tone(Image.open(CACHE / "photo_far.jpg")).astype(np.uint8)), points, *(np.array(COARSE_BOUNDS) - [OX, OY, OX, OY]).tolist(), 60)
+    # It takes long, so the last one is kept and used again if nothing that goes into it has changed.
+    source, area = CACHE / "photo_far.jpg", (np.array(COARSE_BOUNDS) - [OX, OY, OX, OY]).tolist()
+    recipe = repr((inspect.getsource(horizon), inspect.getsource(tone), HAZE, BRIGHT, area, source.stat().st_size, source.stat().st_mtime_ns))
+    kept = CACHE / f"far_photo_{hashlib.sha256(recipe.encode() + points.tobytes()).hexdigest()[:24]}.webp"
+    if not kept.exists():
+        photo = horizon.photo(Image.fromarray(tone(Image.open(source)).astype(np.uint8)), points, *area, 60)
+        for old in CACHE.glob("far_photo_*.webp"):
+            old.unlink()
+        kept.write_bytes(photo)
+    photo = kept.read_bytes()
     return photo, pack.bundle({"first": first}, [data]), {"x0": float(x0), "y0": float(y0), "cell": FAR_CELL, "nx": len(xs), "ny": len(ys)}, np.round(z * 100).astype(np.int32)
 
 

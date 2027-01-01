@@ -11,6 +11,7 @@ import io
 import numpy as np
 from PIL import Image, ImageFilter
 from scipy.ndimage import distance_transform_edt
+from scipy.spatial import cKDTree
 
 # The photo fades to a softer one between two distances from the line, km. A soft one takes hardly any bytes, and keeps
 # the colour of the land there, so that no edge can show. How soft is a standard deviation, m
@@ -18,6 +19,8 @@ SOFTER = [(12.6, 15, 8), (15, 18, 20), (18, 22, 80), (22, 26, 400)]
 # The land is drawn in triangles of this many cells a side beyond this distance from the line, m
 ROUGH = 18_000
 CELLS = 8
+# The line may move this far before the far files are made for its new place, m
+MOVED = 100
 
 
 def away(points, x0, y0, cell, shape):
@@ -26,6 +29,18 @@ def away(points, x0, y0, cell, shape):
     i, j = np.round((np.asarray(points) - [x0, y0]) / cell).astype(int).T
     free[j, i] = False
     return distance_transform_edt(free) * cell
+
+
+def steady(points, kept):
+    """The line that the far files are made for: that of the last build, unless the line has moved since by more than a little.
+    Otherwise each small correction of a track would change the bytes of the whole photo, which every player then fetches again."""
+    points = np.asarray(points, float)
+    if kept.exists():
+        old = np.load(kept)
+        if max(cKDTree(old).query(points)[0].max(), cKDTree(points).query(old)[0].max()) <= MOVED:
+            return old
+    np.save(kept, points)
+    return points
 
 
 def webp(im, quality):

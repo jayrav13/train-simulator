@@ -29,8 +29,8 @@ export function* platforms(site: Site, look: Look): Making {
   const west = (u: number) => site.second(u) + EDGE;
   for (const u of steps(NORTH.from, NORTH.to, 5)) {
     flat(look.strip, u, () => -EDGE - STRIP, east, TOP, (a, o) => [a / 4, 1 - (-EDGE - o) / STRIP]);
-    flat(look.asphalt, u, () => -7.6, () => -EDGE - STRIP, TOP, (a, o) => [a / 8, o / 8]);
-    flat(look.asphalt, u, () => NORTH.back - 0.1, () => -7.6, TOP, (a, o) => [a / 8, o / 8]);
+    flat(look.asphalt, u, () => -7.1, () => -EDGE - STRIP, TOP, (a, o) => [a / 8, o / 8]);
+    flat(look.asphalt, u, () => NORTH.back - 0.1, () => -7.1, TOP, (a, o) => [a / 8, o / 8]);
     kit.wall(look.board, u, -EDGE, [-1.1, TOP], 1, 0x8d8980);
   }
   for (const u of steps(SOUTH.from, SOUTH.to, 5)) {
@@ -108,8 +108,10 @@ export function* wall(site: Site, look: Look): Making {
   yield;
   // One coat over another, where somebody had written something, and what was written since.
   const free = (u: number, w: number) => (u + w < MURAL.u[0] - 0.4 || u > MURAL.u[1] + 0.4) && u + w < 106;
-  for (let u = WALL.from + 1; u < 104; u += 1.5 + r() * 3.4) {
-    const [w, h, low] = [1.3 + r() * 3, 0.7 + r() * 1.3, 0.3 + r() * 1];
+  // Each begins past the end of the one before, as they lie in one plane.
+  for (let from = WALL.from + 1; from < 104;) {
+    const [u, w, h, low] = [from, 1.3 + r() * 3, 0.7 + r() * 1.3, 0.3 + r() * 1];
+    from += w + 0.2 + r() * 2;
     if (!free(u, w)) continue;
     const v = 0.62 + r() * 0.34;
     field(look.board, [u, u + w], [low, low + h], 0.02, new THREE.Color().setRGB(v, v, v * (0.94 + r() * 0.06)).getHex());

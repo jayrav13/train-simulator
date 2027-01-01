@@ -68,20 +68,20 @@ export const COLUMNS: Column[] = [
 export const TOP = 0.2;
 export const EDGE = 1.72;
 /** The east one from where to where, up to the wall; the west one up to where its paving ends */
-export const NORTH = { from: -57, to: 102, back: -10.4 } as const;
+export const NORTH = { from: -57, to: 102, back: -9.4 } as const;
 export const SOUTH = { from: -78, to: 89, back: 10.5 } as const;
 /** Width of what runs along the edge: concrete, the yellow line, the worn white one */
 export const STRIP = 3;
 
-/** The wall between the platform and Iowa Street. Its height is that of the street in the game, a little lower than the real one. */
-export const WALL = { face: -10.4, from: -57.3, to: 107.5, thick: 0.4, kerb: -18.6, street: 93, fence: 1.8 } as const;
+/** The wall between the platform and Iowa Street. It stands a metre nearer to the track than the real one, where the land of the map build may have its own. Its height is that of the street in the game, a little lower than the real one. */
+export const WALL = { face: -9.4, from: -57.3, to: 107.5, thick: 0.4, kerb: -18.6, street: 93, fence: 1.8 } as const;
 export const STREET: Along = [[-57.3, 3.5], [-50, 3.55], [-40, 3.62], [-20, 3.84], [0, 4], [20, 4.17], [40, 4.37], [60, 4.45], [70, 4.54], [80, 4.46], [94, 4.44], [107.5, 4.44]];
 /** Two rows of pipes on it */
 export const PIPES = { from: -22, to: 93, h: [1.55, 1.95] } as const;
 export const MURAL = { u: [-37, -30.5], h: [0.45, 3.25] } as const;
 
 /** The stairs to Iowa Street, along the wall: from the foot up to a landing, and on to the gate at the top */
-export const EAST_STAIR = { o: -9.25, half: 1.06, foot: 62.2, landing: [66, 67.4], head: 71.4, gate: 73.6 } as const;
+export const EAST_STAIR = { o: -8.25, half: 1.06, foot: 62.2, landing: [66, 67.4], head: 71.4, gate: 73.6 } as const;
 /** The stairs up the slope: straight up, then turned half to the left, and a level way to the street behind */
 export const WEST_STAIR = { half: 1.06, foot: [63, 14.4], landing: [[63, 20], [63, 22]], rest: [[65.5, 24.5], [66.6, 25.6]], head: [69.4, 28.4], end: [74.6, 33.6], h: [TOP, 3.15, 5, 6.55] } as const;
 /** A shed of ribbed sheet for the pumps, at the foot of the western stairs */

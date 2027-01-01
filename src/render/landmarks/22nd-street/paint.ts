@@ -31,6 +31,15 @@ function grain(c: C, r: () => number, amount: number) {
   c.putImageData(image, 0, 0);
 }
 
+/** The same for a large picture, where reading it back would take too long for one step: small specks. */
+function specks(c: C, r: () => number, count: number) {
+  const { width: w, height: h } = c.canvas;
+  for (let i = 0; i < count; i++) {
+    c.fillStyle = i % 2 ? `rgba(28,26,24,${(0.08 + 0.2 * r()).toFixed(2)})` : `rgba(236,233,224,${(0.05 + 0.13 * r()).toFixed(2)})`;
+    c.fillRect(r() * w, r() * h, 1 + r() * 2, 1 + r() * 2);
+  }
+}
+
 /** The marks of the boards that the concrete was poured between: bands a little lighter or darker, and a fine line at each joint */
 function planks(c: C, r: () => number, [x, y, w, h]: [number, number, number, number], wide: number, across: boolean, strong = 1) {
   for (let t = 0; t < (across ? h : w); t += wide) {
@@ -133,7 +142,7 @@ export const board = () => canvas(512, 512, (c) => {
   blots(c, r, 12, '214,212,204', 0.24, [14, 70], 0.7);
   runs(c, r, [0, 0, 512, 400], 8, '50,44,36', 0.14);
   for (let i = 0; i < 90; i++) { c.fillStyle = `rgba(38,36,32,${(0.2 + 0.4 * r()).toFixed(2)})`; c.fillRect(r() * 512, r() * 512, 1 + r() * 2, 1 + r() * 2); }
-  grain(c, r, 16);
+  specks(c, r, 1100);
 });
 
 /** Asphalt of the platforms, 8 m by 8 m, laid and patched at different times, with cracks that were filled with tar. */
@@ -154,7 +163,7 @@ export const asphalt = () => canvas(512, 512, (c) => {
     c.stroke();
   }
   for (let i = 0; i < 60; i++) { c.fillStyle = 'rgba(34,32,30,0.45)'; c.beginPath(); c.arc(r() * 512, r() * 512, 1 + r() * 2.4, 0, 7); c.fill(); }
-  grain(c, r, 26);
+  specks(c, r, 1700);
 });
 
 /** The edge of a platform, 4 m along and 3 m in, with the edge at the top: concrete, a yellow line, and a white one worn away. */
@@ -170,7 +179,7 @@ export const strip = () => canvas(256, 256, (c) => {
   for (let i = 0; i < 26; i++) { c.fillStyle = 'rgba(150,140,112,0.7)'; c.fillRect(r() * 256, 137 + r() * 13, 2 + r() * 9, 1 + r() * 3); }
   blots(c, r, 18, '60,54,44', 0.28, [6, 34]);
   blots(c, r, 8, '205,200,186', 0.25, [6, 26]);
-  grain(c, r, 18);
+  specks(c, r, 500);
 });
 
 /** Gravel and dry earth, 3 m by 3 m */

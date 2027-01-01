@@ -106,6 +106,7 @@ export function* bridge(site: Site, look: Look): Making {
   // It lies at the edge of the shade, and the map's part of it knows of none.
   const kit = new Kit(site.at, (p) => 0.5 + 0.5 * site.shade(p));
   const r = random(2017);
+  let next = 0;
   for (const [line, side] of [[BRIDGE.south, -1], [BRIDGE.north, 1]] as const) {
     const u = (o: number) => at(line, o) + side * 0.03;
     const p = (o: number, out: number, z: number) => site.up(u(o) + side * out, o, z);
@@ -115,10 +116,12 @@ export function* bridge(site: Site, look: Look): Making {
       else on.quad(p(a, out, z0), p(b, out, z0), p(b, out, z1), p(a, out, z1), picture);
     };
     for (const [a, b] of steps(BRIDGE.from, BRIDGE.to, 5.2)) sheetOf(look.board, a, b, 0, BRIDGE.low, BRIDGE.wall, new THREE.Color(0.95, 0.93, 0.88), [a / 4, 0, b / 4, 0.5]);
-    for (let o = BRIDGE.from + 0.5; o < BRIDGE.to - 3; o += 2.2 + r() * 2.2) {
-      const w = 1.7 + r() * 1.1;
+    // Each begins past the end of the one before, as they lie in one plane.
+    for (let from = BRIDGE.from + 0.5; from < BRIDGE.to - 3.6;) {
+      const [o, w] = [from, 1.7 + r() * 1.1];
+      from += w * 1.25 + 0.15 + r() * 1.3;
       if (r() < 0.45) { const v = 0.5 + r() * 0.4; sheetOf(look.board, o, o + w, 0.02, 14.5 + r() * 0.4, 15.7 + r() * 0.5, new THREE.Color().setRGB(v, v, v * 0.96).getHex(), [0, 0, 0.5, 0.3]); }
-      sheetOf(look.sheet, o, o + w * 1.25, 0.04, 14.72, 14.72 + w * 0.6, 0xc4c1b9, uv('tags', { part: Math.floor(r() * 8), of: 4, rows: 2 }));
+      sheetOf(look.sheet, o, o + w * 1.25, 0.04, 14.72, 14.72 + w * 0.6, 0xc4c1b9, uv('tags', { part: (next = (next + 3) % 8), of: 4, rows: 2 }));
     }
     // The fence on the map's wall goes on upwards, bent over the pavement.
     const arc = [[0.14, 0], [0.2, 0.3], [0.38, 0.55], [0.66, 0.7]] as const;
@@ -134,9 +137,9 @@ export function* bridge(site: Site, look: Look): Making {
   // The eastern wall goes up to the bridge below it.
   const under = 6.5;
   const [u0, u1] = [95.1, 106.4];
-  kit.wall(look.board, [u0, u1], WALL.face + 0.02, [at(STREET, 100) - 0.1, under], 1, 0x8f897d);
-  kit.cross(look.board, u0, [-15, WALL.face + 0.02], [at(STREET, 95) - 1, under], -1, 0x8f897d);
-  kit.cross(look.board, u1, [-15, WALL.face + 0.02], [at(STREET, 106) - 1, under], 1, 0x8f897d);
+  kit.wall(look.board, [u0, u1], WALL.face + 0.02, [at(STREET, 100) - 0.1, under], 1, 0xcfcbc0);
+  kit.cross(look.board, u0, [-15, WALL.face + 0.02], [at(STREET, 95) - 1, under], -1, 0xcfcbc0);
+  kit.cross(look.board, u1, [-15, WALL.face + 0.02], [at(STREET, 106) - 1, under], 1, 0xcfcbc0);
   yield* meshes(kit, '22nd Street bridge', [look.mesh, look.sheet]);
 }
 

@@ -107,21 +107,21 @@ export function* furniture(site: Site, look: Look): Making {
     // The name on a plate at the front.
     kit.wall(look.sheet, [(a + b) / 2 - 0.6, (a + b) / 2 + 0.6], front + 0.18, [h - 0.2, h + 0.1], -1, 0xffffff, uv('plate'));
   }
-  BENCHES.east.forEach((u, i) => bench(kit, look, u, -9.75, 1, i % 2 ? HUE.brown : HUE.blue));
+  BENCHES.east.forEach((u, i) => bench(kit, look, u, -8.8, 1, i % 2 ? HUE.brown : HUE.blue));
   BENCHES.west.forEach((u, i) => bench(kit, look, u, 9.9, -1, i % 2 ? HUE.blue : HUE.brown));
-  for (const [u, o] of [[46.2, -9.7], [-9.6, -9.7], [43.4, 9.8], [16.4, 9.9], [-39.8, 9.9], [58, 11.2]]) {
+  for (const [u, o] of [[46.2, -8.95], [-9.6, -8.95], [43.4, 9.8], [16.4, 9.9], [-39.8, 9.9], [58, 11.2]]) {
     kit.box(look.slab, [u - 0.3, u + 0.3], [o - 0.3, o + 0.3], [TOP, TOP + 0.85], HUE.bin, 1.3);
     kit.box(look.plain, [u - 0.33, u + 0.33], [o - 0.33, o + 0.33], [TOP + 0.85, TOP + 0.95], HUE.dark);
   }
   yield;
 
   // Racks for bicycles: a tube in waves.
-  for (const [u, o] of [[52.2, 11.8], [55, 11.8], [51.6, -9.9]]) {
+  for (const [u, o] of [[52.2, 11.8], [55, 11.8], [51.6, -8.95]]) {
     const wave = Array.from({ length: 13 }, (_, i): P => [u - 0.9 + i * 0.15, o, TOP + 0.5 + Math.cos(i * (Math.PI / 2)) * -0.38]);
     wave.forEach((p, i) => { if (i) round(kit, look.plain, wave[i - 1], p, 0.035, HUE.black, 6); });
     for (const p of [wave[0], wave[12]]) round(kit, look.plain, [p[0], p[1], TOP - 0.05], p, 0.035, HUE.black, 6);
   }
-  for (const [u, o] of [[59.6, -8.1], [60.6, 11.6], [56.8, 10.9]]) {
+  for (const [u, o] of [[59.6, -7], [60.6, 11.6], [56.8, 10.9]]) {
     post(u, o, [TOP, TOP + 1.1], 0.05);
     kit.box(look.plain, [u - 0.1, u + 0.1], [o - 0.14, o + 0.14], [TOP + 0.95, TOP + 1.42], HUE.dark);
     for (const s of [-1, 1] as const) kit.cross(look.sheet, u + s * 0.12, [o - 0.13, o + 0.13], [TOP + 0.97, TOP + 1.4], s, 0xffffff, uv('card'));

@@ -48,6 +48,18 @@ describe('chase camera beside buildings on a straight line', () => {
     return { cameras, inner, hands, step };
   };
 
+  it('keeps a place for camera 3 that is far ahead while the train stands', () => {
+    const { cameras, step } = stand(new Sight(), 0.35);
+    // No support of the wires for a kilometre: the middle of that is over 400 m ahead.
+    cameras.begin([1000, 2000], new Sight(), () => Infinity);
+    cameras.mode = 'trackside';
+    const inner = cameras as unknown as { spot: object };
+    step(900);
+    const { spot } = inner;
+    step(900);
+    expect(inner.spot).toBe(spot);
+  });
+
   it('takes the best view at once when it is chosen again', () => {
     const { cameras, step } = stand(street(house(1000, 1400, free())), 1.2);
     const best = step();
@@ -115,6 +127,18 @@ describe('chase camera at the platforms of stations made by hand', () => {
     }
     expect(changes).toBeLessThanOrEqual(1);
     expect(jolt).toBeLessThan(1);
+  });
+
+  it.each([['south', 400, 620], ['north', -1020, -800]] as [Direction, number, number][])('takes the open side where a wall stands close on the other, going %s at New York', (way, from, to) => {
+    const { route, s } = stop(way, 'New York');
+    let least = Infinity;
+    for (const { front, eye } of ride(route, sight, s + from - 200, s + to, 12)) {
+      if (front > s + from) for (const { from: [ax, ay], to: [bx, by], half } of slim.filter((c) => c.half === 0)) {
+        const t = Math.min(Math.max(((eye[0] - ax) * (bx - ax) + (eye[1] - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2), 0), 1);
+        least = Math.min(least, Math.hypot(ax + (bx - ax) * t - eye[0], ay + (by - ay) * t - eye[1]) - half);
+      }
+    }
+    expect(least).toBeGreaterThan(3);
   });
 
   it.each([['south', 'New York', 0, 1300, 1], ['north', 'New York', -1300, 0, 1], ['north', 'Newark Penn', 0, 250, 1], ['south', 'Newark Penn', -250, 0, 1]] as [Direction, string, number, number, number][])(

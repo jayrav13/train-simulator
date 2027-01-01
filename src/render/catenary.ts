@@ -46,7 +46,7 @@ const discs = () => mergeGeometries([0, 1, 2].map((i) => new THREE.CylinderGeome
  * Railroad built them; elsewhere, plain poles with an arm for each track. Under the roof of a station
  * made by hand (`roofs`, from and to along the northbound track) there is only the wire: the station hangs it.
  */
-export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>, roofs: [number, number][] = []): { stretches: Stretch[]; resize: (height: number) => void } {
+export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>, roofs: [number, number][] = []): { stretches: Stretch[]; resize: (height: number) => void; /** Where each pole stands, east and north */ poles: [number, number][] } {
   const { supports, under, tunnels } = line;
   const hung = new Map(line.hung);
   const tracks = [...Object.values(file.tracks), ...Object.values(file.paths ?? {})];
@@ -178,9 +178,10 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>, roofs
     }
   }
 
+  const stand = sites.flatMap((a) => (a.inside || a.roofed ? [] : [a.right, a.left].map((o): [number, number] => { const p = a.at(o, 0); return [p.x, -p.z]; })));
   const stretches: Stretch[] = [];
   for (let first = 0; first < sites.length - 1; first += PER_MESH) {
     stretches.push({ centre: sites[Math.min(first + PER_MESH / 2, sites.length - 1)].at(0, 0), make: () => make(first) });
   }
-  return { stretches, resize: (height) => { wire.uniforms.height.value = height; } };
+  return { stretches, poles: stand, resize: (height) => { wire.uniforms.height.value = height; } };
 }

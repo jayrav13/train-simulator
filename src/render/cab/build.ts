@@ -272,7 +272,7 @@ export function* shapes(): Generator<undefined, { still: THREE.BufferGeometry; m
   for (const name of Object.keys(CONTROLS) as Part[]) {
     moving.moves++;
     MADE[name](moving, CONTROLS[name].long);
+    yield;
   }
-  yield;
   return { still: s.geometry(), moving: moving.geometry() };
 }

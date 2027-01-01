@@ -54,8 +54,16 @@ export interface View {
 
 export const place = ({ matrix: [a, b, c, d, e, f] }: View, x: number, y: number): [number, number] => [a * x + c * y + e, b * x + d * y + f];
 
-/** The view for a train at `front`: the way of travel is up, and the line keeps to the left, as names stand on its right. */
-export function look(route: Route, front: number, span: number, { width, height }: Size): View {
+/** Kept free between the way to the next stop and the sides of the map, px */
+const SIDE = 14;
+/** It may come this close to them before the map zooms out: that also turns the map, and can take much more for a few pixels */
+const TIGHT = 5;
+
+/**
+ * The view for a train at `front`: the way of travel is up, and the line keeps to the left, as names stand on its right.
+ * Where the way bends far out to one side within `reach` metres ahead, as far as the map shows it, that comes first.
+ */
+export function look(route: Route, front: number, span: number, { width, height }: Size, reach = 0): View {
   const m = span / height;
   const [first, last] = ends(route, front);
   // Up is the direction of the stretch in sight, so that small bends do not shake the map; for the whole line, that from end to end.
@@ -80,13 +88,88 @@ export function look(route: Route, front: number, span: number, { width, height 
     right = Math.max(right, x);
   }
   const least = 20 - left / m;
-  const x = clamp(width * 0.27 - (left + right) / 2 / m, least, Math.max(least, width * 0.6));
+  let x = clamp(width * 0.27 - (left + right) / 2 / m, least, Math.max(least, width * 0.6));
+  if (reach > 0) {
+    [left, right] = [0, 0];
+    const far = Math.min(reach, ahead);
+    for (let i = 1; i <= 40; i++) {
+      const s = across(at(route, front + (far * i) / 40));
+      left = Math.min(left, s);
+      right = Math.max(right, s);
+    }
+    const [low, high] = [SIDE - left / m, width - SIDE - right / m];
+    x = clamp(low < high ? clamp(x, low, high) : (low + high) / 2, SIDE, width - SIDE);
+  }
   const y = ahead / m;
   return {
     m, up,
     matrix: [cos / m, -sin / m, -sin / m, -cos / m, x - (own.x * cos - own.y * sin) / m, y + (own.x * sin + own.y * cos) / m],
     nose: around(heading(at(route, front - 20), at(route, front + 20)) - up),
   };
+}
+
+/** How many times more than `span` the map must show, so that the whole way to the next stop is on it, up to `most`.
+ * Coming from a factor `from`, it goes only as far as the way stays on the map in between. */
+export function roomy(route: Route, front: number, to: number, span: number, most: number, size: Size, from = 1): number {
+  const fits = (by: number) => {
+    const view = look(route, front, span * by, size, to - front);
+    for (let i = 0; i <= 40; i++) {
+      const p = at(route, front + ((to - front) * i) / 40);
+      const [x, y] = place(view, p.x, p.y);
+      if (x < TIGHT || x > size.width - TIGHT || y < 4 || y > size.height - 4) return false;
+    }
+    return true;
+  };
+  if (to <= front) return 1;
+  if (fits(from)) {
+    while (from > 1 && fits(Math.max(from / 1.04, 1))) from = Math.max(from / 1.04, 1);
+    return from;
+  }
+  let large = from * 1.1;
+  while (span * large < most && !fits(large)) large *= 1.1;
+  let small = large / 1.1;
+  for (let i = 0; i < 4; i++) {
+    const middle = (small + large) / 2;
+    if (fits(middle)) large = middle; else small = middle;
+  }
+  return large;
+}
+
+/** What the map shows by itself, without jumps: it moves and zooms smoothly to where it should be. */
+export class Aim {
+  /** Metres from the lower to the upper edge; 0 before a trip was first looked at */
+  span = 0;
+  /** How much of the way ahead is kept between the sides, m */
+  reach = 0;
+  /** How many times more it shows for a bend, now and soon, and where the train was when that was worked out */
+  private by = 1;
+  private goal = 1;
+  private front = NaN;
+
+  begin() { this.span = this.reach = 0; this.by = this.goal = 1; this.again(); }
+  /** Something else than the place of the train changed. */
+  again() { this.front = NaN; }
+
+  /** The span to have while it follows the train to the stop at `to`, if it runs to one */
+  follow(real: number, calm: boolean, route: Route, front: number, to: number | null, span: number, most: number, size: Size): number {
+    // Only now and then, as it tries out several views
+    if (!(Math.abs(front - this.front) < span * 0.003)) {
+      this.front = front;
+      this.goal = to === null ? 1 : roomy(route, front, to, span, most, size, this.goal);
+    }
+    // Coming closer takes its time: nothing is lost meanwhile.
+    this.by = calm || !this.span ? this.goal : this.by + (this.goal - this.by) * (1 - Math.exp(-real * (this.goal > this.by ? 2 : 0.4)));
+    return Math.min(span * this.by, most);
+  }
+
+  /** A moment later, on the way to a span and a reach */
+  step(real: number, calm: boolean, span: number, reach: number) {
+    const part = calm || !this.span ? 1 : 1 - Math.exp(-real * 4);
+    this.span = part === 1 ? span : this.span * (span / this.span) ** part;
+    // What lies beyond the map does not count.
+    const far = Math.min(this.reach, this.span);
+    this.reach = far + (clamp(reach, 0, this.span) - far) * (part === 1 ? 1 : 1 - Math.exp(-real * 1.5));
+  }
 }
 
 /** How strongly to draw each size of street: the small ones fade as the map shows more. */

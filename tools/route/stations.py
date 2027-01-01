@@ -1,4 +1,4 @@
-"""What stands on and beside the platforms of stations: roofs, shelters, stairs, ramps, railings, name boards, lamps and
+"""What stands on and beside the platforms of stations: roofs, shelters, stairs, ramps, railings, lamps and
 benches. Roofs, shelters and ways come from the map, and the rest is placed by rule around them. Coordinates as in build.py;
 heights are absolute. Everything belongs to its platform, so that a station made by hand takes the place of it all."""
 
@@ -28,12 +28,6 @@ WELL = 0.85  # how much of the room between a platform and the land below it a s
 BEHIND = 1.5  # no railing stands this close behind the top of a stair, m
 DROP = 0.55  # a railing stands where it is at least this far down, m
 RAIL_CLEAR = 2.2  # from the middle of a track to a railing, a stair or a shelter, m
-BOARD = (3.0, 0.62)  # width and height of a name board, m
-BOARD_BACK = 0.75  # from the edge beside a track to a board, m
-BOARD_UP = 2.35  # from the platform to its lower edge
-AHEAD = 15.0  # a board stands this far past the place where a train stops, m
-BESIDE = 24.0  # and another this far behind its nose
-BOARDS = 42.0  # furthest from one board to the next
 LAMPS = 24.0
 SHIFTS = (0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2, 3, -3)  # how far along a platform a shelter may move to where there is room, m
 BENCHES = 30.0
@@ -522,74 +516,6 @@ def railings(p, lines, ground, others, solid):
         p.add("rails", r(np.column_stack([q, p.level(q)])))
 
 
-def boards(p, stops, solid):
-    """Name boards across the platform, to be read from a train: one just past each place where a train stops, one beside its
-    first coach for the view from behind, and others between. [x, y, angle across, width, lower edge, and how far it is from
-    there up to the roof it hangs from, or down to the ground beside a platform]. `stops` are places on the tracks: that past
-    a stopped train, and that beside it."""
-    want, goals = [], []
-    for ahead, beside in stops:
-        v, w = (p.line.project(Point(q)) for q in (ahead, beside))
-        if p.start - 30 < v < p.end + 30 and Point(ahead).distance(p.shape) < 45:
-            goals.append((v, 1 if v > w else -1))
-            if p.start + 2 < v < p.end - 2:
-                want.append(v)
-            want.append(min(max(w, p.start + 2), p.end - 2))
-    at = []
-    for v in want:
-        if all(abs(v - o) > 9 for o in at):
-            at.append(v)
-    at = sorted(at) or [(p.start + p.end) / 2]
-    for a, b in zip([p.start + 2, *at], [*at, p.end - 2]):
-        n = int(np.ceil((b - a) / BOARDS))
-        at = at + [a + (b - a) * k / n for k in range(1, n)]
-
-    def place(v, edge, widest=BOARD[0], side=0):
-        """One that is as far along as `v`, and across the platform as at `edge`: in the middle of an island, or to one side"""
-        c = p.across(edge)
-        if c is None:
-            return False
-        a, b, low, high = c[3:]
-        q, d, n = p.frame(v)
-        # It may reach out over the back, but not towards a track.
-        from_, to = (w for w in (a + (BOARD_BACK if low else -0.5), b - (BOARD_BACK if high else -0.5)))
-        wide = min(widest, to - from_)
-        if wide < 1.1:
-            return False
-        o = from_ + wide / 2 if low and not high else to - wide / 2 if high and not low else (a + b) / 2 + side * (to - from_ - wide) / 2
-        at_, angle = q + n * o, float(np.arctan2(*n[::-1]))
-        shape = rectangle(*at_, angle, wide, 0.3)
-        if p.rails.distance(shape) < 2.3 or not p.free(shape, 0.1) or any(s.distance(shape) < 0.2 for s in solid):
-            return False
-        high = wide * BOARD[1] / BOARD[0]
-        cover = under(p, shape)
-        up = min(BOARD_UP, cover - high - 0.15)
-        # Beside the platform it stands on the ground, as high as the others.
-        floor = float(p.level(at_)[0])
-        more = [round(float(cover - up), 2)] if any(s.contains(shape) for s, _ in getattr(p, "cover", [])) else []
-        if v != edge:
-            legs = floor + up - float(p.ground(*at_[:, None])[0])
-            if not 1.5 < legs < 6.5:
-                return False
-            more = [round(-legs - 0.2, 2)]
-        p.add("boards", [*r(at_), round(angle, 3), round(float(wide), 2), round(floor + up, 2), *more])
-        p.taken.append(shape.buffer(0.1))
-        return True
-
-    near = [k * sign for k in range(0, 11, 2) for sign in (1, -1)]
-    tries = [(k, wide, side) for wide, side in ((BOARD[0], 0), (2.2, 0), (2.2, 1), (2.2, -1), (1.7, 1), (1.7, -1)) for k in near]
-    for v in sorted(at):
-        any(place(v + k, v + k, wide, side) for k, wide, side in tries if p.start < v + k < p.end)
-    for v, way in goals:
-        there = [(p.line.project(Point(b[:2])) - v) * way for b in p.out.get("boards", [])]
-        if any(-6 < o < 15 for o in there):
-            continue
-        # Beyond the end of the platform, as long as the name can still be read there
-        end = p.end - 2 if way > 0 else p.start + 2
-        beyond = [w for k in (0, -3, 3, 6, 9, 12, 15) if 3 < ((w := v + k * way) - end) * way < 25]
-        any(place(w, end) for w in beyond)
-
-
 def furniture(p):
     """Lamps where there is no roof, and benches."""
     for kind, step, first, size in (("lamps", LAMPS, 9.0, (0.3, 0.3)), ("benches", BENCHES, 17.0, (1.9, 0.6))):
@@ -607,7 +533,7 @@ def furniture(p):
                 break
 
 
-def furnish(platforms, found, ways, geometry, tags_of, canopies, decks, halls, ground, land, solid, stops, widest):
+def furnish(platforms, found, ways, geometry, tags_of, canopies, decks, halls, ground, land, solid, widest):
     """Everything on all platforms. `found` is what the map has on them: [kind, tags, shape]. `canopies` are roofs that are
     known to be there although the map has none: {station: [from, to]} as shares of a platform. Adds to the description of each."""
     shapes = [p.shape for p, _ in platforms]
@@ -650,14 +576,13 @@ def furnish(platforms, found, ways, geometry, tags_of, canopies, decks, halls, g
                     if shelter(p, *(c[0] + inward), float(np.arctan2(*c[1][::-1])), 5.5, 1.5):
                         sheltered += 1
                         break
-        boards(p, stops, walls)
         furniture(p)
         railings(p, p.lines, ground, others, walls)
         if holes := getattr(p, "holes", []):
             about["top"] = levelled(p.shape.difference(unary_union(holes)), p.line, p.rail)
         about.update(p.out)
         print(f"{p.name}: {roofs} roofs, {sheltered} shelters, {made[0]} stairs, {made[1]} stairwells, {made[2]} ways on, "
-              f"{sum(LineString([q[:2] for q in g]).length for g in p.out.get('rails', [])):.0f} m of railings, {len(p.out.get('boards', []))} boards")
+              f"{sum(LineString([q[:2] for q in g]).length for g in p.out.get('rails', [])):.0f} m of railings")
 
 
 def beside(p):
@@ -678,7 +603,6 @@ def blocked(p):
                 "flights": lambda: LineString([q[:2] for q in t["p"]]).buffer(t["w"] / 2, cap_style="flat"),
                 "wells": lambda: LineString([q[:2] for q in t["p"]]).buffer(t["w"] / 2, cap_style="flat"),
                 "rails": lambda: LineString([q[:2] for q in t]),
-                "boards": lambda: rectangle(*t[:4], 0.1),
                 "lamps": lambda: Point(t[:2]).buffer(0.1),
                 "benches": lambda: rectangle(*t[:3], 1.8, 0.5),
             }[kind]()

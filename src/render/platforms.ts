@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Platform, PlatformRoof, RouteFile } from '../route-file';
 import { share } from './free';
 import { Builder, toScene, type Making } from './geometry';
-import { BOARD, concrete, sign } from './textures';
+import { concrete } from './textures';
 import { CROWN } from './tunnels';
 import type { Square } from './world-file';
 
@@ -19,18 +19,13 @@ const PAINT = { steel: 0x3f4a50, roof: 0xc3c8c8, under: 0x9aa0a0, bench: 0x6d5a4
 
 type Point = [x: number, y: number, z: number];
 
-/** Platforms with all that `tools/route/stations.py` puts on them: roofs, shelters, stairs, railings, boards, lamps and benches. */
+/** Platforms with all that `tools/route/stations.py` puts on them: roofs, shelters, stairs, railings, lamps and benches. */
 export function platforms(file: RouteFile): (square: Square) => Making {
   const materials = {
     slab: new THREE.MeshStandardMaterial({ map: concrete(), color: 0xd2cdc2, roughness: 0.9, vertexColors: true }),
     strip: new THREE.MeshStandardMaterial({ color: 0xdfae22, roughness: 0.8 }),
     paint: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.2 }),
     glass: new THREE.MeshStandardMaterial({ color: 0xa9c0c6, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide }),
-  };
-  const boards = new Map<string, THREE.Material>();
-  const boardOf = (name: string) => {
-    if (!boards.has(name)) boards.set(name, new THREE.MeshStandardMaterial({ map: sign(name, file.look.board), roughness: 0.5 }));
-    return boards.get(name)!;
   };
   const steel = new THREE.MeshStandardMaterial({ color: PAINT.steel, roughness: 0.6, metalness: 0.3 });
   const lamp = share(mergeGeometries([
@@ -40,7 +35,6 @@ export function platforms(file: RouteFile): (square: Square) => Making {
 
   return function* make(square) {
     const [slab, strip, paint, glass, small] = Array.from({ length: 5 }, () => new Builder());
-    const signs = new Map<string, Builder>();
     const lamps: THREE.Matrix4[] = [];
     const high = file.look.platformHeight;
     for (const p of square.platforms) {
@@ -65,14 +59,10 @@ export function platforms(file: RouteFile): (square: Square) => Making {
         small.post(x, y, angle, 1.8, 0.05, z + 0.6, z + 0.85);
       }
       for (const [x, y, angle, z] of p.lamps ?? []) lamps.push(new THREE.Matrix4().makeRotationY(angle).setPosition(x, z, -y));
-      if (p.boards) {
-        if (!signs.has(p.name)) signs.set(p.name, new Builder());
-        for (const b of p.boards) board(b, signs.get(p.name)!, paint);
-      }
       yield;
     }
 
-    for (const [b, material] of [[slab, materials.slab], [strip, materials.strip], [paint, materials.paint], ...[...signs].map(([name, b]) => [b, boardOf(name)] as const)] as const) if (!b.empty) yield b.mesh(material);
+    for (const [b, material] of [[slab, materials.slab], [strip, materials.strip], [paint, materials.paint]] as const) if (!b.empty) yield b.mesh(material);
     if (!glass.empty) yield glass.mesh(materials.glass, false);
     if (!small.empty) {
       const m = small.mesh(materials.paint, false);
@@ -294,21 +284,4 @@ function well({ p, w, deep }: NonNullable<Platform['wells']>[number], slab: Buil
   slab.quad(at(a, deep), at(b, deep), at(b, 0), at(a, 0), [0, 0, w / 3, deep / 3]);
   const [l, r] = edges(p, w / 2 + 0.06);
   railing([...l, ...r.toReversed()], rails);
-}
-
-/** A name that is read from both sides, on two posts or below a roof. */
-function board([x, y, angle, width, z, hung]: NonNullable<Platform['boards']>[number], faces: Builder, paint: Builder) {
-  const high = width / BOARD;
-  const [c, s] = [Math.cos(angle), Math.sin(angle)];
-  paint.tint = new THREE.Color(PAINT.steel);
-  paint.post(x, y, angle, width + 0.06, 0.08, z - 0.03, z + high + 0.03);
-  for (const o of [1, -1]) {
-    const at = (a: number, h: number) => toScene(x + c * a * o + s * 0.045 * o, y + s * a * o - c * 0.045 * o, z + h);
-    faces.quad(at(-width / 2, 0), at(width / 2, 0), at(width / 2, high), at(-width / 2, high));
-  }
-  for (const a of [-0.25, 0.25]) {
-    const [px, py] = [x + c * a * width, y + s * a * width];
-    if (hung && hung > 0) paint.post(px, py, angle, 0.05, 0.05, z + high, z + hung + 0.02);
-    else paint.post(px, py, angle, 0.09, 0.09, z + (hung ?? -2.36), z);
-  }
 }

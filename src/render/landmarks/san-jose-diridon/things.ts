@@ -66,9 +66,8 @@ export function* furniture(site: Site, look: Look): Making {
           const o: Span = s > 0 ? [x + 0.15, x + 0.62] : [x - 0.62, x - 0.15];
           kit.box(look.plain, [u - 0.02, u + 0.02], [Math.min(x, o[0]), Math.max(x, o[1])], [2.56, 2.6], HUE.zinc);
           kit.box(look.plain, [u - 0.012, u + 0.012], o, [2.42, 3.02], HUE.zinc);
-          const picture = uv('tracks', { part: t - 2, of: 8 });
-          // The arrow shows to its track from both sides, so it is turned round on the other.
-          kit.cross(look.sheet, u - 0.03, o, [2.42, 3.02], -1, 0xffffff, picture);
+          // The arrow shows to its track from both sides, so each has a picture of its own.
+          kit.cross(look.sheet, u - 0.03, o, [2.42, 3.02], -1, 0xffffff, uv('northward', { part: t - 2, of: 8 }));
           kit.cross(look.sheet, u + 0.03, o, [2.42, 3.02], 1, 0xffffff, uv('tracks', { part: t - 2, of: 8 }));
         }
       }

@@ -52,6 +52,7 @@ export function make({ file, line }: WorldData): Landmark {
       part(1500, [-20, 50], furniture),
     ],
     roofs: hung(site, line),
+    poles: POLES.map((p) => site.flat(p.u, pole(site, p))),
     resize: (height) => { wire.uniforms.height.value = height; },
     sight: {
       decks: [], blocks: [],

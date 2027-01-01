@@ -11,8 +11,8 @@ const SANS = 'Helvetica, Arial, sans-serif';
 export const SHEET = {
   name: [0, 0, 384, 72], led: [384, 0, 320, 144], subway: [704, 0, 192, 64], smoke: [896, 0, 64, 64], white: [992, 0, 32, 32],
   words: [0, 76, 384, 64], crate: [704, 64, 128, 80], caution: [832, 64, 96, 80], map: [928, 64, 96, 128],
-  /** Tracks 2 to 9 */
-  tracks: [0, 144, 512, 80], marquee: [512, 148, 400, 32],
+  /** Tracks 2 to 9, as read by who looks south, and by who looks north */
+  tracks: [0, 144, 512, 80], northward: [320, 432, 512, 80], marquee: [512, 148, 400, 32],
   arch: [0, 272, 96, 240], window: [96, 272, 96, 128], door: [192, 272, 128, 128], glazing: [320, 272, 160, 160], frieze: [480, 272, 256, 64], card: [736, 272, 64, 96], tickets: [800, 272, 96, 160],
 } as const satisfies Record<string, Box>;
 export type Piece = keyof typeof SHEET;
@@ -47,6 +47,19 @@ function panes(c: C, x: number, y: number, w: number, h: number, cols: number, r
   for (let i = 0; i <= cols; i++) c.fillRect(x + (w * i) / cols - thick / 2, y, thick, h);
   for (let k = 0; k <= rows; k++) c.fillRect(x, y + (h * k) / rows - thick / 2, w, thick);
 }
+
+/** Plates of tracks 2 to 9, with an arrow to the side where the track lies: even ones lie to the right of their platform for who looks north, and to the left for who looks south */
+const plates = (north: boolean) => (c: C, w: number, h: number) => {
+  const one = w / 8;
+  for (let i = 0; i < 8; i++) {
+    const s = (i % 2 === 0) === north ? 1 : -1;
+    c.save(); c.translate(i * one, 0); plate(c, one, h, '#dedbd0', '#6b2320', 2);
+    text(c, 'TRACK', one / 2, 15, 15, '#6b2320'); text(c, String(i + 2), one / 2 - 6 * s, 43, 36, '#6b2320');
+    c.translate(one / 2 + s * 18, 66); c.fillStyle = '#6b2320'; c.beginPath(); c.moveTo(s * 9, 7); c.lineTo(s * 9, -5); c.lineTo(-s * 3, 7); c.fill();
+    c.fillRect(-s * 5 - 4, -3, 9, 4); c.restore();
+  }
+  dirt(c, w, h, 12, 30);
+};
 
 const DRAW: Record<Piece, (c: C, w: number, h: number) => void> = {
   name(c, w, h) {
@@ -103,18 +116,7 @@ const DRAW: Record<Piece, (c: C, w: number, h: number) => void> = {
     text(c, 'TRAINS TODAY', w / 2, 9, 10, '#efece2');
     c.fillStyle = 'rgba(40,42,46,0.6)'; for (let i = 0; i < 16; i++) { c.fillRect(8, 26 + i * 6, 26, 2); for (let k = 0; k < 4; k++) c.fillRect(42 + k * 12, 26 + i * 6, 8, 2); }
   },
-  tracks(c, w, h) {
-    const one = w / 8;
-    for (let i = 0; i < 8; i++) {
-      c.save(); c.translate(i * one, 0); plate(c, one, h, '#dedbd0', '#6b2320', 2);
-      text(c, 'TRACK', one / 2, 15, 15, '#6b2320'); text(c, String(i + 2), one / 2 + (i % 2 ? -6 : 6), 43, 36, '#6b2320');
-      // Even ones lie to the right of their platform, seen going north.
-      const s = i % 2 ? 1 : -1;
-      c.translate(one / 2 + s * 18, 66); c.fillStyle = '#6b2320'; c.beginPath(); c.moveTo(s * 9, 7); c.lineTo(s * 9, -5); c.lineTo(-s * 3, 7); c.fill();
-      c.fillRect(-s * 5 - 4, -3, 9, 4); c.restore();
-    }
-    dirt(c, w, h, 12, 30);
-  },
+  tracks: plates(false), northward: plates(true),
   marquee(c, w, h) { c.fillStyle = '#c9a78f'; c.fillRect(0, 0, w, h); text(c, 'S A N   J O S E   S T A T I O N', w / 2, h * 0.54, 19, '#5d3f2e', w - 30, 'Georgia, serif'); },
   arch(c, w, h) {
     const r = w / 2;

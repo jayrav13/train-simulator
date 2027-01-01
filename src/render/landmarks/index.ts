@@ -35,6 +35,8 @@ export interface Landmark {
   ground?: (square: Square, at: [number, number]) => Making;
   /** Where its roof is over the line, from and to as northbound chainages: no poles stand there, and it hangs the wires itself */
   roofs?: [number, number][];
+  /** The poles it stands itself, east and north: camera 1 turns aside at a stop for one that is in front of the locomotive */
+  poles?: [number, number][];
   /** What stands in the way of a camera, as a square of the world says it: walls and other buildings that differ from the map, and a roof over the line as a deck, to go under with the train (`roof` if it is a building, which is not passed over from high up). What is slim and stands close beside a track, such as columns and girders, goes in `close`: camera 1 then takes the other side of the train */
   sight?: Parameters<Sight['add']>[0];
   /** Called in every frame, for things that move. Says when one of them looks different: while the trip is paused, nothing is drawn otherwise. Must cost next to nothing while the camera is far away. `sim` is the trip being driven, if any. */

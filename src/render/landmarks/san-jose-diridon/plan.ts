@@ -54,7 +54,7 @@ export const POLES: { u: number; tracks: number[]; out?: number; end?: true }[] 
   ...[{ tracks: [1, 2] }, { tracks: [3, 4] }, { tracks: [5, 6] }, { tracks: [7, 8] }, { tracks: [9], out: 2.5 }].map((p) => ({ u: -168.8, ...p })),
   ...[{ tracks: [1], out: -2.6 }, { tracks: [2, 3] }, { tracks: [4, 5] }, { tracks: [6, 7] }, { tracks: [8, 9] }].map((p) => ({ u: 70.8, ...p })),
   // Where the wires of the side tracks end (ours).
-  { u: 110, tracks: [1], out: -2.4, end: true }, { u: 110, tracks: [4], out: 2.8, end: true }, { u: 110, tracks: [6, 7], end: true }, { u: 110, tracks: [8, 9], end: true },
+  { u: 110, tracks: [1], out: -2.4, end: true }, { u: 110, tracks: [4, 5], end: true }, { u: 110, tracks: [6, 7], end: true }, { u: 110, tracks: [8, 9], end: true },
   { u: -243, tracks: [1], out: -2.4, end: true }, { u: -243, tracks: [4, 5], end: true }, { u: -243, tracks: [6, 7], end: true }, { u: -243, tracks: [8, 9], end: true },
 ];
 export const POLE = { half: 0.115, high: 8.9 };

@@ -55,6 +55,7 @@ export function make({ file, line }: WorldData): Landmark {
       yield* slope(site, yield* look(), (x, y) => (inside(x, y) ? height(x - kx * size, y - ky * size) : null));
     },
     roofs: hung(site, line),
+    poles: POLES.map(({ u, o }) => site.flat(u, o)),
     resize: (height) => { wire.uniforms.height.value = height; },
     depth: ({ x, y, z }) => {
       if (!close(x, -z, 260)) return undefined;

@@ -115,6 +115,7 @@ export class World {
     const [stops, houses, bores] = [platforms(file), buildings(ground), tunnels(line.tunnels)];
     const makers = [
       markings(file), cars(file), bridges(), walls(file), steel(), bores, stops, fences, houses, (s: Square) => trees.make(s),
+      ...special.flatMap((l) => l.ground ?? []),
     ];
     this.sections = new Sections([
       ...[...track({ file, line }, ownBuffer), ...wires.stretches, ...buffers({ file, line }, ownBuffer)].map(({ centre, make }) => this.part(

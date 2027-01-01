@@ -69,7 +69,14 @@ export function* stairs(site: Site, look: Look): Making {
     // The corner where it turns is filled by a plate, and its outer side has a rail.
     const corner: [number, number][] = [[l1[0] - half, l1[1] - 0.4], [l1[0] + half, l1[1] - 0.4], [l1[0] + half + 0.9, l1[1] + 0.3], [l1[0] + 0.9, l1[1] + 2.3], [l1[0] - half, l1[1] + 1]];
     kit.flat(look.plain, corner, h[1] + 0.035, HUE.black);
-    kit.flat(look.plain, corner.toReversed().map(([a, b]) => [a, b]), h[1] + 0.033, HUE.black);
+    // Its edge and its underside, which `flat` would turn to face up.
+    const [over, under] = [h[1] + 0.035, h[1] - 0.03].map((z) => corner.map(([u, o]) => site.at(u, o, z)));
+    const dark = kit.on(look.plain, HUE.black);
+    under.forEach((v, i) => {
+      const j = (i + 1) % under.length;
+      dark.quad(v, under[j], over[j], over[i]);
+      if (i > 1) dark.tri(under[0], v, under[i - 1]);
+    });
     for (const z of [0.95, 0.62, 0.32]) { kit.bar(look.plain, [l1[0] - half, l1[1], h[1] + z], [l1[0] - half, l1[1] + 1, h[1] + z], 0.04, HUE.black); kit.bar(look.plain, [l1[0] - half, l1[1] + 1, h[1] + z], [l1[0] + 0.9, l1[1] + 2.3, h[1] + z], 0.04, HUE.black); }
     const turn: P = [l1[0] + 1.3, l1[1] + 1.3, h[1]];
     flight(kit, look, turn, p(r0, h[2]), half);
@@ -137,9 +144,10 @@ export function* bridge(site: Site, look: Look): Making {
   // The eastern wall goes up to the bridge below it.
   const under = 6.5;
   const [u0, u1] = [95.1, 106.4];
-  kit.wall(look.board, [u0, u1], WALL.face + 0.02, [at(STREET, 100) - 0.1, under], 1, 0xcfcbc0);
-  kit.cross(look.board, u0, [-15, WALL.face + 0.02], [at(STREET, 95) - 1, under], -1, 0xcfcbc0);
-  kit.cross(look.board, u1, [-15, WALL.face + 0.02], [at(STREET, 106) - 1, under], 1, 0xcfcbc0);
+  const pale = new THREE.Color(1.25, 1.22, 1.15);
+  kit.wall(look.board, [u0, u1], WALL.face + 0.02, [at(STREET, 100) - 0.1, under], 1, pale);
+  kit.cross(look.board, u0, [-15, WALL.face + 0.02], [at(STREET, 95) - 1, under], -1, pale);
+  kit.cross(look.board, u1, [-15, WALL.face + 0.02], [at(STREET, 106) - 1, under], 1, pale);
   yield* meshes(kit, '22nd Street bridge', [look.mesh, look.sheet]);
 }
 

@@ -25,7 +25,7 @@ When aims pull apart: smoothness first, then what is seen from the train at the 
 
 - The station has its own coordinates: metres along the platforms, metres across, height above the rails. Everything is written in numbers that can be compared with the sources (`plan.ts`), and one place turns them into the world (`site.ts` or `frame.ts`)
 - The point where its coordinates begin is a point of the map, such as a mapped buffer, not the end of a track in the route
-- A station knows the rails, not the ground or the kerbs of the streets around: what stands in a street is a guess, so look at it from above before keeping it
+- A station knows the rails, not the ground or the kerbs of the streets around: what stands in a street is a guess, so look at it from above before keeping it. Plants and the like go in `ground` and take their height from `surface`: a table of heights left a quarter of them in the air
 - Its own character. Do not make it match the others
 - The name can be read from cameras 1 and 2, stopped and rolling in. Real boards often hang along the track and are seen edge-on from a train: let some hang across the platform
 - One small hidden treat, kind and harmless, told only in the pull request

@@ -1,5 +1,5 @@
 import { SCORE } from './config';
-import { leavesCost, timeTo } from './pace';
+import { leavesCosts, timeTo, type LeavesCost } from './pace';
 import type { Train } from './train';
 import { clamp } from './units';
 
@@ -78,38 +78,53 @@ export class Score {
   private standing = 0;
   private sinceEstimate = Infinity;
 
-  /** When each stop is due. Later than planned by what leaves on the rail cost */
-  private readonly due: Due[];
-  /** Whether that is so for the rest of the trip */
-  private leaves = false;
+  /** Seconds given so far for leaves on the rail, what they cost on each stretch once there were any, and how far the train has come */
+  private given = 0;
+  private costs: LeavesCost[] | null = null;
+  private readonly start: number;
+  private furthest: number;
+  /** When the stops made or missed so far were due */
+  private readonly were: number[] = [];
 
   private readonly mass: number;
 
-  constructor(private readonly train: Train, due: Due[]) {
-    this.due = due.map((d) => ({ ...d }));
+  constructor(private readonly train: Train, private readonly due: Due[]) {
+    this.start = this.furthest = train.front;
     this.mass = train.vehicles.reduce((m, u) => m + u.spec.mass, 0);
     this.late = timeTo(train, due[0].mark) - due[0].arrive;
   }
 
-  /** When each stop is due, s from the start */
+  /** When each stop is due, s from the start. What the timetable says, and later where leaves on the rail cost time. */
   get arrivals(): number[] {
-    this.allow();
-    return this.due.map((d) => d.arrive);
+    let more = this.given;
+    return this.due.map((d, i) => {
+      if (i < this.were.length) return this.were[i];
+      more += this.ahead(i);
+      return d.arrive + more;
+    });
   }
 
-  /**
-   * The rail can change at any moment. From then on leaves add what they cost from here, and their end takes off what
-   * they would still have cost. So time is given for what is driven on them, and changing just before a stop gains nothing.
-   */
-  private allow() {
+  /** Seconds that leaves will cost from here to a stop ahead, if they stay, since the stop before it */
+  private ahead(i: number): number {
     const { train, due, stops } = this;
-    const leaves = train.rail === 'leaves';
-    if (leaves === this.leaves || this.result) return;
-    this.leaves = leaves;
-    const left = due.slice(stops.length);
-    const cost = leavesCost(train.route, train.vehicles.map((u) => u.spec), train.front, left.map((d) => d.mark), Math.max(train.speed, 0));
-    left.forEach((d, i) => { d.arrive += leaves ? cost[i] : -cost[i]; });
-    this.sinceEstimate = Infinity;
+    if (train.rail !== 'leaves') return 0;
+    this.costs ??= leavesCosts(train.route, train.vehicles.map((u) => u.spec), this.start, due.map((d) => d.mark));
+    return this.costs[i].left(i === stops.length ? this.furthest : -Infinity);
+  }
+
+  /** When the next stop is due */
+  private get next() { return this.due[this.stops.length].arrive + this.given + this.ahead(this.stops.length); }
+
+  /**
+   * Time is given for leaves metre by metre, for what they really cost there, as the rail can change at any moment:
+   * so nobody gains by leaves that cost them nothing, and no stop is ever due earlier than on dry rail.
+   */
+  private allow(dt: number) {
+    const { train, furthest } = this;
+    this.furthest = Math.max(furthest, train.front);
+    if (train.rail !== 'leaves') return;
+    this.ahead(this.stops.length);
+    this.given += this.costs![this.stops.length].lost(this.furthest, this.furthest - furthest, dt);
   }
 
   /** The score if the rest of the trip goes well and it stops on every mark. */
@@ -136,6 +151,7 @@ export class Score {
 
   /** The train ran past the next stop. `over` is the seconds over the limit so far. */
   miss(time: number, over: number) {
+    this.were.push(this.next);
     this.stops.push({ station: this.due[this.stops.length].station, late: 0, off: null, ...this.stretch(time, over) });
     this.sinceEstimate = Infinity;
   }
@@ -147,7 +163,7 @@ export class Score {
   step(dt: number, time: number, arrived: boolean, wait: number | null = null, over = 0): boolean {
     if (this.result) return false;
     const { train } = this;
-    this.allow();
+    this.allow(dt);
 
     // The motion of the train as a whole. Single cars also get small shocks through the
     // couplers, which the driver can hardly avoid.
@@ -160,18 +176,20 @@ export class Score {
     this.lost += (push * SCORE.pushCost + jerk * SCORE.jerkCost) * dt;
     this.rough = push > 0 || jerk > 0;
 
-    const { station, mark, arrive } = this.due[this.stops.length];
+    const { station, mark } = this.due[this.stops.length];
     this.sinceEstimate += dt;
     if (this.sinceEstimate >= 0.5) {
       this.sinceEstimate = 0;
-      this.late = time + (wait ?? 0) + timeTo(train, mark) - arrive;
+      this.late = time + (wait ?? 0) + timeTo(train, mark) - this.next;
     }
 
     this.standing = arrived && wait === null ? this.standing + dt : 0;
     if (this.standing < SCORE.settle) return false;
     const seconds = time - this.standing;
     this.standing = 0;
-    this.late = seconds - arrive;
+    const due = this.next;
+    this.were.push(due);
+    this.late = seconds - due;
     this.rough = false;
     const off = mark - train.front;
     this.stops.push({ station, late: this.late, off, ...this.stretch(seconds, over) });

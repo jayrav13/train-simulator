@@ -84,12 +84,22 @@ it('estimates the time to a stop as the scripted driver takes it', () => {
 
 describe('leaves on the rail', () => {
   const due = [{ station: 'a', mark: 9000, arrive: 500 }, { station: 'b', mark: 17000, arrive: 1000 }];
-  const fresh = (at = 1000, speed = 0) => {
-    const train = new Train(straightRoute(), CONSIST, at);
-    for (const u of train.vehicles) u.v = speed;
+  const fresh = () => {
+    const train = new Train(straightRoute(), CONSIST, 1000);
     return { train, score: new Score(train, due) };
   };
-  it('adds time at every stop from there on, and none on wet rail', () => {
+  /** The autopilot drives to the first stop, or to where it is told to stop before, with `rail` chosen on the way */
+  const drive = ({ train, score }: ReturnType<typeof fresh>, rail: (train: Train) => Train['rail'], until = 9000) => {
+    const driver = new Driver(train, { mark: until });
+    for (let i = 0; !(train.time > 30 && train.speed < 1e-3); i++) {
+      train.rail = rail(train);
+      driver.update();
+      train.step();
+      if (i % TICK === 0) score.step(DT * TICK, train.time, false);
+    }
+    return score.arrivals;
+  };
+  it('says ahead what they will cost at every stop, and nothing on wet rail', () => {
     const { train, score } = fresh();
     train.rail = 'wet';
     expect(score.arrivals).toEqual([500, 1000]);
@@ -97,32 +107,43 @@ describe('leaves on the rail', () => {
     const [a, b] = score.arrivals;
     expect(a).toBeGreaterThan(505);
     expect(b - 1000).toBeGreaterThan((a - 500) * 1.5);
-    // Asking again adds nothing.
-    expect(score.arrivals).toEqual([a, b]);
-    // And the plan itself stays as it was.
-    expect(due.map((d) => d.arrive)).toEqual([500, 1000]);
-  });
-  it('takes back what was not driven on them', () => {
-    const { train, score } = fresh();
-    for (const rail of ['leaves', 'dry', 'leaves', 'wet'] as const) { train.rail = rail; void score.arrivals; }
-    score.arrivals.forEach((t, i) => expect(t).toBeCloseTo(due[i].arrive, 6));
-  });
-  it('gives next to nothing for a change just before a stop, and keeps what was earned before it', () => {
-    const late = fresh(8950, 5);
-    late.train.rail = 'leaves';
-    expect(late.score.arrivals[0] - 500).toBeLessThan(3);
-
-    const { train, score } = fresh();
-    train.rail = 'leaves';
-    const all = score.arrivals[0] - 500;
-    for (const u of train.vehicles) { u.s += 7950; u.v = 5; }
     train.rail = 'dry';
-    expect(score.arrivals[0] - 500).toBeGreaterThan(all - 3);
-    // The next stretch is not driven on leaves.
-    expect(score.arrivals[1] - 1000).toBeCloseTo(score.arrivals[0] - 500, 6);
+    expect(score.arrivals).toEqual([500, 1000]);
   });
+  it('gives what was lost when the whole way is driven on them', () => {
+    const trip = fresh();
+    trip.train.rail = 'leaves';
+    const [said] = trip.score.arrivals;
+    const [a] = drive(trip, () => 'leaves');
+    expect(a).toBeLessThanOrEqual(said + 1e-6);
+    expect(a - 500).toBeGreaterThan((said - 500) * 0.8);
+  }, 60_000);
+  it('gives next to nothing for changing to them only to brake, as a train that brakes as on dry rail loses nothing', () => {
+    // A driver who does not know of the leaves
+    const trip = fresh();
+    const driver = new Driver(trip.train, { mark: 9000 });
+    for (let i = 0; !(trip.train.time > 30 && trip.train.speed < 1e-3); i++) {
+      trip.train.rail = 'dry';
+      driver.update();
+      trip.train.rail = trip.train.front > 7500 ? 'leaves' : 'dry';
+      trip.train.step();
+      if (i % TICK === 0) trip.score.step(DT * TICK, trip.train.time, false);
+    }
+    trip.train.rail = 'dry';
+    expect(trip.score.arrivals[0] - 500).toBeLessThan(3);
+  }, 60_000);
+  it('never makes a stop due earlier than on dry rail', () => {
+    const trip = fresh();
+    // They begin at speed, and end at a stand between the stations, as at a red signal.
+    drive(trip, (t) => (t.front > 3000 ? 'leaves' : 'dry'), 5000);
+    trip.train.rail = 'dry';
+    const [a, b] = trip.score.arrivals;
+    expect(a).toBeGreaterThanOrEqual(500);
+    expect(b).toBeGreaterThanOrEqual(1000);
+  }, 60_000);
   it('leaves stops alone that were made before', () => {
-    const { train, score } = fresh(8990);
+    const train = new Train(straightRoute(), CONSIST, 8990);
+    const score = new Score(train, due);
     for (let i = 0; i < 100 && !score.stops.length; i++) score.step(0.05, 490 + i * 0.05, true);
     train.rail = 'leaves';
     const [a, b] = score.arrivals;

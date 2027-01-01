@@ -24,7 +24,7 @@ import { stationOf, type Journey } from './network';
 import { prepare, regionOf, REGIONS, type Region } from './regions';
 import { wayOf, type RouteFile } from './route-file';
 import type { RailCondition } from './sim/adhesion';
-import { leavesCost } from './sim/pace';
+import { leavesCosts } from './sim/pace';
 import { trainOf } from './sim/plan';
 import { Clock, RATES, STALL } from './sim/clock';
 import { SCORE } from './sim/config';
@@ -284,8 +284,8 @@ async function main() {
     }
     const { direction, route, trip } = prepare(file, journey);
     const mark = (id: string) => route.data.stations.find((s) => s.id === id)!.mark;
-    const slow = (run?.sim.train.rail ?? rail) === 'leaves' ? leavesCost(route, trainOf(trip.coaches), mark(trip.from), trip.calls.map((c) => mark(c.station))) : [0];
-    return { direction, track: route.data.track, metres: mark(journey.to) - mark(journey.from), schedule: trip.open ? null : trip.calls[trip.calls.length - 1].arrive + slow[slow.length - 1] };
+    const slow = (run?.sim.train.rail ?? rail) === 'leaves' ? leavesCosts(route, trainOf(trip.coaches), mark(trip.from), trip.calls.map((c) => mark(c.station))) : [];
+    return { direction, track: route.data.track, metres: mark(journey.to) - mark(journey.from), schedule: trip.open ? null : trip.calls[trip.calls.length - 1].arrive + slow.reduce((t, c) => t + c.left(-Infinity), 0) };
   }, () => career.look(), drive, (open) => {
     // Without a trip in the address, reloading shows the main menu again.
     history.replaceState(null, '', open ? location.pathname : writeAddress(run!.choice, auto));

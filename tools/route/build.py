@@ -1307,8 +1307,6 @@ def main():
     photo, far, far_grid, exact = wide_view(np.vstack([t["q"] for t in [*tracks.values(), *paths.values()]]), dem)
     (tmp / "photo" / "far.webp").write_bytes(photo)
     (tmp / "far.bin").write_bytes(far)
-    # The map of the line finds water by centimetres.
-    np.save(CACHE / "far_heights.npy", exact)
 
     buildings, slabs, overpasses, halls = [], [], [], []
     clearance = unary_union([line.buffer(2.2) for line in main_lines])
@@ -1619,6 +1617,7 @@ def main():
     }, {kind: {k: points_of(t) for k, t in each.items()} for kind, each in (("tracks", tracks), ("paths", paths)) if each}))
     shutil.rmtree(OUT, ignore_errors=True)
     tmp.rename(OUT)
+    linemap.keep(exact, far_grid)
     print(f"{len(keys)} terrain chunks, {len(buildings)} buildings, {len(platforms)} platforms")
     for f in sorted(p for p in OUT.rglob("*") if p.parent == OUT and p.is_file()):
         print(f"  {f.name} {f.stat().st_size / 1e6:.2f} MB")

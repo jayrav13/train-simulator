@@ -103,12 +103,23 @@ def streets(geometry):
     return [[simple(w, off) for w in one(ways)] for ways, (_, off) in zip(kinds, SIZES)]
 
 
-def far_heights():
-    """The heights of the wide view to the centimetre, as the build kept them: the published ones are coarser."""
-    kept = CACHE / "far_heights.npy"
-    if not kept.exists():
-        raise SystemExit(f"{kept} is missing. Run: npm run route -- {REGION}")
-    return np.load(kept) * 0.01
+KEPT = CACHE / "far_heights.npz"
+GRID = ("x0", "y0", "cell", "nx", "ny")
+
+
+def keep(heights, grid):
+    """Keep the heights of the wide view to the centimetre, as water is found by them and the published ones are coarser.
+    The grid goes with them, as the data in use may come from another build."""
+    np.savez(KEPT, heights=heights, grid=[grid[k] for k in GRID])
+
+
+def far_heights(grid):
+    if not KEPT.exists():
+        raise SystemExit(f"{KEPT.name} of {REGION} is missing. Run: npm run route -- {REGION}")
+    kept = np.load(KEPT)
+    if kept["grid"].tolist() != [grid[k] for k in GRID]:
+        raise SystemExit(f"{KEPT.name} of {REGION} is from a build of another area. Run: npm run route -- {REGION}")
+    return kept["heights"] * 0.01
 
 
 def outlines(wet):
@@ -136,7 +147,7 @@ def outlines(wet):
 
 def water(far):
     """Outlines of the sea, and of salt ponds a little above it where the region has them."""
-    h = far_heights()[::COARSE, ::COARSE]
+    h = far_heights(far)[::COARSE, ::COARSE]
 
     def level(within, least):
         """Cells with neighbours as high as they are, within some metres; a cell counts itself."""

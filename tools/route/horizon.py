@@ -48,11 +48,13 @@ def photo(im, points, x0, y0, x1, y1, quality):
         out = small.filter(ImageFilter.GaussianBlur(by / size / n))
         return out if n == 1 else out.resize(im.size, Image.Resampling.BICUBIC)
 
+    if far.max() <= SOFTER[0][0] * 1000:
+        return webp(im, quality)  # all of it is near
     out = im
     for a, b, by in SOFTER:
         share = np.clip((far / 1000 - a) / (b - a), 0, 1)
         if not share.any():
-            break
+            break  # the land ends before this
         mask = Image.fromarray(np.round(share * 255).astype(np.uint8)[::-1]).resize([n * every for n in far.shape[::-1]], Image.Resampling.BILINEAR)
         # Rows of a picture run from north to south, and its height need not be a multiple.
         out = Image.composite(soft(by), out, mask.crop((0, mask.height - im.height, im.width, mask.height)))

@@ -10,7 +10,7 @@ import type { RouteFile } from '../route-file';
 import type { Simulation } from '../sim/simulation';
 import type { Making } from './geometry';
 import { AT_ONCE as PHOTOS_AT_ONCE, Ground, photosNear } from './ground';
-import { landmarks, type Landmark } from './landmarks';
+import { landmarks, without, type Landmark } from './landmarks';
 import { loadSquare, photoAt, squareAt, type WorldData } from './load';
 import { platforms } from './platforms';
 import { AT_ONCE, Sections, WAIT, type Part } from './sections';
@@ -112,16 +112,9 @@ export class World {
     for (const l of special) if (l.sight) this.sight.add(l.sight);
 
     const { square: size, squares } = file.world;
-    /** A square without what stations made by hand take the place of */
-    const plain = (s: Square): Square => ({
-      ...s,
-      platforms: s.platforms.filter((p) => !special.some((l) => l.replaces?.platform?.(p))),
-      buildings: s.buildings.filter((b) => !special.some((l) => l.replaces?.building?.(b))),
-      tunnels: s.tunnels.filter((t) => !special.some((l) => l.replaces?.tunnel?.(t))),
-    });
     const [stops, houses, bores] = [platforms(file), buildings(ground), tunnels(line.tunnels)];
     const makers = [
-      (s: Square, at: [number, number]) => ground.make(s, at), markings(file), cars(file), bridges(), walls(file), steel(), (s: Square) => bores(plain(s)), (s: Square) => stops(plain(s)), fences, (s: Square) => houses(plain(s)), (s: Square) => trees.make(s),
+      markings(file), cars(file), bridges(), walls(file), steel(), bores, stops, fences, houses, (s: Square) => trees.make(s),
     ];
     this.sections = new Sections([
       ...[...track({ file, line }, ownBuffer), ...wires.stretches, ...buffers({ file, line }, ownBuffer)].map(({ centre, make }) => this.part(
@@ -131,16 +124,21 @@ export class World {
       ...squares.map((entry): Part => {
         const [kx, ky] = entry;
         let square: Square | null = null;
-        /** The same without the buildings that a station made by hand replaces, which must not stand in the way of a camera either */
+        /** The same without what stations made by hand take the place of, which must not stand in the way of a camera either */
+        let plain: Square | null = null;
+        /** And with the tunnels they line themselves, as a camera in there must know of them */
         let solid: Square | null = null;
         const { ground: land, trees: woods, sight, bells } = { ground, trees, sight: this.sight, bells: this.bells };
         const part = this.part(SQUARE_REACH, (x, z) => toSquare(size, entry, x, z), function* () {
-          sight.add(solid = { ...square!, buildings: plain(square!).buildings }, ceiling);
+          plain = without(square!, special);
+          sight.add(solid = { ...plain, tunnels: square!.tunnels }, ceiling);
           for (const c of square!.crossings) {
             const [lx, ly, rx, ry] = c.sections[c.sections.length >> 1];
             if (c.gates.length) bells.set(c, { x: (lx + rx) / 2, y: (ly + ry) / 2 });
           }
-          for (const make of makers) yield* make(square!, [kx, ky]);
+          // The land leaves holes for every tunnel.
+          yield* land.make(square!, [kx, ky]);
+          for (const make of makers) yield* make(plain, [kx, ky]);
         });
         return {
           ...part,
@@ -152,8 +150,8 @@ export class World {
             solid = null;
             for (const c of square.crossings) bells.delete(c);
             land.leave(square);
-            woods.leave(square);
-            square = null;
+            if (plain) woods.leave(plain);
+            square = plain = null;
           },
         };
       }),

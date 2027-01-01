@@ -12,17 +12,18 @@ export const PIER = 1.3;
 export const ENTRANCE = { u: [PLAN.cross[1], PLAN.cross[1] + BAY + PIER] as const, v: -44, top: 17.6 };
 export const TOWER = { u: [86.4, 94.4] as const, v: [-52, -44] as const, shaft: 29.6, clock: 32.3, top: 35, cap: 38.6 };
 
-/** What is solid, for the cameras: outline in station axes, and from which height to which. */
-export const SOLIDS: { p: [number, number][]; z: number; top: number }[] = (() => {
+/** What is solid, for the cameras: outline in station axes, and from which height to which. `roof` is what stands
+ *  over the tracks, with the walls and wings that hang from it: the chase camera goes in below that with the train. */
+export const SOLIDS: { p: [number, number][]; z: number; top: number; roof?: boolean }[] = (() => {
   const box = (u0: number, u1: number, v0: number, v1: number, z: number, top: number) => ({ p: [[u0, v0], [u1, v0], [u1, v1], [u0, v1]] as [number, number][], z, top });
   const { face, end, south, north, wall, cross, wings, rotunda: [cu, cv, half] } = PLAN;
   return [
-    box(face, end, south, north, LEVEL.soffit, LEVEL.ridge),
-    box(face, end, south, south + wall, 10.8, LEVEL.soffit),
-    box(face, end, north - wall, north, 10.8, LEVEL.soffit),
-    box(cross[0], cross[1], wings[0], south + wall, LEVEL.wing, LEVEL.cross),
-    box(cross[0], cross[1], north - wall, wings[1], LEVEL.wing, LEVEL.cross),
-    box(cu - half, cu + half, cv - half, cv + half, LEVEL.cross, LEVEL.sky),
+    { ...box(face, end, south, north, LEVEL.soffit, LEVEL.ridge), roof: true },
+    { ...box(face, end, south, south + wall, 10.8, LEVEL.soffit), roof: true },
+    { ...box(face, end, north - wall, north, 10.8, LEVEL.soffit), roof: true },
+    { ...box(cross[0], cross[1], wings[0], south + wall, LEVEL.wing, LEVEL.cross), roof: true },
+    { ...box(cross[0], cross[1], north - wall, wings[1], LEVEL.wing, LEVEL.cross), roof: true },
+    { ...box(cu - half, cu + half, cv - half, cv + half, LEVEL.cross, LEVEL.sky), roof: true },
     box(ENTRANCE.u[0], ENTRANCE.u[1], ENTRANCE.v, south, LEVEL.ground, ENTRANCE.top),
     box(TOWER.u[0], TOWER.u[1], TOWER.v[0], TOWER.v[1], LEVEL.ground, TOWER.cap),
   ];

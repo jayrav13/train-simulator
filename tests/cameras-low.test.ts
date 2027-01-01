@@ -3,9 +3,11 @@ import { REGIONS } from '../src/regions';
 import { Frame } from '../src/render/landmarks/newark-penn/frame';
 import { close, EAST, H, WEST } from '../src/render/landmarks/newark-penn/plan';
 import { make } from '../src/render/landmarks/new-york-penn';
+import { make as makeSecaucus } from '../src/render/landmarks/secaucus';
+import { LEVEL, PLAN, toLocal } from '../src/render/landmarks/secaucus/site';
 import { Sight, type Place } from '../src/render/sight';
 import { routeFor, type Direction } from '../src/route-file';
-import { JOLT, ride } from './ride';
+import { JOLT, ride, type Look } from './ride';
 import { readRegion } from './world';
 
 /** Those of many things within 60 m of a place, looked for again only when it has moved by 20 m */
@@ -26,9 +28,11 @@ describe.each(REGIONS)('low chase camera on the way through $name', ({ id }) => 
   const { file, line, squares } = readRegion(id);
   const york = id === 'new-jersey' ? make({ file, line } as Parameters<typeof make>[0]) : null;
   const newark = york && new Frame({ file, line });
+  const secaucus = york && makeSecaucus({ file, line } as Parameters<typeof makeSecaucus>[0]).sight!;
   const sight = new Sight();
   for (const s of squares) sight.add({ ...s, buildings: [] }, york?.ceiling);
   if (york) sight.add(york.sight!);
+  if (secaucus) sight.add(secaucus);
   if (newark) {
     const across = Array.from({ length: 31 }, (_, i) => -215 + i * 11);
     sight.add({
@@ -36,7 +40,7 @@ describe.each(REGIONS)('low chase camera on the way through $name', ({ id }) => 
       decks: [{ kind: 'road', depth: H.deck - H.beam, sections: across.map((s) => [...newark.route(s, WEST(s), 0).slice(0, 2), ...newark.route(s, EAST(s), 0).slice(0, 2), newark.route(s, 0, H.deck)[2]] as [number, number, number, number, number]) }],
     });
   }
-  const slim = [...(york?.sight?.close ?? []), ...(newark ? close(newark) : [])];
+  const slim = [...(york?.sight?.close ?? []), ...(newark ? close(newark) : []), ...(secaucus?.close ?? [])];
   const bores = squares.flatMap((s) => s.tunnels).filter((t) => !t.hall).flatMap((t) => t.sections.slice(1).map((b, i) => [t.sections[i], b]));
 
   const [slimNear, boresNear] = [nearby(slim, (c) => c.from), nearby(bores, ([a]) => a)];
@@ -61,13 +65,19 @@ describe.each(REGIONS)('low chase camera on the way through $name', ({ id }) => 
     return Infinity;
   };
 
+  /** Room below the building at Secaucus, for a place in it or above it, m */
+  const toCeiling = ([x, y, z]: Place) => {
+    const [u, v] = toLocal(x, y);
+    return secaucus && u > PLAN.face && u < PLAN.end && v > PLAN.south && v < PLAN.north ? LEVEL.soffit - z : Infinity;
+  };
+
   const rides = (['north', 'south'] as Direction[]).flatMap((way) => {
     const route = routeFor(file, way);
     const main = file.tracks[file.main];
     const mouths = line.tunnels.flat().map((s) => Math.round(s / file.step)).filter((i) => i * file.step < route.length - 20 && i < main.x.length)
       .map((i) => route.locate([[main.x[i], main.y[i]]])[0]).map((s) => ['a tunnel mouth', s - 200, s + 200] as const);
     const halt = (name: string) => route.data.stations.find((st) => st.name.startsWith(name))!.mark;
-    const stations = york ? [['Newark Penn', halt('Newark Penn') - 350, halt('Newark Penn') + 350], ['New York Penn', ...(way === 'north' ? [halt('New York') - 1300, halt('New York')] : [halt('New York'), halt('New York') + 1300])]] as const : [];
+    const stations = york ? [['Newark Penn', halt('Newark Penn') - 350, halt('Newark Penn') + 350], ['Secaucus', halt('Secaucus') - 450, halt('Secaucus') + 450], ['New York Penn', ...(way === 'north' ? [halt('New York') - 1300, halt('New York')] : [halt('New York'), halt('New York') + 1300])]] as const : [];
     return [...stations, ...mouths].flatMap(([name, from, to]) => [1, -1].map((sign) => ({ way, name, route, from: Math.max(from, 40), to: Math.min(to, route.length - 5), sign, does: sign > 0 ? 'running' : 'backing up' })));
   });
 
@@ -76,13 +86,20 @@ describe.each(REGIONS)('low chase camera on the way through $name', ({ id }) => 
     const limit = Math.max(route.limitAt((from + to) / 2) * 0.44704, 8);
     // Slowly only from where a trip starts: that takes the most pictures.
     const faults: string[] = [];
-    for (const [yaw, speed] of [[0.35, 5], [0.35, limit], [-0.35, limit], ...(name === 'a tunnel mouth' ? [] : [[2.8, limit]])]) {
+    const views: [Look, number][] = [[{ yaw: 0.35 }, 5], [{ yaw: 0.35 }, limit], [{ yaw: -0.35 }, limit]];
+    if (name !== 'a tunnel mouth') views.push([{ yaw: 2.8 }, limit]);
+    // Below a building it goes in from everywhere, also from high up, as the train would be hidden for long.
+    if (name === 'Secaucus') views.push(...[{ yaw: 0.35, distance: 60 }, { yaw: 1.4, pitch: 0.6 }, { yaw: -1.4, pitch: 0.6 }, { yaw: 0.35, pitch: 1.2, distance: 60 }].map((look): [Look, number] => [look, limit]));
+    for (const [look, speed] of views) {
       let [last, step]: (number[] | null)[] = [null, null];
-      for (const { front, low, eye, focus } of ride(route, sight, sign > 0 ? from : to, sign > 0 ? to : from, sign * speed, { yaw })) {
-        const fault = (what: string, size: number) => faults.push(`${what} ${size.toFixed(2)}, yaw ${yaw}, ${speed.toFixed(0)} m/s, ${front.toFixed(0)}`);
+      for (const { front, low, eye, focus } of ride(route, sight, sign > 0 ? from : to, sign > 0 ? to : from, sign * speed, look)) {
+        const fault = (what: string, size: number) => faults.push(`${what} ${size.toFixed(2)}, view ${Object.values(look).join(' ')}, ${speed.toFixed(0)} m/s, ${front.toFixed(0)}`);
         const [column, wall] = [toColumn([...eye]), toWall([...eye])];
         if (!(column > CORNER)) fault('column', column);
         if (!(wall > CORNER)) fault('wall', wall);
+        const ceiling = toCeiling([...eye]);
+        if (!(ceiling > CORNER)) fault('ceiling', ceiling);
+        if (name === 'Secaucus' && !sight.clear([...focus], [...eye])) fault('train hidden', Math.hypot(...eye.map((v, i) => v - focus[i])));
         // On its way up or down it moves with the view of the player, which cameras-line.test.ts is about.
         if (low < 1) { [last, step] = [null, null]; continue; }
         const beside = [0, 1, 2].map((i) => eye[i] - focus[i]);

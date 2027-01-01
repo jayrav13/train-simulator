@@ -11,6 +11,8 @@ type Solid = Pick<Building, 'p' | 'z' | 'top'>;
 const PARAPET = 1.5;
 /** A view this far above a tunnel sees the hill from outside, m */
 const HILL = 40;
+/** A building over the line hides the train from above, however high the view: this is above all that are not an overview, m */
+const ROOF = 130;
 /** Top of a tunnel above the rails, m, as in tunnels.ts */
 const CROWN = 7.2;
 /** An arch or lift span as a box around its bars: wider than their middles, below the rails, and above its top, m */
@@ -18,7 +20,9 @@ const [BARS, SILL, CAP] = [0.6, 2, 2.8];
 /** The towers of a lift span stand this far beyond its ends, m, as in steel.ts */
 const TOWERS = 9.4;
 
-interface Obstacles { buildings: Solid[]; decks: (Pick<Deck, 'depth' | 'sections'> & { kind?: Deck['kind'] })[]; blocks: Square['blocks']; tunnels?: Tunnel[]; steel?: Steel[]; close?: Close[] }
+/** A deck the chase camera goes under. `roof`: part of a building over the line, where it goes in also from high up, as the train would be hidden for long. Only an overview passes over. */
+type Over = Pick<Deck, 'depth' | 'sections'> & { kind?: Deck['kind']; roof?: boolean };
+interface Obstacles { buildings: Solid[]; decks: Over[]; blocks: Square['blocks']; tunnels?: Tunnel[]; steel?: Steel[]; close?: Close[] }
 
 /**
  * Something slim that stands or hangs close beside a track, such as a column or the girder of a platform above:
@@ -68,7 +72,7 @@ const parted = (walls: Box[], bridges: Box[], close: Close[] = []): Whole => {
 };
 const near = (s: Bounds, x: number, y: number, reach: number) => s.x0 <= x + reach && s.x1 >= x - reach && s.y0 <= y + reach && s.y1 >= y - reach;
 
-type Box = { b: Solid; x0: number; x1: number; y0: number; y1: number; bridge: boolean; /** The middle of a piece of tunnel, from one end to the other */ bore?: [x: number, y: number, toX: number, toY: number]; hall?: boolean; open?: boolean };
+type Box = { b: Solid; x0: number; x1: number; y0: number; y1: number; bridge: boolean; /** The middle of a piece of tunnel, from one end to the other */ bore?: [x: number, y: number, toX: number, toY: number]; hall?: boolean; open?: boolean; roof?: boolean };
 
 /** Finds whether buildings or bridges stand between two places. */
 export class Sight {
@@ -88,11 +92,11 @@ export class Sight {
   /** `crown` gives the height of a hall's ceiling above the rails where it is not that of a tunnel. */
   add(square: Obstacles, crown?: (t: Tunnel) => number | undefined) {
     const { buildings, decks, blocks, tunnels = [], steel = [], close = [] } = square;
-    const spans = (some: Obstacles['decks']) => some.flatMap(({ depth, sections }) => sections.slice(1).map((b, i): Solid => {
+    const spans = (some: Obstacles['decks']) => some.flatMap(({ depth, sections, roof }) => sections.slice(1).map((b, i): Solid & Pick<Box, 'roof'> => {
       const a = sections[i];
       return {
         p: [[a[0], a[1]], [a[2], a[3]], [b[2], b[3]], [b[0], b[1]]],
-        z: Math.min(a[4], b[4]) - depth, top: Math.max(a[4], b[4]) + PARAPET,
+        z: Math.min(a[4], b[4]) - depth, top: Math.max(a[4], b[4]) + (roof ? ROOF : PARAPET), roof,
       };
     }));
     // Bridge piers and abutments: a box turned by an angle.
@@ -130,7 +134,8 @@ export class Sight {
     }));
     // A rail bridge carries the tracks, so the chase camera is never under one.
     this.groups.set(square, parted([...buildings, ...spans(decks.filter((d) => d.kind === 'rail'))].map(box(false)), [
-      ...[...spans(decks.filter((d) => d.kind !== 'rail')), ...piers].map(box(true)),
+      ...spans(decks.filter((d) => d.kind !== 'rail')).map((b) => ({ ...box(true)(b), roof: b.roof })),
+      ...piers.map(box(true)),
       // One sees between the bars, so they only matter to `duck`.
       ...frames.map((b) => ({ ...box(true)(b), open: true })),
       ...hills.map((h) => ({ ...box(true)(h), bore: h.bore, hall: h.hall })),
@@ -212,10 +217,10 @@ export class Sight {
   /**
    * How far the chase camera must have come down for the bridges around it, 0 to 1. It is 1 while a bridge
    * is in the way of either view, and falls off with how far the train is from where that begins or ends.
-   * `forward` is the way the train faces. With `over`, bridges well below the camera are passed over.
+   * `forward` is the way the train faces. With `over`, bridges well below the camera are passed over, and a building over the line only by an overview.
    * `through` says where the train runs through the steel bridge with some outline, in metres of track ahead of the
    * focus, or nothing for one on another track. Steel is minded by that alone: it never enters the view from the
-   * side where the track curves away. Without `through`, no steel is minded.
+   * side where the track curves away. Without `through`, as for an overview, no steel is minded.
    */
   duck(focus: Place, forward: [number, number], wanted: Offset, low: Offset, over: boolean, through?: (outline: Solid['p']) => [from: number, to: number] | null): number {
     const far = Math.max(Math.hypot(wanted[0], wanted[1]), Math.hypot(low[0], low[1])) + AROUND;
@@ -232,7 +237,7 @@ export class Sight {
         // Under the ceiling of a tunnel or hall there is nothing beside the walls to look in from, however high it is.
         const part = s.bore || s.hall ? 1 : Math.min(1, Math.max(height, focus[2]) + 1.6 - z, top - focus[2]);
         // Nor can it ask for more than it counts.
-        if (part <= Math.max(most, 0) || (over && height > top + 1)) continue;
+        if (part <= Math.max(most, 0) || (over && (s.roof ? !through : height > top + 1))) continue;
         // What is so far off that it could not add to what is there already is passed over before the arithmetic.
         if (!s.open && most > 0 && !near(s, focus[0], focus[1], far + ASIDE + ramp * (1 - most / part))) continue;
         const span = s.open ? through?.(s.b.p) : undefined;

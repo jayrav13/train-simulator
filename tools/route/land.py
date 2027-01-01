@@ -43,6 +43,7 @@ KERB = 11.0  # a sidewalk this close to the middle of a street belongs to it, m
 WALLED = 120.0  # further from a track no walls are made between streets, m
 LOW = (0.3, 0.5)  # and the same between two streets that lie side by side, m
 UNDER = 0.25  # walls stand a little above the land behind them, but below a bridge that goes on from there they end this much lower, m
+EDGE = 0.3  # the land stays low this far beyond the edge of a platform, m
 SLOPE = 1.5  # the steepest that land is made to rise or fall beside a track
 
 
@@ -370,8 +371,9 @@ class Beds:
                     lower.setdefault(i, []).append(outlines[j])
                 mine.setdefault(i, []).append(self.pieces[i].buffer(self.half[i] + VERGE, cap_style="flat")
                                               .intersection(self.pieces[j].buffer(self.half[j] + NARROW + 1)).difference(unary_union(own)))
-        # No part of the upper street may lie on any of the lower ones.
-        out += [unary_union(some).difference(unary_union(lower.get(i, []))) for i, some in mine.items()]
+        # No part of the upper street may lie on any of the lower ones, nor a step stand beside a level crossing.
+        level = [c.buffer(BANK) for c in crossed]
+        out += [unary_union(some).difference(unary_union([*lower.get(i, []), *level])) for i, some in mine.items()]
         return out
 
     def __call__(self, p, z, upper=False):
@@ -459,11 +461,12 @@ class Streets:
     """Streets beside and below a raised line. They stay as high as they are in their middle, and where the bank of the
     line would cover them the land is cut along their edge, for a wall to stand there."""
 
-    def __init__(self, ways, geometry, lines, spans, dem, nearest, trenches, ends, skip, beds, natural):
+    def __init__(self, ways, geometry, lines, spans, dem, nearest, trenches, ends, skip, beds, natural, platforms):
         """`spans` are the middle of the bridges of the line, `nearest` gives for places the distance to a track in the open,
         and the height of its rails. `trenches` are the tracks beside higher ones, whose walls are made here too,
         as are those at the `ends` of bridges. `skip` tells which places lie at a station made by hand. `beds` are the land
-        below the streets, which is cut too where one lies close above a track or another street, and `natural` the land without them."""
+        below the streets, which is cut too where one lies close above a track or another street, and `natural` the land without them.
+        None of them raises the land at `platforms`: where one would, it is cut along the edge of the platform, and a wall stands at its back."""
         self.beds, self.natural, self.high, self.skip = beds, natural, [], skip
         self.nearest, self.trenches, self.ends = nearest, trenches, ends
         near = unary_union([line.buffer(REACH) for line in lines])
@@ -494,12 +497,18 @@ class Streets:
                 heights.append(gaussian_filter1d(z, 2, mode="nearest")[own])
                 walks.append(np.full(len(heights[-1]), s[0] == streets.PATH))
             areas.append(line.intersection(near).buffer(s[1] / 2 + VERGE, cap_style="round" if s[0] == streets.ROAD else "flat"))
+        self.platforms = unary_union([g.buffer(EDGE) for g in platforms])
+        self.clear = unary_union([self.platforms, *[line.buffer(ROOM) for line in lines]])
+        self.stand, self.stands = shapely.MultiPolygon(), []
         self.parts, self.walled = np.array([*trenches.parts, *self.abut([])]), []
         self.middle = None
         self.carried = unary_union([s.buffer(ROOM + 1.5, cap_style="flat") for s in spans])
         self.tree = STRtree(self.parts)
         self.ledges(lines, ways, geometry)
+        self.stands = self.spared(platforms)
         if not areas:
+            self.parts = np.array([*self.parts, *self.stands])
+            self.tree = STRtree(self.parts)
             return
         self.middle, self.level, walks = cKDTree(np.vstack(places)), np.concatenate(heights), np.concatenate(walks)
         # A sidewalk is often on a ledge above the street where that goes below the line, with no room here for a bank between them.
@@ -509,10 +518,10 @@ class Streets:
             self.level[walks] = np.where(d < KERB, np.minimum(self.level[walks], self.level[~walks][i]), self.level[walks])
         keep = unary_union([line.buffer(ROOM) for line in lines]).difference(self.carried)
         # Strips between a street and its sidewalk go with them.
-        whole = unary_union(areas).buffer(1.5).buffer(-1.5).intersection(near).difference(unary_union([keep, *trenches.parts])).simplify(0.15)
+        whole = unary_union(areas).buffer(1.5).buffer(-1.5).intersection(near).difference(unary_union([keep, *trenches.parts, *self.stands])).simplify(0.15)
         whole = whole.difference(unary_union(self.high)).buffer(-0.05).buffer(0.05)
         own = [p for p in shapely.get_parts(whole) if p.geom_type == "Polygon" and p.area > 4]
-        self.parts = np.array([*trenches.parts, *own, *self.abut(own)])
+        self.parts = np.array([*trenches.parts, *own, *self.stands, *self.abut([*own, *self.stands])])
         self.tree = STRtree(self.parts)
 
     def ledges(self, lines, ways, geometry):
@@ -521,9 +530,32 @@ class Streets:
                    for g in [LineString(geometry(w))] if g.intersects(tracks) for m in [g.intersection(tracks)] for c in getattr(m, "geoms", [m])]
         found = [g for g in self.beds.ledges(lines, crossed) if not g.is_empty]
         if found:
-            whole = unary_union(found).difference(unary_union(self.parts)).buffer(-0.2).buffer(0.2).simplify(0.1)
+            # Nor does one kept high between two streets reach on to a track or a platform.
+            whole = unary_union(found).difference(unary_union([self.clear, *self.parts])).buffer(-0.2).buffer(0.2).simplify(0.1)
             self.high = [p for p in shapely.get_parts(whole) if p.geom_type == "Polygon" and p.area > 4]
         self.ledge = STRtree(self.high)
+
+    def spared(self, platforms):
+        """The parts of platforms that the bed of a street, or the slope from it, would reach over."""
+        if self.beds.pieces is None or not platforms:
+            return []
+        found = []
+        for g in platforms:
+            if not len(self.beds.tree.query(g, predicate="intersects")):
+                continue
+            edge = shapely.get_coordinates(shapely.segmentize(g.buffer(EDGE).exterior, SAMPLE))
+            a, b = edge.min(0), edge.max(0)
+            p = np.stack(np.meshgrid(*(np.arange(u, v, SAMPLE) for u, v in zip(a, b))), -1).reshape(-1, 2)
+            p = np.vstack([edge, p[shapely.contains_xy(g, *p.T)]])
+            z = self.natural(*p.T)
+            over = self.beds(p, z) - z > STEP
+            if over.any():
+                found.append(unary_union(shapely.buffer(shapely.points(p[over]), 5).tolist()).intersection(g.buffer(EDGE)))
+        whole = unary_union(found).difference(unary_union(self.trenches.parts)).buffer(-0.05).buffer(0.05).simplify(0.05)
+        out = [p for p in shapely.get_parts(whole) if p.geom_type == "Polygon" and p.area > 1]
+        self.stand = unary_union(out).buffer(0.02)
+        prepare(self.stand)
+        return out
 
     def abut(self, streets):
         """What is left low at the ends of bridges, beside the streets and trenches there."""
@@ -551,6 +583,10 @@ class Streets:
     def low(self, p, bank):
         """Height of a street, or of the floor of a trench, at places where the bank is this high."""
         bank, at_end = self.dug(p, bank)
+        on = shapely.contains_xy(self.stand, *p.T)
+        if on.any():
+            bank = bank.copy()
+            bank[on] = np.minimum(bank[on], self.natural(*p[on].T))
         if self.middle is None:
             return bank
         d, rail = self.nearest(p)
@@ -558,7 +594,7 @@ class Streets:
         part = beneath(d, rail - own)
         # With a bed below the street, the bank there is already as much lower as it should be where the cut begins and ends.
         part = np.where(self.skip(p), part, np.minimum(4 * part, 1))
-        deep = np.where(at_end | shapely.contains_xy(self.trenches.area, *p.T), 0, np.maximum(part * (bank - own), 0))
+        deep = np.where(at_end | on | shapely.contains_xy(self.trenches.area, *p.T), 0, np.maximum(part * (bank - own), 0))
         # Not for every unevenness beside a street.
         return bank - deep * np.clip((deep - 0.05) / 0.1, 0, 1)
 
@@ -669,7 +705,7 @@ class Streets:
                 turned = shapely.contains_xy(own, *((ends[:, :2] + ends[:, 2:]) / 2 + left * 0.01).T) == (own is raised)
                 self.walled.append(ends.reshape(-1, 2))
                 if own is raised:
-                    top = top - UNDER * shapely.contains_xy(decks, *ends.reshape(-1, 2).T)
+                    top = np.maximum(top - UNDER * shapely.contains_xy(decks, *ends.reshape(-1, 2).T), np.minimum(top, foot))
                 sides = np.hstack([ends.reshape(-1, 2), foot[:, None], top[:, None]]).reshape(-1, 2, 4)
                 sides[turned] = sides[turned][:, ::-1]
                 for s in sides:

@@ -1455,7 +1455,7 @@ def main():
         return np.where(in_tunnel(p), np.inf, d), all_z[~inside][i]
     at_hand = lambda p: by_hand(q, ref_tree.query(p)[1] * STEP)
     beds = land.Beds(ways, geometry, main_lines, dem, nearest_open, is_fine, lambda p: at_hand(p).astype(float))
-    low_streets = land.Streets(ways, geometry, lines, carried, dem, nearest_open, levels, land.Abutments(laid, all_bridge, dem, at_hand(every)), at_hand, beds, beside_track)
+    low_streets = land.Streets(ways, geometry, lines, carried, dem, nearest_open, levels, land.Abutments(laid, all_bridge, dem, at_hand(every)), at_hand, beds, beside_track, in_open)
     with ThreadPoolExecutor() as ex:
         heights = dict(zip(keys, ex.map(chunk, keys)))
 

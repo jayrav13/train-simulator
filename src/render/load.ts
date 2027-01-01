@@ -37,8 +37,11 @@ export class Base {
   /** `progress` is told the share downloaded from now on, 0 to 1. */
   watch(progress: (share: number) => void) { this.tell = progress; }
 
-  /** Nobody wants it any more. */
-  stop() { this.ending.abort(); }
+  /** Nobody wants it any more, nor to hear how far it is. */
+  stop() {
+    this.tell = () => {};
+    this.ending.abort();
+  }
 }
 
 /** What the world is made from. The photo of the far land is by far the largest file and may still be on its way; once it is here, `next` begins to come. */

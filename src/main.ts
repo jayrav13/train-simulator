@@ -97,7 +97,10 @@ async function main() {
     const mine: Soon = { region, base: null };
     soon = mine;
     // If anything fails here, starting the trip tries again and says why.
-    const failed = () => { if (soon === mine) soon = null; };
+    const failed = () => {
+      mine.base?.stop(); // what is still coming would have no taker
+      if (soon === mine) soon = null;
+    };
     fetchRoute(region).then((file) => {
       if (soon !== mine) return;
       mine.base = new Base(region, file);
@@ -166,12 +169,18 @@ async function main() {
     const file = await fetchRoute(region.id);
     const base = soon?.base ?? new Base(region.id, file);
     soon = null; // from here on it is not broken off
-    const [data, both] = await Promise.all([
-      loadWorld(file, base, (share) => void loading.step('Downloading', share * 0.5), () => firstFiles(region.id, file, startOf(file, choice).from)),
-      fetchModels(),
-    ]);
-    models = both;
-    const world = await World.create(data, renderer, (o) => picture.compile(o, scene, camera));
+    const make = async () => {
+      const [data, both] = await Promise.all([
+        loadWorld(file, base, (share) => void loading.step('Downloading', share * 0.5), () => firstFiles(region.id, file, startOf(file, choice).from)),
+        fetchModels(),
+      ]);
+      models = both;
+      return { data, world: await World.create(data, renderer, (o) => picture.compile(o, scene, camera)) };
+    };
+    const { data, world } = await make().catch((e: unknown) => {
+      base.stop(); // or a file that is still coming would write over the reason
+      throw e;
+    });
     scene.add(world.group);
     world.resize(renderer.domElement.height);
     const { supports, sides, under } = data.line;

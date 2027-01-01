@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { REGIONS } from '../src/regions';
 import { Cameras } from '../src/render/cameras';
 import { catenary } from '../src/render/catenary';
+import { without } from '../src/render/landmarks';
 import { make } from '../src/render/landmarks/new-york-penn';
+import { make as makeDiridon } from '../src/render/landmarks/san-jose-diridon';
 import { poleBefore, sees, Sight } from '../src/render/sight';
 import { Tracks } from '../src/render/signal-place';
 import { at, type TrainView } from '../src/render/train-view';
@@ -17,11 +19,13 @@ afterEach(() => { vi.unstubAllGlobals(); });
 describe.each(REGIONS)('cameras at every stop of $name', ({ id }) => {
   const { file, line, squares } = readRegion(id);
   const york = id === 'new-jersey' ? make({ file, line } as Parameters<typeof make>[0]) : null;
+  const diridon = id === 'bay-area' ? makeDiridon({ file, line } as Parameters<typeof makeDiridon>[0]) : null;
   const sight = new Sight();
-  for (const s of squares) sight.add(s, york?.ceiling);
+  for (const s of squares) sight.add(diridon ? without(s, [diridon]) : s, york?.ceiling);
   if (york) sight.add(york.sight!);
+  if (diridon) sight.add(diridon.sight!);
   const tracks = new Tracks([...Object.values(file.tracks), ...line.sides]);
-  const { poles } = catenary({ file, line });
+  const poles = [...catenary({ file, line }, diridon?.roofs).poles, ...(diridon?.poles ?? [])];
 
   /** A camera beside a train, and a step to the next picture with the train somewhere at some speed */
   function beside(way: Direction) {
@@ -131,7 +135,7 @@ describe.each(REGIONS)('cameras at every stop of $name', ({ id }) => {
     }
     expect(faults).toEqual([]);
     expect(turned.length).toBeGreaterThan(0);
-    // Where poles stand on both sides, or a building, the view stays as it is.
-    expect(left.length, left.join(', ')).toBeLessThan(3);
+    // Where poles stand on both sides, or a building, the view stays as it is. San Jose going north is one: the pole is behind the locomotive there, and hides nothing.
+    expect(left.filter((name) => !(way === 'north' && name === 'San Jose Diridon')).length, left.join(', ')).toBeLessThan(3);
   });
 });

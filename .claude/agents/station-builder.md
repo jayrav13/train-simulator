@@ -38,6 +38,8 @@ Build, take pictures from every place a player can be, look at them as someone w
 For pictures: the train ahead stands at the platform of a terminal, so take it away before a jump there (`sim.world.traffic = null`), or the camera is inside it. A camera placed by hand beyond the end of the route shows black. Saving a file reloads the page: change nothing while a run takes pictures.
 
 - Shapes for what is large and near, drawn pictures for what is flat or far
+- A way down to a subway can only go as deep as the land, about 0.8 m below a low platform: dark floor and walls towards its end make it look deep (`ways` in `san-jose-diridon/ground.ts`)
+- Nothing hangs or stands where a column is: ask for the middle between two columns (`free` in `san-jose-diridon/sheds.ts`), rather than write places down
 - Wear makes it real: soot, stains, patched paint, a few lamps out or of another colour
 - Nothing within 1.7 m of the middle of any track from platform height up, and wires keep their height. `tests/station-clearance.test.ts` looks at the finished shapes of every station in `src/render/landmarks/index.ts`, also a new one: run it often, and write no other test for this. Stops, signals and timetable are not touched
 
@@ -45,6 +47,7 @@ For pictures: the train ahead stands at the platform of a terminal, so take it a
 
 - No downloads: every surface, sign and poster is drawn in the browser when first needed. Small pictures that repeat, 128 to 512 pixels, and one sheet for all signs
 - Light worked out once and stored in the corners of shapes, not real lamps. `Kit` takes a function for it (`shade`, see `22nd-street/site.ts`): most of the mood below a roof or a freeway comes from it, and `depth` does the same for trains and ballast
+- One picture does for two things: a colour given to `Kit` may have parts above 1 (`new THREE.Color(0.8, 2.1, 3)`), which turns red sheet into grey or tiles into shingles
 - One shape copied for benches, lamps and bins. What stands still and shares a material is one shape
 - Large parts are there from 3 to 4 km, furniture from 1.5 km, moving things run from 700 m
 - Every step of building below 4 ms, one picture drawn in a step (`stepwise` in `src/render/geometry.ts`). Reading a picture of 1024 pixels back to make it grainy (`getImageData`) took 6 ms alone: draw small specks instead

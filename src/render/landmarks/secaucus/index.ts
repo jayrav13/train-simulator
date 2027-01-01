@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Landmark } from '..';
 import { stepwise, type Making } from '../../geometry';
 import type { WorldData } from '../../load';
-import { furniture } from './furniture';
+import { close, furniture } from './furniture';
 import { greeter } from './greeting';
 import { lookOf, type Look } from './look';
 import { CLOCKS, shell, SOLIDS } from './shell';
@@ -62,7 +62,16 @@ export function make(data: WorldData): Landmark {
         return u > -12 && u < 299 && v > -70 && v < 80 && !(b.kind === 'roof' && b.p.length > 20);
       },
     },
-    sight: { buildings: SOLIDS.map(({ p, z, top }) => ({ p: p.map(([u, v]) => toRoute(u, v)), z, top })), decks: [], blocks: [] },
+    sight: {
+      buildings: SOLIDS.filter((b) => !b.roof).map(({ p, z, top }) => ({ p: p.map(([u, v]) => toRoute(u, v)), z, top })),
+      // The chase view goes in below the building with the train, as under a bridge, and not to the other side for its walls.
+      decks: SOLIDS.filter((b) => b.roof).map(({ p, z, top }) => {
+        const [a, b, c, d] = p.map(([u, v]) => toRoute(u, v));
+        return { kind: 'road', depth: top - z, sections: [[...a, ...d, top], [...b, ...c, top]], roof: true };
+      }),
+      blocks: [],
+      close: close(tracks),
+    },
     parts: [
       part(4000, (l) => shell(l, height(150))), part(3000, (l) => upper(l, tracks)), part(1500, (l) => furniture(l, tracks)), part(1500, clocks),
     ],

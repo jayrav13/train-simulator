@@ -603,6 +603,8 @@ async function main() {
         get train() { return run!.sim.train; },
         fit: misfits,
         cameras, cab, sounds, lineMap, renderer, camera, scene, picture, sky, still,
+        /** Whether all that can be seen from the camera has loaded, which it has not for a while after `skip` */
+        get whole() { return !loading.open && place!.world.whole(camera.position); },
         /**
          * Let the scripted driver finish the trip while timing every frame, including the graphics
          * card's work, which the browser's own frame rate hides. Runs `rate` times faster than life,

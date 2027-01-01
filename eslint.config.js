@@ -5,7 +5,7 @@ export default tseslint.config(
   { ignores: ['.claude', 'history', 'dist', 'node_modules', '.cache', 'tools/route/.venv', 'public'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
-  { files: ['tools/**/*.mjs'], languageOptions: { globals: { process: 'readonly', console: 'readonly' } } },
+  { files: ['tools/**/*.mjs', 'tests/**/*.mjs'], languageOptions: { globals: { process: 'readonly', console: 'readonly', Buffer: 'readonly', URL: 'readonly', setTimeout: 'readonly', clearTimeout: 'readonly', fetch: 'readonly', AbortController: 'readonly', AbortSignal: 'readonly' } } },
   {
     // The simulation must stay deterministic and runnable without a browser.
     files: ['src/sim/**/*.ts'],

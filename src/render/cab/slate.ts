@@ -154,7 +154,7 @@ export function show(slate: Slate, r: Readings) {
   const words = r.aspect.split(' ');
   // Two words are written one below the other.
   const [first, second] = [words.slice(0, -1).join(' ') || words[0], words.length > 1 ? words[words.length - 1] : ''];
-  // Lit words on black with a lamp beside them, as on the real one
+  // Lit words on black with a lamp beside them: a field in full colour looked like a toy
   slate.piece('signal', 27, 28, 26, 26, SPOTS.dot, color);
   if (second) {
     slate.text('signal', first, 44, 28, Math.min(34, 228 / first.length), color);

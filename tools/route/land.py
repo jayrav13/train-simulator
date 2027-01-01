@@ -37,9 +37,11 @@ EVEN = 5.0  # unevenness along a bed is smoothed out over about this distance, m
 SHOULDER = 4.0  # beside a street up to which the land is as high as the street, where the ground has its finer grid, m
 FOOT = 9.0  # and from where it is as the survey has it, m
 LEDGE = 12.0  # a street this close above a track, from its edge to the middle of the track, may need a wall, m
-NARROW = 8.0  # and so may one this close above another street, from edge to edge, m
+NARROW = 12.0  # and so may one this close above another street, from edge to edge, m
 DROP = (0.6, 1.0)  # how much higher it has to be for a wall to begin, and to stand in full, m
-LOW = (0.25, 0.45)  # and the same between two streets that lie side by side, m
+KERB = 11.0  # a sidewalk this close to the middle of a street belongs to it, m
+WALLED = 120.0  # further from a track no walls are made between streets, m
+LOW = (0.3, 0.5)  # and the same between two streets that lie side by side, m
 UNDER = 0.25  # walls stand a little above the land behind them, but below a bridge that goes on from there they end this much lower, m
 SLOPE = 1.5  # the steepest that land is made to rise or fall beside a track
 
@@ -260,7 +262,8 @@ class Beds:
         for (_, _, s), run in zip(own, runs):
             wide[run] = np.maximum(wide[run], s[1] / 2)
         over = np.maximum(z - (rail - BELOW + SLOPE * np.maximum(d - wide - ROOM, 0)), 0)
-        z -= over * (1 - np.clip((over - DROP[0]) / (DROP[1] - DROP[0]), 0, 1))
+        first, full = steps(d - wide - ROOM)
+        z -= over * (1 - np.clip((over - first) / (full - first), 0, 1))
         # Even along each street, and the same wherever streets meet.
         n = len(z)
         pull = EVEN ** 2 / long
@@ -337,20 +340,23 @@ class Beds:
         found = []
         for i in close:
             d, rail = self.nearest(shapely.get_coordinates(along[i]))
-            if ((levels[i] - rail + BELOW > DROP[0]) & (d < self.half[i] + LEDGE)).any():
+            # Also without a wall, where a steep bank begins right at the edge.
+            gap = d - self.half[i] - ROOM
+            if ((levels[i] - rail + BELOW - SLOPE * np.maximum(gap - 3, 0) > steps(gap)[0]) & (gap < LEDGE - ROOM)).any():
                 found.append(self.pieces[i].buffer(self.half[i] + VERGE, cap_style="flat"))
         if found:
             beside = unary_union([line.buffer(LEDGE + 2) for line in lines])
             keep = unary_union([line.buffer(ROOM) for line in lines] + [c.buffer(BANK) for c in crossed])
             out.append(unary_union(found).buffer(1).buffer(-1).intersection(beside).difference(keep))
         outlines = shapely.buffer(self.pieces, self.half, cap_style="flat")
+        seen = shapely.dwithin(self.pieces, tracks, WALLED)
         for i, j in STRtree(self.pieces).query(shapely.buffer(self.pieces, self.half + NARROW), predicate="intersects").T:
             gap = self.half[i] + self.half[j] + NARROW
-            if i == j or self.pieces[i].distance(self.pieces[j]) > gap:
+            if i == j or not seen[i] or self.pieces[i].distance(self.pieces[j]) > gap:
                 continue
             v = shapely.line_locate_point(self.pieces[j], along[i])
             far = shapely.distance(self.pieces[j], along[i])
-            if ((far < gap) & (levels[i] - np.interp(self.jump[j] + v, self.chain, self.heights) > steps(far - gap + NARROW)[0])).any():
+            if ((far < gap) & (levels[i] - np.interp(self.jump[j] + v, self.chain, self.heights) > fall(far - gap + NARROW)[0])).any():
                 lower = unary_union([outlines[k] for k in (j - 1, j, j + 1) if 0 <= k < len(outlines) and self.of[k] == self.of[j]])
                 if met := self.joint(i, j):
                     lower = unary_union([lower, *shapely.buffer(shapely.points(met[0]), met[1])])
@@ -375,22 +381,26 @@ class Beds:
         # Of two close to each other only the one on this side of the wall counts.
         ends = []
         for sign in (1, -1):
-            order = np.lexsort((beyond, -sign * level, i))
+            # A nearer one goes before one that is hardly higher, or lower.
+            order = np.lexsort((0.15 * beyond - sign * level, i))
             order = order[np.concatenate([[True], np.diff(i[order]) > 0])]
             top, far, which = np.zeros(len(p)), np.zeros(len(p)), np.full(len(p), -1)
             top[i[order]], far[i[order]], which[i[order]] = level[order], beyond[order], j[order]
             ends.append((top, far, which))
         (top, a, high), (low, b, deep) = ends
         apart = top - low
-        first, full = steps(a + b)
+        first, full = fall(a + b)
         walled = np.clip((apart - first) / (full - first), 0, 1) * np.clip((NARROW - a - b) / 3, 0, 1)
+        # Only where the land is cut too
+        walled *= self.fine(p) * np.clip((WALLED - self.nearest(p)[0]) / 10, 0, 1)
         there = np.flatnonzero(walled > 0)
         for pair in np.unique(np.column_stack([high, deep])[there], axis=0):
             if met := self.joint(*pair.tolist()):
                 k = there[(high[there] == pair[0]) & (deep[there] == pair[1])]
-                walled[k] *= np.clip(np.sqrt(((p[k][:, None] - met[0]) ** 2).sum(2)).min(1) - met[1] + 1, 0, 1)
+                walled[k] *= np.clip((np.sqrt(((p[k][:, None] - met[0]) ** 2).sum(2)).min(1) - met[1]) / 6, 0, 1)
         other = (top[i] - level if upper else level - low[i]) / np.maximum(apart[i], 0.01)
-        weight = weight * (1 - walled[i] * np.clip(2 * other, 0, 1)) + 1e-9
+        # In powers, as the weight of the nearer one is a hundred times that of the other.
+        weight = weight * 1e-4 ** (walled[i] * np.clip(2 * other, 0, 1)) + 1e-9
         total, own, least = np.zeros(len(p)), np.zeros(len(p)), np.full(len(p), np.inf)
         np.add.at(total, i, weight)
         np.add.at(own, i, weight * level)
@@ -406,24 +416,32 @@ class Beds:
         room = SLOPE * np.maximum(d - ROOM, 0)
         most = np.maximum(z[on], rail - BELOW + room)
         if upper:
-            # Not for a low step: that is a bank.
-            most += np.clip((new - most - DROP[0]) / (DROP[1] - DROP[0]), 0, 1) * 100
+            # Not for a low step where there is room for a bank.
+            first, full = steps(d - ROOM)
+            most += np.clip((new - most - first) / (full - first), 0, 1) * 100
         out = z.copy()
         out[on] = np.clip(new, np.minimum(z[on], rail - BELOW - room), most)
         return out
 
 
 def steps(gap):
-    """How much higher a street has to be than another one this far beside it for a wall to begin, and to stand in full: side by side
-    they have no room for even a low bank."""
+    """How much higher a street has to be than the land below a track this far beside it for a wall to begin, and to stand
+    in full: side by side they have no room for even a low bank."""
     wide = np.clip((gap - 3) / 4, 0, 1)
     return tuple(a + (b - a) * wide for a, b in zip(LOW, DROP))
 
 
+def fall(gap):
+    """The same between two streets this far from edge to edge: where a bank between them would be too steep."""
+    first = LOW[0] + 0.5 * np.maximum(gap - 2, 0)
+    return first, first * 1.3 + 0.1
+
+
 def beneath(d, above):
     """How much a street at this distance from a track, whose rails are so far above it, keeps its height by a cut in the land. For a
-    small step a graded slope is enough."""
-    return np.clip((above - BELOW - 0.4) / 0.6, 0, 1) * np.clip((REACH - d) / FADE, 0, 1)
+    small step a graded slope is enough, where there is room for one."""
+    wide = np.clip((d - ROOM - 1) / 4, 0, 1)
+    return np.clip((above - BELOW - 0.1 - 0.3 * wide) / (0.2 + 0.4 * wide), 0, 1) * np.clip((REACH - d) / FADE, 0, 1)
 
 
 class Streets:
@@ -441,7 +459,7 @@ class Streets:
         wider = near.buffer(HUMP)
         for g in (near, wider):
             prepare(g)
-        areas, places, heights = [], [], []
+        areas, places, heights, walks = [], [], [], []
         for w in ways:
             if w["type"] != "way" or len(w["geometry"]) < 2 or not (s := streets.shape(w["tags"])):
                 continue
@@ -463,6 +481,7 @@ class Streets:
                 z = grey_opening(np.where(np.isnan(z), np.nanmean(z[own]), z), int(HUMP / SAMPLE), mode="nearest")
                 places.append(at[own])
                 heights.append(gaussian_filter1d(z, 2, mode="nearest")[own])
+                walks.append(np.full(len(heights[-1]), s[0] == streets.PATH))
             areas.append(line.intersection(near).buffer(s[1] / 2 + VERGE, cap_style="round" if s[0] == streets.ROAD else "flat"))
         self.parts, self.walled = np.array([*trenches.parts, *self.abut([])]), []
         self.middle = None
@@ -471,7 +490,12 @@ class Streets:
         self.ledges(lines, ways, geometry)
         if not areas:
             return
-        self.middle, self.level = cKDTree(np.vstack(places)), np.concatenate(heights)
+        self.middle, self.level, walks = cKDTree(np.vstack(places)), np.concatenate(heights), np.concatenate(walks)
+        # A sidewalk is often on a ledge above the street where that goes below the line, with no room here for a bank between them.
+        # It lies as low as the street, or the edge of the street would climb to it.
+        if walks.any() and not walks.all():
+            d, i = cKDTree(self.middle.data[~walks]).query(self.middle.data[walks])
+            self.level[walks] = np.where(d < KERB, np.minimum(self.level[walks], self.level[~walks][i]), self.level[walks])
         keep = unary_union([line.buffer(ROOM) for line in lines]).difference(self.carried)
         # Strips between a street and its sidewalk go with them.
         whole = unary_union(areas).buffer(1.5).buffer(-1.5).intersection(near).difference(unary_union([keep, *trenches.parts])).simplify(0.15)
@@ -525,7 +549,7 @@ class Streets:
         part = np.where(self.skip(p), part, np.minimum(4 * part, 1))
         deep = np.where(at_end | shapely.contains_xy(self.trenches.area, *p.T), 0, np.maximum(part * (bank - own), 0))
         # Not for every unevenness beside a street.
-        return bank - deep * np.clip((deep - 0.15) / 0.15, 0, 1)
+        return bank - deep * np.clip((deep - 0.05) / 0.1, 0, 1)
 
     def __call__(self, p, bank):
         i = np.flatnonzero(self.nearest(p)[0] < REACH)
@@ -545,10 +569,10 @@ class Streets:
         """Streets are painted in their full width, but not on top of a wall beside them."""
         if not self.walled:
             return []
-        at = np.unique(np.vstack(self.walled).round(2), axis=0)  # in the same order each time
-        near = unary_union(shapely.points(at[::4]).tolist()).buffer(ROOM + 4, quad_segs=2)
+        at = np.unique((np.vstack(self.walled) / 3).round() * 3, axis=0)  # in the same order each time
+        near = unary_union(shapely.points(at).tolist()).buffer(ROOM + 4, quad_segs=2)
         # The picture of the streets is blurred by a metre, which the wall hides.
-        return [(streets.BARE, 2 * (ROOM - 1), p) for line in lines for p in streets.parts(line.intersection(near).difference(self.carried))]
+        return [(streets.BARE, 2 * (ROOM - 0.6), p) for line in lines for p in streets.parts(line.intersection(near).difference(self.carried))]
 
     def cuts(self, chunk, size, cell, bank, decks):
         """Squares of the ground that the edge of a street runs through, each in pieces: [column, row, then x, y and height

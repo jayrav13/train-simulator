@@ -23,7 +23,7 @@ BRIDGE_REACH = 300.0  # bridges further from the line than this are not drawn
 SPAN = 24.0  # longest road span wanted between supports
 RAMP = 0.07  # steepest approach added where a deck had to be raised
 ROOM = 4.6  # from the middle of a track to where a wall can stand, as in land.py
-FOOT_RAMP = 0.16  # and the steepest on a footbridge that has its ramps on the map: some have turns that are not there
+FOOT_RAMP = 0.28  # and the steepest on a footbridge that has its ramps on the map: some have turns that are not there
 RAMP_LONG = 130  # and the longest, m
 LONGER = 60  # a bridge is made longer than on the map by this much at most, m
 FOOT = {"footway", "path", "cycleway", "steps", "pedestrian"}
@@ -191,12 +191,12 @@ def rest_on(xy, at, z, half, ground):
 def come_down(at, z, line, tracks, lands, low_streets, dem):
     """A footbridge whose ramps are part of it on the map comes down to the path that goes on from it, as evenly as the
     streets below let it. `lands` has the height of the ground at each end where such a path begins, or None."""
-    met = line.intersection(tracks)
+    met = line.intersection(tracks.buffer(4))
     over = [line.project(Point(c)) for g in getattr(met, "geoms", [met]) for c in g.coords]
     need = [(line.project(p), float(dem(*np.array(p.coords[0])[:, None])[0]) + OVER_ROAD + ROAD_DEPTH) for o in low_streets for m in [line.intersection(o)]
             for g in getattr(m, "geoms", [m]) if not g.is_empty for p in [g.centroid]]
     z = z.copy()
-    for k, begin, way in ((0, min(over) - 6, -1), (-1, max(over) + 6, 1)):
+    for k, begin, way in ((0, min(over) - 3, -1), (-1, max(over) + 3, 1)):
         long = begin if k == 0 else at[-1] - begin
         if lands[k] is None or long < 10 or z[k] - lands[k] < 0.5:
             continue

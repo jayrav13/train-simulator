@@ -99,7 +99,7 @@ function heap(t: Rails, last: boolean, step: number, origin: THREE.Vector3) {
 }
 
 /** Rails, ties and ballast for every track, in stretches that share materials. */
-export function track({ file, line }: Pick<WorldData, 'file' | 'line'>): Stretch[] {
+export function track({ file, line }: Pick<WorldData, 'file' | 'line'>, own: (x: number, y: number) => boolean = () => false): Stretch[] {
   const stone = stones();
   const ballast = new THREE.MeshStandardMaterial({ ...stone, vertexColors: true, roughness: 1, normalScale: new THREE.Vector2(1.2, 1.2) });
   const rust = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.2 });
@@ -168,9 +168,12 @@ export function track({ file, line }: Pick<WorldData, 'file' | 'line'>): Stretch
       clips.boundingSphere = ties.boundingSphere;
       yield add(clips, 330);
 
-      const stops = parts.flatMap(({ t, from, to }) => [...(from === 0 && t.stop?.[0] ? [{ t, last: false }] : []), ...(to === t.x.length - 1 && t.stop?.[1] ? [{ t, last: true }] : [])]);
+      const ended = parts.flatMap(({ t, from, to }) => [...(from === 0 && t.stop?.[0] ? [{ t, last: false }] : []), ...(to === t.x.length - 1 && t.stop?.[1] ? [{ t, last: true }] : [])]);
+      if (!ended.length) return;
+      yield add(new THREE.Mesh(mergeGeometries(ended.map(({ t, last }) => heap(t, last, file.step, origin))), ballast));
+      // A station made by hand may stand its own buffers there.
+      const stops = ended.filter(({ t, last }) => !own(t.x[last ? t.x.length - 1 : 0], t.y[last ? t.y.length - 1 : 0]));
       if (!stops.length) return;
-      yield add(new THREE.Mesh(mergeGeometries(stops.map(({ t, last }) => heap(t, last, file.step, origin))), ballast));
       const ends = new THREE.InstancedMesh(buffers, rust, stops.length);
       stops.forEach(({ t, last }, k) => {
         // A little before the end of the rails, facing back along the track

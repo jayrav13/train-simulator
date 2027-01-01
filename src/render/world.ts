@@ -101,6 +101,7 @@ export class World {
     this.prepare(this.group);
     for (const m of [...ground.materials, ...trees.materials]) this.materials.add(m);
     const wires = catenary({ file, line }, special.flatMap((l) => l.roofs ?? []));
+    const ownBuffer = (x: number, y: number) => special.some((l) => l.replaces?.buffer?.(x, y));
     this.resize = wires.resize;
     this.poles = wires.poles;
     const deep = depth({ file, line });
@@ -121,7 +122,7 @@ export class World {
       (s: Square, at: [number, number]) => ground.make(s, at), markings(file), cars(file), bridges(), walls(file), steel(), (s: Square) => bores(plain(s)), (s: Square) => stops(plain(s)), fences, (s: Square) => houses(plain(s)), (s: Square) => trees.make(s),
     ];
     this.sections = new Sections([
-      ...[...track({ file, line }), ...wires.stretches, ...buffers({ file, line })].map(({ centre, make }) => this.part(
+      ...[...track({ file, line }, ownBuffer), ...wires.stretches, ...buffers({ file, line }, ownBuffer)].map(({ centre, make }) => this.part(
         LINE_REACH, (x, z) => Math.hypot(centre.x - x, centre.z - z), make)),
       ...special.flatMap((l) => l.parts).map(({ centre, make, reach }) => this.part(
         reach, (x, z) => Math.hypot(centre.x - x, centre.z - z), make)),

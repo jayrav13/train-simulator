@@ -69,10 +69,11 @@ export function endsOf({ file, line }: Pick<WorldData, 'file' | 'line'>): Ends[]
 }
 
 /** Buffer stops with a red lamp where the tracks of a terminal end, and side tracks in the hall of a station. */
-export function buffers(world: Pick<WorldData, 'file' | 'line'>): Stretch[] {
+export function buffers(world: Pick<WorldData, 'file' | 'line'>, own: (x: number, y: number) => boolean = () => false): Stretch[] {
   const paint = new THREE.MeshStandardMaterial({ color: 0xb03a2a, roughness: 0.6 });
   const lamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 0.3, 0.2) });
-  return endsOf(world).map((ends) => ({
+  // Without those that a station made by hand stands there itself.
+  return endsOf(world).map((all) => all.filter(({ t, i }) => !own(t.x[i], t.y[i]))).filter((ends) => ends.length).map((ends) => ({
     centre: toScene(ends[0].t.x[ends[0].i], ends[0].t.y[ends[0].i], ends[0].t.z[ends[0].i]),
     *make() {
       const [frame, lights] = [new Builder(), new Builder()];

@@ -82,6 +82,55 @@ it('estimates the time to a stop as the scripted driver takes it', () => {
   expect(train.speed / MPH).toBeLessThan(1);
 });
 
+describe('leaves on the rail', () => {
+  const due = [{ station: 'a', mark: 9000, arrive: 500 }, { station: 'b', mark: 17000, arrive: 1000 }];
+  const fresh = (at = 1000, speed = 0) => {
+    const train = new Train(straightRoute(), CONSIST, at);
+    for (const u of train.vehicles) u.v = speed;
+    return { train, score: new Score(train, due) };
+  };
+  it('adds time at every stop from there on, and none on wet rail', () => {
+    const { train, score } = fresh();
+    train.rail = 'wet';
+    expect(score.arrivals).toEqual([500, 1000]);
+    train.rail = 'leaves';
+    const [a, b] = score.arrivals;
+    expect(a).toBeGreaterThan(505);
+    expect(b - 1000).toBeGreaterThan((a - 500) * 1.5);
+    // Asking again adds nothing.
+    expect(score.arrivals).toEqual([a, b]);
+    // And the plan itself stays as it was.
+    expect(due.map((d) => d.arrive)).toEqual([500, 1000]);
+  });
+  it('takes back what was not driven on them', () => {
+    const { train, score } = fresh();
+    for (const rail of ['leaves', 'dry', 'leaves', 'wet'] as const) { train.rail = rail; void score.arrivals; }
+    score.arrivals.forEach((t, i) => expect(t).toBeCloseTo(due[i].arrive, 6));
+  });
+  it('gives next to nothing for a change just before a stop, and keeps what was earned before it', () => {
+    const late = fresh(8950, 5);
+    late.train.rail = 'leaves';
+    expect(late.score.arrivals[0] - 500).toBeLessThan(3);
+
+    const { train, score } = fresh();
+    train.rail = 'leaves';
+    const all = score.arrivals[0] - 500;
+    for (const u of train.vehicles) { u.s += 7950; u.v = 5; }
+    train.rail = 'dry';
+    expect(score.arrivals[0] - 500).toBeGreaterThan(all - 3);
+    // The next stretch is not driven on leaves.
+    expect(score.arrivals[1] - 1000).toBeCloseTo(score.arrivals[0] - 500, 6);
+  });
+  it('leaves stops alone that were made before', () => {
+    const { train, score } = fresh(8990);
+    for (let i = 0; i < 100 && !score.stops.length; i++) score.step(0.05, 490 + i * 0.05, true);
+    train.rail = 'leaves';
+    const [a, b] = score.arrivals;
+    expect(a).toBe(500);
+    expect(b).toBeGreaterThan(1005);
+  });
+});
+
 describe('several stops', () => {
   const due = [{ station: 'a', mark: 2000, arrive: 100 }, { station: 'b', mark: 9000, arrive: 5000 }];
   it('averages time and stops, and counts a missed one as nothing', () => {

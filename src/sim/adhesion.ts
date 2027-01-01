@@ -3,7 +3,8 @@
  * speed (creep) produces the force. Force rises to a peak at a small creep, then
  * falls away, which is what makes a slipping wheel run away.
  */
-import { ADHESION } from './config';
+import { ADHESION, TRACTION, type VehicleSpec } from './config';
+import { G } from './units';
 
 export type RailCondition = 'dry' | 'wet' | 'leaves';
 
@@ -14,6 +15,16 @@ export function peakAdhesion(v: number, rail: RailCondition, sanded: boolean): n
   if (!sanded) return mu;
   const best = curve * ADHESION.condition.dry;
   return mu + (best - mu) * ADHESION.sandRecovery;
+}
+
+/** Share of the grip that a careful driver pulls with where the rail is slippery. */
+const USE = 0.9;
+
+/** The most a locomotive can pull on slippery rail before its wheels slip, N, with sand or without. */
+export function pullHeld({ mass, truckSpacing }: VehicleSpec, v: number, rail: RailCondition, sanded: boolean): number {
+  const mu = peakAdhesion(v, rail, sanded);
+  // The leading wheels slip first, as pulling takes weight off them.
+  return USE * mu * mass * G / (1 + (2 * mu * TRACTION.drawHeight) / truckSpacing);
 }
 
 /**

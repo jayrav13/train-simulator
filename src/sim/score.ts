@@ -1,5 +1,5 @@
 import { SCORE } from './config';
-import { timeTo } from './pace';
+import { leavesCost, timeTo } from './pace';
 import type { Train } from './train';
 import { clamp } from './units';
 
@@ -78,11 +78,38 @@ export class Score {
   private standing = 0;
   private sinceEstimate = Infinity;
 
+  /** When each stop is due. Later than planned by what leaves on the rail cost */
+  private readonly due: Due[];
+  /** Whether that is so for the rest of the trip */
+  private leaves = false;
+
   private readonly mass: number;
 
-  constructor(private readonly train: Train, private readonly due: Due[]) {
+  constructor(private readonly train: Train, due: Due[]) {
+    this.due = due.map((d) => ({ ...d }));
     this.mass = train.vehicles.reduce((m, u) => m + u.spec.mass, 0);
     this.late = timeTo(train, due[0].mark) - due[0].arrive;
+  }
+
+  /** When each stop is due, s from the start */
+  get arrivals(): number[] {
+    this.allow();
+    return this.due.map((d) => d.arrive);
+  }
+
+  /**
+   * The rail can change at any moment. From then on leaves add what they cost from here, and their end takes off what
+   * they would still have cost. So time is given for what is driven on them, and changing just before a stop gains nothing.
+   */
+  private allow() {
+    const { train, due, stops } = this;
+    const leaves = train.rail === 'leaves';
+    if (leaves === this.leaves || this.result) return;
+    this.leaves = leaves;
+    const left = due.slice(stops.length);
+    const cost = leavesCost(train.route, train.vehicles.map((u) => u.spec), train.front, left.map((d) => d.mark), Math.max(train.speed, 0));
+    left.forEach((d, i) => { d.arrive += leaves ? cost[i] : -cost[i]; });
+    this.sinceEstimate = Infinity;
   }
 
   /** The score if the rest of the trip goes well and it stops on every mark. */
@@ -120,6 +147,7 @@ export class Score {
   step(dt: number, time: number, arrived: boolean, wait: number | null = null, over = 0): boolean {
     if (this.result) return false;
     const { train } = this;
+    this.allow();
 
     // The motion of the train as a whole. Single cars also get small shocks through the
     // couplers, which the driver can hardly avoid.

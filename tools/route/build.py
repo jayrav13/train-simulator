@@ -48,6 +48,7 @@ FINE_CELL = 2.5  # grid spacing in chunks the line passes through
 FINE_REACH = 60.0  # chunks this close to a track are fine
 TURNOUT = 60  # length of the turning side of a switch, to where the tracks run side by side again, m; estimated
 PARKED = 300  # parking bays and cars along streets are drawn this close to the line, m
+LED, EVENLY = 60, 1000  # see `to_buffers`, m
 BUFFERS = 10  # between a train and the end of the track
 FLUSH = 0.4  # from the rails down to the land in a yard, m
 YARD = 6.0  # beside which it takes this far to be as the survey has it, m
@@ -556,20 +557,40 @@ def nearest_s(p, points):
     return np.column_stack([shapely.line_locate_point(line, points), shapely.distance(line, points)])
 
 
-def smooth_plan(p, whole=False):
-    """Curvature-continuous track sampled every STEP metres, with signed curvature. Up to 15 m are lost at the end, unless it is wanted
-    `whole`: the points are then further apart by what nobody could measure."""
+def smooth_plan(p):
+    """Curvature-continuous track sampled every STEP metres, with signed curvature."""
     s = chainage(p)
-    grid = np.linspace(0, s[-1], round(s[-1] / 10) + 1) if whole else np.arange(0, s[-1], 10.0)
+    grid = np.arange(0, s[-1], 10.0)
     dense = np.column_stack([np.interp(grid, s, p[:, k]) for k in (0, 1)])
     tck, u = splprep(dense.T, u=grid, s=len(grid) * 0.15**2, k=5)
-    fine = np.append(np.arange(0, grid[-1], 0.5), grid[-1:] if whole else [])
+    fine = np.arange(0, grid[-1], 0.5)
     q = np.column_stack(splev(fine, tck))
     arc = chainage(q)
-    t = np.interp(np.linspace(0, arc[-1], round(arc[-1] / STEP) + 1) if whole else np.arange(0, arc[-1], STEP), arc, fine)
+    t = np.interp(np.arange(0, arc[-1], STEP), arc, fine)
     q = np.column_stack(splev(t, tck))
     (dx, dy), (ex, ey) = splev(t, tck, 1), splev(t, tck, 2)
     return q, (dx * ey - dy * ex) / np.hypot(dx, dy) ** 3
+
+
+def to_buffers(q, curv, raw):
+    """The track on to its very end on the map. Its curve is not fitted anew for that, or the whole line would move by centimetres, and
+    with it the gravel in every photo beside it. The points of the last `EVENLY` metres are apart by a little more or less, for one to lie at the end. Over the last `LED` it is led there."""
+    n = len(q) - 1 - int(LED / STEP)
+    total = chainage(raw)
+    end, before = raw[-1], np.array([np.interp(total[-1] - LED / 2, total, raw[:, k]) for k in (0, 1)])
+    long = np.hypot(*(end - q[n]))
+    u = np.arange(STEP, long - STEP / 2, STEP)[:, None] / long
+    # From where it goes there to where the map has the end, in both directions
+    now, then = scenery.unit(q[n + 1] - q[n - 1]), scenery.unit(end - before)
+    more = (1 + 2 * u) * (1 - u) ** 2 * q[n] + u * (1 - u) ** 2 * long * now + u * u * (3 - 2 * u) * end + u * u * (u - 1) * long * then
+    k = max(len(q) - 1 - int(EVENLY / STEP), 0)
+    path = np.vstack([q[k:n + 1], more, end])
+    arc = chainage(path)
+    at = np.linspace(0, arc[-1], round(arc[-1] / STEP) + 1)
+    curve = CubicSpline(arc, path)
+    (dx, dy), (ex, ey) = curve(at, 1).T, curve(at, 2).T
+    bend = (dx * ey - dy * ex) / np.hypot(dx, dy) ** 3
+    return np.vstack([q[:k], curve(at)]), np.concatenate([curv[:k], bend])
 
 
 def run_ins(tracks):
@@ -1082,7 +1103,10 @@ def main():
         lo, hi = at[0] - conf["marginBefore"], min(at[-1] + conf["marginAfter"], rs[-1] - 0.5)  # some lines end at buffers
         ends = np.column_stack([np.interp([lo, hi], rs, raw[:, k]) for k in (0, 1)])
         clip = np.vstack([ends[:1], raw[(rs > lo) & (rs < hi)], ends[1:]])
-        q, curv = smooth_plan(clip, conf.get("toBuffers") and hi == rs[-1] - 0.5)
+        q, curv = smooth_plan(clip)
+        if conf.get("toBuffers"):
+            clip = np.vstack([clip, raw[rs > hi]])
+            q, curv = to_buffers(q, curv, clip)
         for host in tracks.values() if ref in paths else []:
             places = {n: p for w in host["ways"] for n, p in zip(w["nodes"], geometry(w))}
             both = [LineString([places[n] for n in e]) for e in host["edges"] & edges if all(n in places for n in e)]
@@ -1302,7 +1326,7 @@ def main():
         z = np.where(hidden, z, np.minimum(z, all_z[i] - below + yard(p)))
         # The bank of a track that passes over the main ones never spills on to them.
         d, i = mains_tree.query(p)
-        z = np.where(hidden | (d > 8), z, np.minimum(z, mains_z[i] - 0.75 + 2 * np.maximum(d - 5, 0)))
+        z = np.where(hidden | (d > 8), z, np.minimum(z, mains_z[i] - below + 2 * np.maximum(d - 5, 0)))
         z = np.where(hidden, z, np.minimum(z, levels.below(p)))
         # The land stays above a tunnel, where it is thin near the ends.
         d, i = dug_tree.query(p)
@@ -1458,6 +1482,12 @@ def main():
     low_streets = land.Streets(ways, geometry, lines, carried, dem, nearest_open, levels, land.Abutments(laid, all_bridge, dem, at_hand(every)), at_hand, beds, beside_track, in_open)
     with ThreadPoolExecutor() as ex:
         heights = dict(zip(keys, ex.map(chunk, keys)))
+    # Beside a street the finished land can be lower than the survey, and a building would float.
+    walls = [(b, shapely.get_coordinates(shapely.segmentize(Polygon(b["p"]).exterior, 3))) for b in buildings if "over" not in b]
+    walls = [(b, p) for b, p in walls if tree.query(p[:1])[0][0] < land.WIDE + 150]
+    floor = np.minimum.reduceat(ground(*np.vstack([p for _, p in walls]).T), np.cumsum([0, *(len(p) for _, p in walls)])[:-1]) if walls else []
+    for (b, _), z in zip(walls, floor):
+        b["z"] = min(b["z"], round(float(z) - 0.5, 1))
 
     platforms, shapes, to_furnish = [], [], []
     named = stations + [{"name": n, "s": round(float(nearest_s(q, project([a], [b]))[0, 0]), 1)} for n, (a, b) in conf["passing"].items()]

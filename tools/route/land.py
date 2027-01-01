@@ -206,7 +206,7 @@ class Beds:
     def __init__(self, ways, geometry, lines, dem, nearest, fine, skip):
         """`nearest` is as for `Streets`, `fine` tells which places have the finer grid, whose squares are half as wide, and `skip`
         how much of this is left out at places, from 0 to 1."""
-        self.nearest, self.fine, self.skip = nearest, fine, skip
+        self.nearest, self.fine, self.skip, self.below = nearest, fine, skip, dem.below
         near = unary_union([line.buffer(WIDE, quad_segs=2) for line in lines])
         prepare(near)
         own = [(w, g, s) for w in ways if w["type"] == "way" and len(w["geometry"]) > 1 and (s := streets.shape(w["tags"])) and s[0] != streets.PATH
@@ -262,7 +262,7 @@ class Beds:
         wide = np.zeros(len(of))
         for (_, _, s), run in zip(own, runs):
             wide[run] = np.maximum(wide[run], s[1] / 2)
-        over = np.maximum(z - (rail - BELOW + SLOPE * np.maximum(d - wide - ROOM, 0)), 0)
+        over = np.maximum(z - (rail - dem.below(*self.at.T) + SLOPE * np.maximum(d - wide - ROOM, 0)), 0)
         first, full = steps(d - wide - ROOM)
         z -= over * (1 - np.clip((over - first) / (full - first), 0, 1))
         # Even along each street, and the same wherever streets meet.
@@ -427,24 +427,29 @@ class Beds:
             share *= 1 - beneath(d, rail - own)
         new = z[on] + share * (own - z[on])
         room = SLOPE * np.maximum(d - ROOM, 0)
-        most = np.maximum(z[on], rail - BELOW + room)
+        below = self.below(*p[on].T)
+        most = np.maximum(z[on], rail - below + room)
         if upper:
             # Not for a low step where there is room for a bank.
             first, full = steps(d - ROOM)
             most += np.clip((new - most - first) / (full - first), 0, 1) * 100
         out = z.copy()
-        out[on] = np.clip(new, np.minimum(z[on], rail - BELOW - room), most)
+        out[on] = np.clip(new, np.minimum(z[on], rail - below - room), most)
         return out
 
 
 def uncrossed(wall):
-    """A wall as x, y, foot and top at both ends, in two where the land on one side is higher at one end and lower at the other."""
+    """A wall as x, y, foot and top at both ends, turned round where the land is higher on the side that was taken for the lower one,
+    and in two where it is so at one end only."""
     high = wall[:, 3] - wall[:, 2]
-    if high.min() >= -0.01 or high.max() <= 0.01:
+    turned = lambda w: w[::-1][:, [0, 1, 3, 2]]
+    if high.min() >= -0.01:
         return [wall]
+    if high.max() <= 0.01:
+        return [turned(wall)]
     middle = wall[0] + (wall[1] - wall[0]) * high[0] / (high[0] - high[1])
     halves = [np.array([wall[0], middle]), np.array([middle, wall[1]])]
-    return [half if at >= 0 else half[::-1][:, [0, 1, 3, 2]] for half, at in zip(halves, high)]
+    return [half if at >= 0 else turned(half) for half, at in zip(halves, high)]
 
 
 def steps(gap):

@@ -186,10 +186,12 @@ export function surface(square: Square, [kx, ky]: [number, number], file: RouteF
   const { chunk } = file.terrain;
   const size = file.world.square;
   const chunks = new Map(square.ground.map((g) => [g.key, g.heights]));
-  const cut = new Map<string, [number, number, number][][]>();
+  // In triangles only where a height is asked for, as all of them at once would take several milliseconds
+  const cut = new Map<string, { pieces: number[][]; triangles?: [number, number, number][][] }>();
   for (const [cx, cy, pieces] of square.cuts ?? []) for (const p of pieces) {
     const key = `${cx}_${cy}_${p[0]}_${p[1]}`;
-    cut.set(key, [...cut.get(key) ?? [], ...split(corners(p))]);
+    const there = cut.get(key);
+    if (there) there.pieces.push(p); else cut.set(key, { pieces: [p] });
   }
   return (x: number, y: number): number | null => {
     const [ax, ay] = [kx * size + x, ky * size + y];
@@ -201,7 +203,8 @@ export function surface(square: Square, [kx, ky]: [number, number], file: RouteF
     const [u, v] = [(ax - cx * chunk) / cell, (ay - cy * chunk) / cell];
     const [i, j] = [Math.min(Math.floor(u), n - 2), Math.min(Math.floor(v), n - 2)];
     const [p, q] = [u - i, v - j];
-    for (const t of cut.get(`${cx}_${cy}_${i}_${j}`) ?? []) {
+    const parts = cut.get(`${cx}_${cy}_${i}_${j}`);
+    if (parts) for (const t of parts.triangles ??= parts.pieces.flatMap((piece) => split(corners(piece)))) {
       const [a, b, c] = t;
       const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
       const side = (s: typeof a, e: typeof a) => ((e[0] - s[0]) * (q * cell - s[1]) - (e[1] - s[1]) * (p * cell - s[0])) / area;

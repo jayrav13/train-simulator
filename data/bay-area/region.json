@@ -42,7 +42,7 @@
   "bridges": [8915249, 1111444346],
   "homes": { "Diridon": { "north": [37.33102, -121.90305], "south": [37.32857, -121.90283] }, "Coast": { "north": [37.35410, -121.93782] } },
   "marginBefore": 900,
-  "marginAfter": 170,
+  "marginAfter": 150,
   "toBuffers": true,
   "blockLength": 1830,
   "endSignalMargin": { "north": -14, "south": 200 },

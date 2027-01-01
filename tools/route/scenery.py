@@ -188,12 +188,12 @@ def rest_on(xy, at, z, half, ground):
     return np.maximum(z, (high[None] - RAMP * np.abs(at[:, None] - at[None])).max(1))
 
 
-def come_down(at, z, line, tracks, lands, low_streets, dem):
+def come_down(at, z, line, tracks, lands, low_streets, land):
     """A footbridge whose ramps are part of it on the map comes down to the path that goes on from it, as evenly as the
     streets below let it. `lands` has the height of the ground at each end where such a path begins, or None."""
     met = line.intersection(tracks.buffer(4))
     over = [line.project(Point(c)) for g in getattr(met, "geoms", [met]) for c in g.coords]
-    need = [(line.project(p), float(dem(*np.array(p.coords[0])[:, None])[0]) + OVER_ROAD + ROAD_DEPTH) for o in low_streets for m in [line.intersection(o)]
+    need = [(line.project(p), float(land(*np.array(p.coords[0])[:, None])[0]) + OVER_ROAD + ROAD_DEPTH) for o in low_streets for m in [line.intersection(o)]
             for g in getattr(m, "geoms", [m]) if not g.is_empty for p in [g.centroid]]
     z = z.copy()
     for k, begin, way in ((0, min(over) - 3, -1), (-1, max(over) + 3, 1)):
@@ -447,12 +447,14 @@ def far_bridges(osm, ways, geometry, tracks, tree, dem, bored, crossing, taken, 
             met = line.intersection(o)
             for p in getattr(met, "geoms", [met]):
                 c = p.centroid
-                z = float(dem(*np.array(c.coords[0])[:, None])[0]) if top is None else float(np.interp(o.project(c), *top))
+                z = float(ground(*np.array(c.coords[0])[:, None])[0]) if top is None else float(np.interp(o.project(c), *top))
                 need = np.maximum(need, z + OVER_ROAD + ROAD_DEPTH - 0.05 * np.maximum(np.abs(at - line.project(c)) - 6, 0))
         # Where it meets the ground or another bridge it keeps the height it has there.
         reach = np.min([np.abs(at - v) if n in fixed or uses[n] > 1 else np.full(len(at), np.inf) for n, v in zip(w["nodes"], r["along"])], axis=0)
         z = np.maximum(flat_z, np.minimum(need, flat_z + RAMP * reach))
-        z = np.maximum(z, dem(*xy.T) + 0.08)
+        # Clear of the land as it is drawn, which beside a street is not as the survey has it
+        side = left(unit(np.gradient(xy, axis=0))) * width * 0.4
+        z = np.maximum(z, np.max([ground(*(xy + side * v).T) for v in (-1, 0, 1)], axis=0) + 0.08)
         drawn.append((line, at, z, r["layer"]))
         decks.append(slab(xy, z, width / 2, "foot" if r["foot"] else "road", ROAD_DEPTH, lanes=r["lanes"], oneway=w["tags"].get("oneway") == "yes"))
         for k, o in ((0, 1), (-1, -2)):
@@ -564,7 +566,7 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, ground, clear, overpas
             goes_on = [any(w["nodes"][k] in o["nodes"] for o in on_map if o["type"] == "way" and o["tags"].get("highway") in foot - {"steps"} and o["tags"].get("bridge", "no") == "no") for k in (0, -1)]
             driven = [o for o in on_map if o["type"] == "way" and len(o["geometry"]) > 1 and (streets.shape(o["tags"]) or [streets.PATH])[0] != streets.PATH]
             crossed = [o for o in (LineString(geometry(o)) for o in driven) if o.intersects(line)]
-            z = come_down(at, z, line, tracks, [e if on else None for e, on in zip(ends, goes_on)], crossed, dem)
+            z = come_down(at, z, line, tracks, [e if on else None for e, on in zip(ends, goes_on)], crossed, ground)
         over.append({"w": w, "line": line, "xy": xy, "at": at, "z": z, "width": width, "lanes": lanes, "out": out, "ends": ends, "rail": rail_z[i], "on": on,
                      "kind": "foot" if t["highway"] in foot else "road"})
         taken.append(line)

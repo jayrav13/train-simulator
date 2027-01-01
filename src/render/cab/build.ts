@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { BLIND, BLOCKS, DRUM, edge, FACE, glass, LEVERS, PANE, PANELS, SIDE, TILT, type P } from './plan';
+import { BACK, BLIND, BLOCKS, DRUM, edge, FACE, glass, LEVERS, PANE, PANELS, SIDE, TILT, type P } from './plan';
 import { place, Shape, type Finish } from './shape';
 import { frameOf } from './slate';
 
@@ -53,7 +53,7 @@ function* shell(s: Shape) {
     s.folded([ring(0, 0), ring(0, 0.012), ring(0.018, 0.02)], { hue: HUE.rubber, gloss: 0.15, open: 0.7 });
     s.sheet([ring(0.018, 0.02), ring(0.026, 0.055), ring(0.034, 0.075)], { ...wall, open: 0.75 });
     // The wall itself, as a flat piece with a hole, bent onto the slope of the glass
-    const flat = new THREE.Shape([[0, 2.2], [side * 1.5, 2.2], [side * 1.5, 3.46], [0, 3.46]].map(([u, v]) => new THREE.Vector2(u, v)));
+    const flat = new THREE.Shape([[0, 2.2], [side * 1.5, 2.2], [side * 1.5, 3.6], [0, 3.6]].map(([u, v]) => new THREE.Vector2(u, v)));
     flat.holes.push(new THREE.Path(outline(side, 0.034).map(([u, v]) => new THREE.Vector2(u, v))));
     const g = new THREE.ShapeGeometry(flat);
     const [p, n] = [g.getAttribute('position'), g.getAttribute('normal')];
@@ -81,9 +81,23 @@ function* shell(s: Shape) {
   for (const side of [-1, 1]) {
     // It ends where the slope of the front begins.
     const rect = (l: number, r: number | null, b: number, t: number) => s.sheet([b, t].map((v) => [l, r ?? glass(at, v) - 0.07].map((w) => place([side * at, v, w]))), wall);
-    rect(6.4, null, 1.6, bottom); rect(6.4, null, top, 3.6); rect(6.4, from, bottom, top); rect(to, null, bottom, top);
+    rect(BACK.wall, null, BACK.floor, bottom); rect(BACK.wall, null, top, 3.6); rect(BACK.wall, from, bottom, top); rect(to, null, bottom, top);
+    // The window's frame: its sides through the thick wall, and dark rubber around it
+    const round = (grow: number, out: number) => {
+      const [r, l, b, t] = [0.05 + grow, from - grow, bottom - grow, top + grow];
+      const points = ([[l, b, 2], [to + grow, b, 3], [to + grow, t, 0], [l, t, 1]] as const).flatMap(([w, v, quarter], i) => Array.from({ length: 7 }, (_, k) => {
+        const a = (quarter + k / 6) * (Math.PI / 2);
+        return place([side * (at + out), v + (i < 2 ? r : -r) + r * Math.sin(a), w + (i === 0 || i === 3 ? r : -r) + r * Math.cos(a)]);
+      }));
+      return [...points, points[0]];
+    };
+    s.folded([round(0.024, -0.001), round(0.02, -0.016), round(-0.006, -0.016), round(-0.006, 0.05)], { hue: HUE.rubber, gloss: 0.15, open: 0.5 });
+    yield;
   }
-  s.sheet([[LEFT, 3.4, 8.7], [LEFT, 3.52, 8.3], [LEFT, 3.55, 6.4]].map(([, v, w]) => across(2).map((u) => place([u, v, w]))), { hue: HUE.roof, open: 0.35 });
+  // What closes the cab below and behind. It is hardly seen: see `LOOK`.
+  s.sheet([BACK.wall, 9].map((w) => [-at, at].map((u) => place([u, BACK.floor, w]))), { hue: HUE.rubber, open: 0.2 });
+  s.sheet([BACK.floor, 3.6].map((v) => [-at, at].map((u) => place([u, v, BACK.wall]))), { ...wall, open: 0.1 });
+  s.sheet([[3.4, 8.7], [3.52, 8.3], [3.55, BACK.wall]].map(([v, w]) => [-at, 0, at].map((u) => place([u, v, w]))), { hue: HUE.roof, open: 0.35 });
   yield;
 }
 
@@ -105,6 +119,8 @@ function* desk(s: Shape) {
   // The table, with the dark plate that carries the levers
   const table = (back: number, lift = 0) => row((u) => { const [, v, w] = face(u, FACE.height); return [u, v - back * 0.06 + lift, w - back]; });
   s.sheet([table(0), table(0.02), table(0.42)], { ...finish, open: 0.6 });
+  // Its near edge, rounded off, is seen when the driver looks down or to the side.
+  s.sheet([table(0.42), table(0.43, -0.004), table(0.434, -0.014), table(0.434, -0.05)], { hue: HUE.lip, open: 0.45, gloss: 0.15 });
   s.sheet([table(0.03, 0.006).slice(23, 36), table(0.4, 0.006).slice(23, 36)], { hue: HUE.plate, open: 0.55, gloss: 0.3 });
   yield;
   // Frames of the screens, standing a little proud of the desk

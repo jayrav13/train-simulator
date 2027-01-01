@@ -325,7 +325,7 @@ async function main() {
     helpGone();
   };
   const helpGone = () => { if (forHelp && !menus.helping) pause(false); };
-  const look = (m: CameraMode) => () => { cameras.mode = m; };
+  const look = (m: CameraMode) => () => { cameras.choose(m); };
   const RAILS = ['dry', 'wet', 'leaves'] as const;
   const weather = [...document.querySelectorAll<HTMLInputElement>('#menu [name=rail]')];
   const speeds = [...document.querySelectorAll<HTMLInputElement>('#menu [name=rate]')];
@@ -461,7 +461,7 @@ async function main() {
   button('#direction-button', changeDirection);
   button('#menu-button', showMenu);
   const actions: Record<string, () => void> = {
-    Digit1: look('chase'), Digit2: look('front'), Digit3: look('trackside'),
+    Digit1: look('chase'), Digit2: look('front'), Digit3: look('trackside'), Digit4: look('nose'),
     KeyO: changeRail,
     KeyR: changeDirection,
     KeyL: toggleAuto,
@@ -572,6 +572,7 @@ async function main() {
     signals.update();
     if (!cab.ready && !loading.open && (cameras.mode === 'front' || now > idleFrom)) cab.prepare();
     cameras.cab = cab.ready;
+    cameras.paused = !running;
     cameras.update(train, view, clock.owed, clock.rate);
     const { marker, cues, listener } = run;
     const { world } = place;

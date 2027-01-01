@@ -73,8 +73,18 @@ export const SIGHT = (() => {
   return Math.atan2(EYE[1] - up + SEEN * FACE.down, ahead - SEEN * FACE.near - EYE[2]);
 })();
 
-/** From how near on the cab must be drawn, m, as the wide side of a wide window shows the wall beside the driver. `slope` is half the width of the view at 1 m. */
-export const closest = (slope: number) => 0.95 / (1 + slope);
+const deg = Math.PI / 180;
+/**
+ * How far the driver looks around, rad. The head turns by `head` to either side, and the middle of the picture goes from
+ * `down` to `up`, from level. No part of the picture looks further back than `left` and `right` from straight ahead: just
+ * past the windows in the doors, as there is no more than a plain wall behind them.
+ */
+export const LOOK = { head: 80 * deg, left: 124 * deg, right: 142 * deg, down: -19 * deg, up: 5 * deg };
+/** The plain floor and the wall behind the driver: how far above the rails, and ahead of the middle */
+export const BACK = { floor: 1.6, wall: 6.4 };
+
+/** From how near on the cab must be drawn, m, as the wide side of a wide window shows the wall beside the driver. `slope` is half the width of the view at 1 m. With the head turned, the blind and the roof come nearer. */
+export const closest = (slope: number, turned = false) => Math.min(0.95 / (1 + slope), turned ? 0.33 : Infinity);
 
 /** Whether the driver sees out in a direction: metres to the right and up for each metre ahead. */
 export function clear(right: number, up: number): boolean {

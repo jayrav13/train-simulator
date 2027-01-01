@@ -86,7 +86,7 @@ describe.each(REGIONS)('cameras at every stop of $name', ({ id }) => {
     const faults: string[] = [];
     for (const { name, mark } of routeFor(file, way).data.stations) {
       const { route, cameras, step } = beside(way);
-      const inner = cameras as unknown as { aside: number; low: number; shown: { yaw: number; pitch: number; distance: number } };
+      const inner = cameras as unknown as { aside: number; low: number; target: object; wanted: object; shown: { yaw: number; pitch: number; distance: number } };
       for (let s = Math.max(mark - 60, 20); s < mark; s += 5 / 60) step(s, 5);
       if (inner.aside !== 0) faults.push(`${name}: turned while moving`);
       let last = 0;
@@ -117,8 +117,13 @@ describe.each(REGIONS)('cameras at every stop of $name', ({ id }) => {
       trip.cameras.mode = 'chase';
       const jump = Math.hypot(...trip.step(mark, 0).map((v, i) => v - there[i]));
       if (jump > 0.3) faults.push(`${name}: ${jump.toFixed(1)} m off when coming back`);
+      const own = mine.target === mine.wanted;
       const seen = mine.shown.yaw + mine.aside;
       trip.hands.get('pointermove')!({ buttons: 1, movementX: 2, movementY: 0 });
+      const moved = Math.hypot(...trip.step(mark, 0).map((v, i) => v - there[i]));
+      if (moved > 1) faults.push(`${name}: jumps ${moved.toFixed(1)} m under the player's hand`);
+      // Where a building holds another view, the player's own is not the one seen.
+      if (!own) continue;
       for (let i = 0; i < 120; i++) trip.step(mark, 0);
       if (mine.aside !== 0 || Math.abs(mine.shown.yaw - seen) > 0.011) faults.push(`${name}: turned from the player's view`);
     }

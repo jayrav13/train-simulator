@@ -118,6 +118,8 @@ export class Cameras {
   /** Since when the train stands, `Infinity` while it moves and `NaN` once that was looked at; how far the view turns then for a pole in front of the locomotive, how far it has, and how fast */
   private since = Infinity;
   private asideTo = 0;
+  /** The view that this was worked out for */
+  private turned: Orbit | null = null;
   private aside = 0;
   private asideSpeed = 0;
   private toTrack: (x: number, y: number) => number = () => Infinity;
@@ -136,11 +138,14 @@ export class Cameras {
 
   /** The player moved the view: follow at once, unless it is being held clear of something. */
   private turn(change: Partial<Orbit>) {
-    // What is now seen is what the player turns on from.
-    this.shown.yaw += this.aside;
-    if (this.target === this.wanted) this.wanted.yaw += this.aside;
-    if (this.target === this.wanted && change.yaw !== undefined) change.yaw += this.aside;
-    [this.aside, this.asideTo, this.asideSpeed, this.mine] = [0, 0, 0, true];
+    this.mine = true;
+    if (this.target === this.wanted) {
+      // What is now seen is what the player turns on from. Another view goes back slowly to where it was.
+      this.shown.yaw += this.aside;
+      this.wanted.yaw += this.aside;
+      if (change.yaw !== undefined) change.yaw += this.aside;
+      [this.aside, this.asideTo, this.asideSpeed] = [0, 0, 0];
+    }
     const { yaw, pitch, distance } = this.wanted;
     Object.assign(this.wanted, change);
     if (this.target === this.wanted) {
@@ -165,12 +170,13 @@ export class Cameras {
 
   /** A pole of the wires passes quickly while the train moves. Once it stands, the view turns a little if one is in front of the locomotive. */
   private pole(focus: Place, behind: [number, number], orbit: Orbit, stands: boolean, dt: number, now: number): Orbit {
-    if (this.fresh) [this.since, this.asideTo] = [now, 0];
+    // Another view, as one that a building does not hide, is looked at anew.
+    if (this.fresh || this.turned !== this.target) [this.since, this.asideTo, this.turned] = [now, 0, this.target];
     if (!stands || this.mine || !this.sight) [this.since, this.asideTo] = [Infinity, 0];
     else if (this.since === Infinity) this.since = now;
-    // Once at each stand, when nothing else holds the view. At the start of a trip or back from another camera it is there at once.
-    else if ((this.fresh || now - this.since > SETTLED) && this.low < HALF_DOWN && this.target === this.wanted) {
-      this.asideTo = turnAside(this.sight, this.poles, focus, behind, this.wanted, (o) => this.between(orbitPlace(focus, behind, o)));
+    // Once at each stand. At the start of a trip or back from another camera it is there at once.
+    else if ((this.fresh || now - this.since > SETTLED) && this.low < HALF_DOWN) {
+      this.asideTo = turnAside(this.sight, this.poles, focus, behind, this.target, (o) => this.between(orbitPlace(focus, behind, o)));
       this.since = NaN;
     }
     if (this.fresh) [this.aside, this.asideSpeed] = [this.asideTo, 0];

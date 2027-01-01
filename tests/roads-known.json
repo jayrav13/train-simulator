@@ -1,13 +1,13 @@
 {
   "bay-area": {
-    "bank": 245,
+    "bank": 250,
     "blocked": 721,
     "building": 103,
     "buried": 36,
     "crossing": 2,
     "hanging": 8,
-    "hump": 150,
-    "jagged": 2766,
+    "hump": 148,
+    "jagged": 2753,
     "loose": 1,
     "mound": 108,
     "pier": 767,
@@ -15,7 +15,7 @@
     "steep": 81,
     "sunk": 1,
     "through": 119,
-    "tilt": 1007,
+    "tilt": 908,
     "track": 11
   },
   "maryland": {
@@ -25,7 +25,7 @@
     "jagged": 411,
     "pier": 77,
     "steep": 7,
-    "tilt": 139
+    "tilt": 135
   },
   "new-jersey": {
     "bank": 209,
@@ -34,14 +34,14 @@
     "buried": 10,
     "hanging": 5,
     "hump": 78,
-    "jagged": 2624,
+    "jagged": 2621,
     "loose": 1,
     "mound": 7,
     "pier": 482,
     "pole": 11,
     "steep": 49,
     "through": 71,
-    "tilt": 696,
+    "tilt": 693,
     "track": 8
   }
 }

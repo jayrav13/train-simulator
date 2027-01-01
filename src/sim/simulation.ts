@@ -60,7 +60,7 @@ export class Simulation {
     for (const h of trip.held) this.signals.held.add(h.name);
     if (trip.traffic) {
       this.traffic = new Train(route, trainOf(trip.coaches - 1), this.origin.mark);
-      this.trafficDriver = new Driver(this.traffic, this.calls[0]);
+      this.trafficDriver = new Driver(this.traffic, this.calls[0], true);
       for (let i = 0; i < trip.traffic.ahead / DT; i++) {
         if (i % SLOW === 0) this.leadOn(i * DT - trip.traffic.ahead);
         this.trafficDriver.update();

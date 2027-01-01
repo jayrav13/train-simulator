@@ -3,6 +3,7 @@ import { REGIONS } from '../src/regions';
 import { Frame } from '../src/render/landmarks/newark-penn/frame';
 import { close, EAST, H, WEST } from '../src/render/landmarks/newark-penn/plan';
 import { make } from '../src/render/landmarks/new-york-penn';
+import { make as makeTerminal } from '../src/render/landmarks/san-francisco';
 import { make as makeSecaucus } from '../src/render/landmarks/secaucus';
 import { LEVEL, PLAN, toLocal } from '../src/render/landmarks/secaucus/site';
 import { Sight, type Place } from '../src/render/sight';
@@ -29,10 +30,12 @@ describe.each(REGIONS)('low chase camera on the way through $name', ({ id }) => 
   const york = id === 'new-jersey' ? make({ file, line } as Parameters<typeof make>[0]) : null;
   const newark = york && new Frame({ file, line });
   const secaucus = york && makeSecaucus({ file, line } as Parameters<typeof makeSecaucus>[0]).sight!;
+  const terminal = id === 'bay-area' ? makeTerminal({ file, line } as Parameters<typeof makeTerminal>[0]).sight! : null;
   const sight = new Sight();
   for (const s of squares) sight.add({ ...s, buildings: [] }, york?.ceiling);
   if (york) sight.add(york.sight!);
   if (secaucus) sight.add(secaucus);
+  if (terminal) sight.add(terminal);
   if (newark) {
     const across = Array.from({ length: 31 }, (_, i) => -215 + i * 11);
     sight.add({
@@ -40,7 +43,7 @@ describe.each(REGIONS)('low chase camera on the way through $name', ({ id }) => 
       decks: [{ kind: 'road', depth: H.deck - H.beam, sections: across.map((s) => [...newark.route(s, WEST(s), 0).slice(0, 2), ...newark.route(s, EAST(s), 0).slice(0, 2), newark.route(s, 0, H.deck)[2]] as [number, number, number, number, number]) }],
     });
   }
-  const slim = [...(york?.sight?.close ?? []), ...(newark ? close(newark) : []), ...(secaucus?.close ?? [])];
+  const slim = [...(york?.sight?.close ?? []), ...(newark ? close(newark) : []), ...(secaucus?.close ?? []), ...(terminal?.close ?? [])];
   const bores = squares.flatMap((s) => s.tunnels).filter((t) => !t.hall).flatMap((t) => t.sections.slice(1).map((b, i) => [t.sections[i], b]));
 
   const [slimNear, boresNear] = [nearby(slim, (c) => c.from), nearby(bores, ([a]) => a)];
@@ -77,7 +80,8 @@ describe.each(REGIONS)('low chase camera on the way through $name', ({ id }) => 
     const mouths = line.tunnels.flat().map((s) => Math.round(s / file.step)).filter((i) => i * file.step < route.length - 20 && i < main.x.length)
       .map((i) => route.locate([[main.x[i], main.y[i]]])[0]).map((s) => ['a tunnel mouth', s - 200, s + 200] as const);
     const halt = (name: string) => route.data.stations.find((st) => st.name.startsWith(name))!.mark;
-    const stations = york ? [['Newark Penn', halt('Newark Penn') - 350, halt('Newark Penn') + 350], ['Secaucus', halt('Secaucus') - 450, halt('Secaucus') + 450], ['New York Penn', ...(way === 'north' ? [halt('New York') - 1300, halt('New York')] : [halt('New York'), halt('New York') + 1300])]] as const : [];
+    const stations = york ? [['Newark Penn', halt('Newark Penn') - 350, halt('Newark Penn') + 350], ['Secaucus', halt('Secaucus') - 450, halt('Secaucus') + 450], ['New York Penn', ...(way === 'north' ? [halt('New York') - 1300, halt('New York')] : [halt('New York'), halt('New York') + 1300])]] as const
+      : terminal ? [['San Francisco', halt('San Francisco') - (way === 'north' ? 700 : 0), halt('San Francisco') + (way === 'north' ? 0 : 700)]] as const : [];
     return [...stations, ...mouths].flatMap(([name, from, to]) => [1, -1].map((sign) => ({ way, name, route, from: Math.max(from, 40), to: Math.min(to, route.length - 5), sign, does: sign > 0 ? 'running' : 'backing up' })));
   });
 

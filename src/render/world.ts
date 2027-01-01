@@ -63,6 +63,8 @@ export class World {
   readonly group = new THREE.Group();
   /** What hides the train from the camera, as far as it has been loaded */
   readonly sight = new Sight();
+  /** Where the poles of the wires stand, east and north */
+  readonly poles: [number, number][];
   private readonly detail = new Set<THREE.Object3D>();
   private readonly materials = new Set<THREE.Material>();
   /** Shapes used in many places, which outlast each of them */
@@ -100,6 +102,7 @@ export class World {
     for (const m of [...ground.materials, ...trees.materials]) this.materials.add(m);
     const wires = catenary({ file, line }, special.flatMap((l) => l.roofs ?? []));
     this.resize = wires.resize;
+    this.poles = wires.poles;
     const deep = depth({ file, line });
     this.depth = (eye) => special.reduce<number | undefined>((d, l) => d ?? l.depth?.(eye), undefined) ?? deep(eye);
     const ceiling = (t: Square['tunnels'][number]) => special.reduce<number | undefined>((h, l) => h ?? l.ceiling?.(t), undefined);

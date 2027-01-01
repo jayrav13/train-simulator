@@ -117,6 +117,18 @@ describe('chase camera at the platforms of stations made by hand', () => {
     expect(jolt).toBeLessThan(1);
   });
 
+  it.each([['south', 400, 620], ['north', -1020, -800]] as [Direction, number, number][])('takes the open side where a wall stands close on the other, going %s at New York', (way, from, to) => {
+    const { route, s } = stop(way, 'New York');
+    let least = Infinity;
+    for (const { front, eye } of ride(route, sight, s + from - 200, s + to, 12)) {
+      if (front > s + from) for (const { from: [ax, ay], to: [bx, by], half } of slim.filter((c) => c.half === 0)) {
+        const t = Math.min(Math.max(((eye[0] - ax) * (bx - ax) + (eye[1] - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2), 0), 1);
+        least = Math.min(least, Math.hypot(ax + (bx - ax) * t - eye[0], ay + (by - ay) * t - eye[1]) - half);
+      }
+    }
+    expect(least).toBeGreaterThan(3);
+  });
+
   it.each([['south', 'New York', 0, 1300, 1], ['north', 'New York', -1300, 0, 1], ['north', 'Newark Penn', 0, 250, 1], ['south', 'Newark Penn', -250, 0, 1]] as [Direction, string, number, number, number][])(
     'seldom changes sides while rolling %s at %s', (way, name, from, to, most) => {
       const { route, s } = stop(way, name);

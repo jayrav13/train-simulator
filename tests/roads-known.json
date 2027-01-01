@@ -1,7 +1,7 @@
 {
   "bay-area": {
     "bank": 250,
-    "blocked": 721,
+    "blocked": 113,
     "building": 103,
     "buried": 36,
     "crossing": 2,
@@ -29,7 +29,7 @@
   },
   "new-jersey": {
     "bank": 209,
-    "blocked": 436,
+    "blocked": 79,
     "building": 160,
     "buried": 10,
     "hanging": 5,

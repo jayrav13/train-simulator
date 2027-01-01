@@ -32,8 +32,8 @@ export interface Raw { kind: Kind; x: number; y: number; z: number; size: number
 
 /** Points along a street are 2.5 m apart. A slope is measured over this many of them, a hump to either side. */
 const [RUN, ARM] = [4, 2];
-/** Room that a street needs below a bridge, m */
-const ROOM = 3.2;
+/** Room that a street, and a track, needs below a bridge, m */
+const [ROOM, RAIL_ROOM] = [3.2, 4.5];
 /** Height of a fence and of the poles, m, as in src/render/bridges.ts and catenary.ts */
 const [FENCE, POLE, MAST] = [2.1, 19, 9.6];
 
@@ -84,6 +84,7 @@ export function check(r: Region, part = 0, parts = 1): Raw[] {
       const near = (k: number) => w.ends[k] && Math.abs(s - (k ? length : 0)) < 9;
       const joins = near(0) || near(1);
       for (const q of spans) {
+        if (q.deck.kind === 'ramp' && carries(q, x, y, dx, dy)) continue;
         const [top, rail] = [topOf(q, x, y), q.deck.kind === 'rail'];
         const under = top - (q.deck.kind === 'ramp' ? Infinity : q.deck.depth);
         if (top - z[i] > 0.5 && z[i] + ROOM > under && (!joins || rail)) hit('blocked', x, y, z[i], rail ? z[i] + ROOM - under : Math.min(top - z[i], z[i] + ROOM - under));
@@ -182,7 +183,8 @@ export function check(r: Region, part = 0, parts = 1): Raw[] {
           const other = topOf(q, x, y);
           // The higher one reaches down to its own depth, and what runs below needs some room.
           const [high, low, deep] = other > top ? [other, top, q.deck.depth] : [top, other, d.depth];
-          if (high - low > 0.6 && high - low < deep + (isRoad(q.deck) ? ROOM : 4.5)) hit('through', x, y, top, Math.min(high - low, deep + ROOM - (high - low)));
+          const need = deep + (other < top && !isRoad(q.deck) ? RAIL_ROOM : ROOM);
+          if (high - low > 0.6) hit('through', x, y, top, Math.min(high - low, need - (high - low)));
         }
         const building = r.buildingAt(x, y);
         if (building && building.top > top + 0.5 && building.z < top + 3) hit('building', x, y, top, 4);
@@ -234,6 +236,15 @@ export function check(r: Region, part = 0, parts = 1): Raw[] {
     }
   }
   return raws;
+}
+
+/** Whether a street at x, y runs along the middle of a ramp: then it is the one that the ramp carries, and lies hidden inside it. */
+export function carries({ a, b }: Pick<Span, 'a' | 'b'>, x: number, y: number, dx: number, dy: number): boolean {
+  const [[ax, ay], [bx, by]] = [middle(a), middle(b)];
+  const long = Math.hypot(bx - ax, by - ay) || 1;
+  const [u, v] = [(bx - ax) / long, (by - ay) / long];
+  const half = Math.hypot(a[0] - a[2], a[1] - a[3]) / 2;
+  return Math.abs(u * dx + v * dy) > 0.94 && Math.abs((x - ax) * v - (y - ay) * u) < half * 0.5;
 }
 
 /** How far a line goes up and down beside where it leads: 0 if it only climbs, and for one hill or dip. */

@@ -2,21 +2,21 @@
 //   npm run play -- start <port, "live" or an address> [--size 1200x750] [--query "region=…"]
 //   npm run play -- do 'hold A 2; until speed > 40; look'      what can be done is in steps.mjs, and is said when something is not understood
 //   npm run play -- text                                       the words on the screen
-//   npm run play -- stop
+//   npm run play -- stop                                       also one that still waits for its turn
+// A game belongs to the checkout it was started in, and `do`, `text` and `stop` mean that one. --game <number> names another.
 // Time stands still in the game between two calls, as thinking takes longer for an agent than for a player. During a call it runs as always, and a new
 // alarm ends the call, as a player would look up. It holds the turn of the browser, for 30 minutes at most, and for 6 without a call.
 import { spawn } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { open } from './browser.mjs';
 import { addressOf, loaded, started, tidy } from './camera.mjs';
-import { FOLDER, turn } from './queue.mjs';
+import { clear, end, enter, games, leave, pick, PLAYED, socketOf } from './games.mjs';
+import { turn } from './queue.mjs';
 import { miles, steps } from './steps.mjs';
 
-const SOCKET = join(FOLDER, 'play.sock');
-const LOG = join(FOLDER, 'play.log');
 const [LONGEST, IDLE] = [30 * 60_000, 6 * 60_000];
 /** One call lasts no longer than this, s */
 const CALL = 100;
@@ -84,6 +84,13 @@ class Game {
     return file;
   }
 
+  /** Whether an alarm is there that was not there before. The same one counting down is one alarm. */
+  alarmed({ urgent }) {
+    const [was, is] = [this.urgent, urgent.replace(/[\d.:]+/g, '#')];
+    this.urgent = is;
+    return !!is && is !== was;
+  }
+
   /** Waits, and watches what the game says meanwhile. Ends early with the reason if a new alarm comes up. */
   async watch(seconds, done = () => false) {
     for (const end = Date.now() + seconds * 1000; ;) {
@@ -94,10 +101,7 @@ class Game {
       }
       this.last = now;
       if (done(now)) return 'done';
-      // The same alarm counting down is one alarm.
-      const urgent = now.urgent.replace(/[\d.:]+/g, '#');
-      if (urgent && urgent !== this.urgent) { this.urgent = urgent; return 'alarm'; }
-      this.urgent = urgent;
+      if (this.alarmed(now)) return 'alarm';
       if (Date.now() >= end) return 'over';
       if (Date.now() > this.end) return 'long';
       await sleep(Math.min(100, Math.max(end - Date.now(), 0)));
@@ -135,7 +139,8 @@ class Game {
     await this.mouse('mouseMoved', found.at, { button: 'none', buttons: 0 });
     await this.mouse('mousePressed', found.at);
     await this.mouse('mouseReleased', found.at);
-    await this.watch(0.3);
+    const how = await this.watch(0.3);
+    if (how !== 'over') return how;
     await loaded(browser.run);
     return 'done';
   }
@@ -157,85 +162,119 @@ class Game {
         left--;
       }
       this.last = await this.browser.run(LOOK, 10_000);
+      // It is told now, so it does not stop the next call, which may answer it.
+      if (this.alarmed(this.last) && !why) why = `An alarm came up at the end: ${this.last.urgent.replace(/\s+/g, ' ')}`;
     } finally { await this.hold(true); }
     const { page, speed, away, power, brake, loco, messages } = this.last;
     const lines = [`${((Date.now() - began) / 1000).toFixed(1)} s went by. ${page ? `Open: ${page}.` : `${speed} mph, ${away} to the next stop, power ${power}, brake ${brake}, loco brake ${loco}.`}`, ...this.said];
     const gone = [...this.heard.values()].filter((m) => !messages.includes(m));
     if (gone.length) lines.push(`Said meanwhile: ${gone.join(' | ')}`);
     if (messages.length) lines.push(`Says now: ${messages.join(' | ')}`);
-    if (why) lines.push(`${why}. ${left} of ${all.length} steps not finished`);
+    if (why) lines.push(`${why}.${left ? ` ${left} of ${all.length} steps not finished` : ''}`);
     if (this.errors.length) lines.push(...this.errors.splice(0).map((e) => `error of the page: ${e.slice(0, 400)}`));
     return lines.join('\n');
   }
 }
 
-/** The process that keeps the game, until it is told to stop or nobody calls any more */
+/**
+ * The process that keeps one game, and its only owner: the turn, the browser and the file about it all go when it ends, however that is.
+ * It ends when it is told to, when anything goes wrong, when its time is over or nobody calls any more, and, until the game is open, with the
+ * `start` that waits for it.
+ */
 async function serve({ url, size, out }) {
+  const tell = (m) => new Promise((r) => { if (process.connected) process.send(m, () => r()); else r(); });
+  const fail = async (e) => { await tell({ failed: e.message }); process.exit(1); };
+  process.on('uncaughtException', fail);
+  process.on('unhandledRejection', fail);
   tidy();
-  await turn();
-  rmSync(SOCKET, { force: true });
-  process.on('exit', () => rmSync(SOCKET, { force: true }));
+  process.on('exit', leave);
+  let ready = false;
+  const alone = () => { if (!ready) process.exit(1); };
+  process.on('disconnect', alone);
+  if (!process.connected) alone();
+  enter(false, out);
+  await turn({ say: (says) => void tell({ says }) });
+  setTimeout(() => process.exit(), LONGEST);
   const errors = [];
-  const browser = await open({ size, says: (e) => errors.push(e), ahead: AHEAD });
+  const browser = await open({ size, says: (e) => errors.push(e), ahead: AHEAD, lost: fail });
   const game = new Game(browser, out);
   game.errors = errors;
   await browser.go(url);
   await loaded(browser.run);
   await sleep(1500);
   await game.hold(true);
-  setTimeout(() => process.exit(), LONGEST);
-  let idle = setTimeout(() => process.exit(), IDLE);
-  let busy = Promise.resolve();
-  createServer((req, res) => {
+
+  let idle, calls = 0, busy = Promise.resolve();
+  /** The time without a call counts only while there is none, and from the end of the last. */
+  const rest = (change) => { calls += change; clearTimeout(idle); if (!calls) idle = setTimeout(() => process.exit(), IDLE); };
+  const server = createServer((req, res) => {
+    rest(1);
+    // Also if whoever called is gone before the answer
+    res.on('close', () => { busy.then(() => rest(-1)); });
     let body = '';
     req.on('data', (d) => { body += d; }).on('end', () => {
-      clearTimeout(idle);
       // One after the other, even if two calls come at once.
       busy = busy.then(async () => {
         try {
           const { ask, text } = JSON.parse(body);
-          if (ask === 'stop') { res.end('stopped'); setTimeout(() => process.exit(), 50); return; }
           res.end(ask === 'text' ? await browser.run(TEXT) : await game.act(text));
-        } catch (e) { res.statusCode = 400; res.end(`FAILED: ${e.message}`); } finally { idle = setTimeout(() => process.exit(), IDLE); }
+        } catch (e) { res.statusCode = 400; res.end(`FAILED: ${e.message}`); }
       });
     });
-  }).listen(SOCKET);
+  });
+  await new Promise((yes, no) => { server.on('error', no).listen(socketOf(process.pid), yes); });
+  rest(0);
+  ready = true;
+  enter(true, out);
+  await tell({ open: true });
 }
 
-/** Asks the process that keeps the game. */
-const call = (ask, text) => new Promise((yes, no) => {
-  const req = request({ socketPath: SOCKET, method: 'POST', timeout: (CALL + 60) * 1000 }, (res) => {
+/** Starts the process of a game, and waits until that says itself that it is open. */
+function begin(what) {
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'serve', JSON.stringify(what)], { detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+  return new Promise((yes, no) => {
+    child.on('message', ({ says, failed, open: there }) => {
+      if (says) console.error(says);
+      if (failed) no(new Error(`the game did not open: ${failed}`));
+      if (there) { child.disconnect(); child.unref(); yes(child.pid); }
+    });
+    child.on('error', no);
+    child.on('exit', () => no(new Error('the game ended before it was open')));
+  });
+}
+
+/** Asks the process that keeps a game. */
+const call = ({ pid, open: there }, ask, text) => new Promise((yes, no) => {
+  if (!there) throw new Error(`game ${pid} is not open yet: it waits for its turn, or loads`);
+  const req = request({ socketPath: socketOf(pid), method: 'POST', timeout: (CALL + 120) * 1000 }, (res) => {
     let said = '';
     res.setEncoding('utf8').on('data', (d) => { said += d; }).on('end', () => (res.statusCode === 200 ? yes(said) : no(new Error(said))));
   });
   req.on('timeout', () => req.destroy(new Error('the game does not answer')));
-  req.on('error', (e) => no(['ENOENT', 'ECONNREFUSED'].includes(e.code) ? new Error('no game is open. Begin with: npm run play -- start <port or "live">') : e));
+  req.on('error', (e) => no(new Error(`the game ended or does not answer: ${e.message}`)));
   req.end(JSON.stringify({ ask, text }));
 });
 
 if (started(import.meta.url)) {
   const args = process.argv.slice(2);
   const option = (name) => { const i = args.indexOf(name); return i < 0 ? undefined : args.splice(i, 2)[1]; };
-  const [size, query, folder] = [option('--size') ?? '1200x750', option('--query'), option('--out')];
+  const [size, query, folder, number] = [option('--size') ?? '1200x750', option('--query'), option('--out'), option('--game')];
   const [what, ...rest] = args;
-  try {
-    if (what === 'serve') await serve(JSON.parse(rest[0]));
-    else if (what === 'start' && rest[0]) {
-      if (await call('text').then(() => true, () => false)) throw new Error('a game is open already: npm run play -- stop, if it is yours');
-      const out = resolve(folder ?? join(FOLDER, 'played', new Date().toISOString().slice(0, 19).replace(/\D/g, '')));
-      mkdirSync(out, { recursive: true });
-      const log = openSync(LOG, 'w');
-      const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'serve', JSON.stringify({ url: `${addressOf(rest[0])}${query ? `?${query}` : ''}`, size: size.split('x').map(Number), out })], { detached: true, stdio: ['ignore', log, log] });
-      closeSync(log);
-      let ended = false;
-      child.on('exit', () => { ended = true; });
-      const end = Date.now() + 42 * 60_000;
-      while (!ended && !existsSync(SOCKET) && Date.now() < end) await sleep(300);
-      if (ended || !existsSync(SOCKET)) throw new Error(`the game did not open: ${readFileSync(LOG, 'utf8').trim().slice(-600)}`);
-      console.log(`The game is open, ${size}, and time stands still until the first step. Pictures go to ${out}`);
-      child.unref();
-    } else if (['do', 'text', 'stop'].includes(what)) console.log(await call(what, rest.join('; ')));
-    else throw new Error('Usage: npm run play -- start <port, "live" or an address> [--size 1200x750] [--query …] [--out <folder>] | do \'<steps>\' | text | stop');
-  } catch (e) { console.error(e.message); process.exitCode = 1; }
-  if (what !== 'serve') process.exit();
+  if (what === 'serve') await serve(JSON.parse(rest[0]));
+  else {
+    try {
+      if (what === 'start' && rest[0]) {
+        const own = games().find((g) => g.folder === process.cwd());
+        if (own) throw new Error(`this checkout has a game already, ${own.pid}, ${own.open ? 'which is open' : 'which is not open yet'}. If it is yours: npm run play -- stop`);
+        clear();
+        const out = resolve(folder ?? join(PLAYED, new Date().toISOString().slice(0, 19).replace(/\D/g, '')));
+        mkdirSync(out, { recursive: true });
+        const pid = await begin({ url: `${addressOf(rest[0])}${query ? `?${query}` : ''}`, size: size.split('x').map(Number), out });
+        console.log(`Game ${pid} is open, ${size}, and time stands still until the first step. Pictures go to ${out}`);
+      } else if (what === 'do' || what === 'text') console.log(await call(pick(games(), process.cwd(), number), what, rest.join('; ')));
+      else if (what === 'stop') { await end(pick(games(), process.cwd(), number)); console.log('stopped'); }
+      else throw new Error('Usage: npm run play -- start <port, "live" or an address> [--size 1200x750] [--query …] [--out <folder>] | do \'<steps>\' | text | stop, each also with --game <number>');
+    } catch (e) { console.error(e.message); process.exitCode = 1; }
+    process.exit();
+  }
 }

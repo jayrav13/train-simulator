@@ -1,5 +1,7 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { addressOf, sheetOf } from '../tools/agents/camera.mjs';
+import { pick } from '../tools/agents/games.mjs';
 import { folderOf, read } from '../tools/agents/health.mjs';
 import { published, verdict } from '../tools/agents/merge.mjs';
 import { chainage, every, MILE, say, trips } from '../tools/agents/places.mjs';
@@ -21,6 +23,18 @@ it('finds places as they are written in the lists of roads', () => {
   expect(chainage('s=12345', stations)).toBe(12_345);
   expect(() => chainage('Nowhere', stations)).toThrow('no station');
   expect(() => chainage('Mid', stations)).toThrow('more than one');
+});
+
+it('finds every station of every region, whatever its name begins with', () => {
+  const regions = readdirSync('data', { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => JSON.parse(readFileSync(`data/${d.name}/network.json`, 'utf8')));
+  expect(regions.flatMap((r) => r.stations).map((t) => t.name)).toEqual(expect.arrayContaining(['North Elizabeth', 'South San Francisco']));
+  for (const { stations: real } of regions) {
+    const all = real.map((t, i) => ({ id: t.id, name: t.name, mark: (i + 1) * 5000 }));
+    for (const { id, name, mark } of all) for (const way of ['north', 'south']) {
+      for (const text of [name, id, name.toUpperCase(), `${name} ${way}`, `${name} ${way}, left`, `${name}, right`]) expect([text, chainage(text, all)]).toEqual([text, mark]);
+      for (const text of [`1 mi before ${name}`, `1 mi before ${name} ${way}, left`, `${way} 1 mi before ${name}, right`]) expect([text, chainage(text, all)]).toEqual([text, mark - MILE]);
+    }
+  }
 });
 
 it('takes pictures every so many metres, with both ends', () => {
@@ -60,7 +74,10 @@ it('lets the oldest living one use the browser', () => {
 
 it('knows the address of a port, and names pictures on a sheet safely', () => {
   expect(addressOf('5199')).toBe('http://localhost:5199/train-simulator/');
+  // A development server has only the game in that folder.
+  expect(addressOf('5199', 'profile.html')).toBe('http://localhost:5199/profile.html');
   expect(addressOf('https://example.com/')).toBe('https://example.com/');
+  expect(addressOf('https://example.com/', 'profile.html')).toBe('https://example.com/profile.html');
   expect(sheetOf([{ name: 'a', said: '<b>', data: Buffer.from('x') }], 2)).toContain('a: &#60;b&#62;');
 });
 
@@ -83,7 +100,10 @@ it('merges only when the checks of exactly this commit are green', () => {
   // Just after a push GitHub still names the commit before.
   expect(does(answer([check('SUCCESS')], other), 20)).toBe('wait');
   expect(does(answer([check('SUCCESS')], other), 90)).toBe('stop');
-  expect(does(answer([check('SUCCESS')], own, 'MERGED'))).toBe('stop');
+  expect(does(answer([check('SUCCESS')], own, 'CLOSED'))).toBe('stop');
+  // Merged before, as by a run that was cut off: only the publish is left. Another commit is not ours to wait for.
+  expect(does(answer([check('SUCCESS')], own, 'MERGED'))).toBe('merged');
+  expect(does(answer([check('SUCCESS')], other, 'MERGED'))).toBe('stop');
 });
 
 it('knows when a commit is published, also by a newer run', () => {
@@ -97,6 +117,8 @@ it('knows when a commit is published, also by a newer run', () => {
   expect(does(run(other, '3', ''), run(own, '2', 'cancelled'))).toBe('wait');
   expect(does(run(other, '3', 'success'), run(own, '2', 'cancelled'))).toBe('live');
   expect(published(null, own).do).toBe('wait');
+  // Pictures for issues start no publish.
+  expect(published([run(other, '1', 'success')], own, 700).do).toBe('stop');
 });
 
 it('knows which lines a review may comment on', () => {
@@ -137,4 +159,14 @@ it('understands what a player does', () => {
   expect(miles('1.4 mi')).toBe(1.4);
   expect(miles('805 m')).toBeCloseTo(0.5, 2);
   expect(miles('20.2 m past')).toBeCloseTo(0.0126, 3);
+});
+
+it('takes only a game of this checkout for its own', () => {
+  const [mine, waits, theirs] = [{ pid: 5, folder: '/a', open: true }, { pid: 6, folder: '/a', open: false }, { pid: 7, folder: '/b', open: true }];
+  expect(pick([theirs, mine], '/a')).toBe(mine);
+  expect(() => pick([theirs], '/a')).toThrow('no game');
+  expect(() => pick([mine, waits], '/a')).toThrow('--game: 5, 6');
+  expect(pick([mine, waits], '/a', '6')).toBe(waits);
+  expect(pick([theirs], '/a', '7')).toBe(theirs);
+  expect(() => pick([mine], '/a', '8')).toThrow('no game 8');
 });

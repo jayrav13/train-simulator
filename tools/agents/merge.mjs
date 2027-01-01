@@ -1,4 +1,5 @@
 // npm run merge -- <pull request> <full commit> [--only-merge]
+// Cut off and started again, it goes on where it was: a pull request that is merged already is only waited for.
 // Waits until the checks of exactly that commit are green, merges, and waits until the site with it is published. Anything else, and it stops and says why.
 import { execFileSync } from 'node:child_process';
 import { started } from './camera.mjs';
@@ -10,15 +11,18 @@ const ask = (...args) => { try { return JSON.parse(gh(...args)); } catch (e) { c
 
 /** Just after a push GitHub still names the commit before, so another commit only counts after this, s */
 const GRACE = 60;
+/** GitHub starts the publish of a commit within this, or not at all, s */
+const BEGUN = 600;
 const BAD = ['FAILURE', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE', 'STALE', 'ERROR'];
 
 /**
- * What to do with a pull request: `merge`, `wait` or `stop`, and why. `answer` is that of `gh pr view --json state,headRefOid,statusCheckRollup`,
+ * What to do with a pull request: `merge`, `wait`, `stop`, or `merged` if that is done, and why. `answer` is that of `gh pr view --json state,headRefOid,statusCheckRollup`,
  * or null. `waited` is for how long this has been asked, in seconds.
  */
 export function verdict(answer, commit, waited) {
   if (!answer) return { do: 'wait', why: 'no answer from GitHub' };
   const { state, headRefOid, statusCheckRollup: checks } = answer;
+  if (state === 'MERGED' && headRefOid === commit) return { do: 'merged', why: 'it was merged before' };
   if (state !== 'OPEN') return { do: 'stop', why: `it is ${state.toLowerCase()}` };
   if (headRefOid !== commit) return { do: waited < GRACE ? 'wait' : 'stop', why: `its newest commit is ${headRefOid.slice(0, 7)}, not ${commit.slice(0, 7)}` };
   // A check that was repeated is listed each time it ran: the newest counts.
@@ -41,11 +45,12 @@ export function verdict(answer, commit, waited) {
  * Whether a commit is published: `live`, `wait` or `stop`, and which run decides. `runs` are those of Publish on `main`, in any order. A newer run
  * builds the newer state of `main`, which has this commit in it, and GitHub drops waiting runs when one comes: then the newest decides.
  */
-export function published(runs, commit) {
+export function published(runs, commit, waited = 0) {
   if (!runs) return { do: 'wait', why: 'no answer from GitHub' };
   const all = [...runs].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const at = all.findIndex((r) => r.headSha === commit);
-  if (at < 0) return { do: 'wait', why: 'its run has not begun' };
+  // Pictures for issues alone start none.
+  if (at < 0) return waited > BEGUN ? { do: 'stop', why: 'no run of Publish began for it' } : { do: 'wait', why: 'its run has not begun' };
   const since = all.slice(0, at + 1);
   const good = since.find((r) => r.conclusion === 'success');
   if (good) return { do: 'live', why: `run ${good.databaseId}`, run: good.databaseId };
@@ -77,15 +82,15 @@ if (started(import.meta.url)) {
   }
   const stop = (why) => { console.error(`stopped: ${why}`); process.exit(1); };
   const said = await until(30, (waited) => verdict(ask('pr', 'view', pr, '--json', 'state,headRefOid,statusCheckRollup'), commit, waited));
-  if (said.do !== 'merge') stop(said.why);
+  if (!['merge', 'merged'].includes(said.do)) stop(said.why);
   // GitHub refuses if another commit came in the meantime.
-  try { gh('pr', 'merge', pr, '--merge', '--match-head-commit', commit); } catch (e) { stop(`not merged: ${String(e.stderr || e.message).trim()}`); }
+  if (said.do === 'merge') try { gh('pr', 'merge', pr, '--merge', '--match-head-commit', commit); } catch (e) { stop(`not merged: ${String(e.stderr || e.message).trim()}`); }
   let merged;
-  for (let i = 0; i < 10 && !merged; i++) { await sleep(3); merged = ask('pr', 'view', pr, '--json', 'mergeCommit')?.mergeCommit?.oid; }
+  for (let i = 0; i < 10 && !merged; i++) { if (i || said.do === 'merge') await sleep(3); merged = ask('pr', 'view', pr, '--json', 'mergeCommit')?.mergeCommit?.oid; }
   if (!merged) stop('merged, but GitHub does not say as which commit: look for its publish yourself');
-  console.log(`merged as ${merged}`);
+  console.log(`${said.do === 'merged' ? 'was merged before' : 'merged'} as ${merged}`);
   if (!only) {
-    const end = await until(50, () => published(ask('run', 'list', '--workflow', 'Publish', '--branch', 'main', '--limit', '20', '--json', 'databaseId,headSha,status,conclusion,createdAt'), merged));
+    const end = await until(50, (waited) => published(ask('run', 'list', '--workflow', 'Publish', '--branch', 'main', '--limit', '100', '--json', 'databaseId,headSha,status,conclusion,createdAt'), merged, waited));
     if (end.do !== 'live') stop(`merged, but NOT published: ${end.why}`);
     console.log(`published, ${end.why}`);
   }

@@ -5,18 +5,26 @@ export const MILE = 1609.344;
 export const NEAR = 25;
 const plain = (name) => name.normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, '');
 
+/** The station of this name. A direction before or after it, as in "Trenton north", is only left out if no station is called that: there are a
+ *  North Elizabeth and a South San Francisco. */
+function station(text, stations) {
+  const bare = (t) => t.replace(/[\s,]+(north|south)$/i, '');
+  const ahead = (t) => t.replace(/^(north|south)\s+/i, '');
+  const names = [text, bare(text), ahead(text), ahead(bare(text))].map(plain).filter(Boolean);
+  const known = names.map((n) => stations.filter((t) => [plain(t.name), plain(t.id)].includes(n))).find((l) => l.length)
+    ?? names.map((n) => stations.filter((t) => plain(t.name).includes(n))).find((l) => l.length) ?? [];
+  if (known.length !== 1) throw new Error(`"${text}" is ${known.length ? 'more than one station' : 'no station'}: ${(known.length ? known : stations).map((t) => t.id).join(', ')}`);
+  return known[0];
+}
+
 /** The chainage of a place, such as "0.5 mi before Trenton", "Trenton" or "s=12345". Words after it for direction and side, as
  *  in the lists of `npm run roads`, are left out. `stations` are those of the direction of travel, each with its `mark`. */
 export function chainage(place, stations) {
-  const text = place.trim().replace(/^(north|south)\s+/i, '').replace(/[\s,]+(left|right)$/i, '').replace(/[\s,]+(north|south)$/i, '');
+  const text = place.trim().replace(/[\s,]+(left|right)$/i, '');
   const s = /^s\s*=\s*(-?[\d.]+)$/.exec(text);
   if (s) return Number(s[1]);
-  const way = /^([\d.]+) mi (before|after) (.+)$/i.exec(text);
-  const name = plain(way ? way[3] : text);
-  const exact = stations.filter((t) => [plain(t.name), plain(t.id)].includes(name));
-  const known = exact.length ? exact : stations.filter((t) => name && plain(t.name).includes(name));
-  if (known.length !== 1) throw new Error(`"${place}" is ${known.length ? 'more than one station' : 'no station'}: ${(known.length ? known : stations).map((t) => t.id).join(', ')}`);
-  return known[0].mark + (way ? Number(way[1]) * MILE * (way[2].toLowerCase() === 'before' ? -1 : 1) : 0);
+  const way = /^(?:(?:north|south)\s+)?([\d.]+) mi (before|after) (.+)$/i.exec(text);
+  return station(way ? way[3] : text, stations).mark + (way ? Number(way[1]) * MILE * (way[2].toLowerCase() === 'before' ? -1 : 1) : 0);
 }
 
 /** Every so many metres from one place to another, both included */

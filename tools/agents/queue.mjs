@@ -37,16 +37,17 @@ const fresh = (file) => { try { return Date.now() - statSync(file).mtimeMs < OLD
 function holder() {
   try {
     const command = execFileSync('ps', ['-o', 'command=', '-p', readFileSync(LOCK, 'utf8')], { encoding: 'utf8' });
-    return `It is used by ${/(\w+)\.mjs/.exec(command)?.[1] ?? 'another program'}${command.includes('play.mjs') ? ', a game that is played: if it is yours, npm run play -- stop' : ''}`;
+    return `It is used by ${/(\w+)\.mjs/.exec(command)?.[1] ?? 'another program'}${command.includes('play.mjs') ? ', a game that is played' : ''}`;
   } catch { return ''; }
 }
 
 /** Waits for its turn. It lasts until this process ends, or until the function it gives is called. */
-export async function turn({ first = false } = {}) {
+export async function turn({ first = false, say = console.error } = {}) {
   const ticket = `${first ? 0 : Date.now()}-${process.pid}`;
   waiting();
   writeFileSync(join(TICKETS, ticket), '');
   const leave = () => {
+    process.off('exit', leave);
     gone(join(TICKETS, ticket));
     try { if (readFileSync(LOCK, 'utf8') === String(process.pid)) gone(LOCK); } catch { /* not ours */ }
   };
@@ -63,7 +64,7 @@ export async function turn({ first = false } = {}) {
       try { who = Number(readFileSync(LOCK, 'utf8')); } catch { continue; }
       if (!alive(who) || !fresh(LOCK)) gone(LOCK);
     }
-    if (!told) { console.error(`waiting for the browser: ${names.indexOf(ticket)} before me. ${holder()}`); told = true; }
+    if (!told) { say(`waiting for the browser: ${names.indexOf(ticket)} before me. ${holder()}`.trim()); told = true; }
   }
   leave();
   throw new Error('no turn within 40 minutes: see who holds the browser with npm run health');

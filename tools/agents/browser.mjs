@@ -12,8 +12,8 @@ export const within = (ms, promise, what) => {
   return Promise.race([promise, new Promise((_, no) => { timer = setTimeout(() => no(new Error(`${what}: no answer within ${ms / 1000} s`)), ms); })]).finally(() => clearTimeout(timer));
 };
 
-/** Opens it. `says` is called with every error of the page, `ahead` is JavaScript that runs before the page's own. */
-export async function open({ size: [width, height], says, ahead }) {
+/** Opens it. `says` is called with every error of the page, `ahead` is JavaScript that runs before the page's own, and `lost` is called if the browser ends or the page crashes before `close`. */
+export async function open({ size: [width, height], says, ahead, lost = () => {} }) {
   const chrome = CHROME.find((f) => f && existsSync(f));
   if (!chrome) throw new Error('Chrome is not here. Say where it is with CHROME=<path>');
   const name = join(tmpdir(), 'train-simulator-browser-');
@@ -26,11 +26,11 @@ export async function open({ size: [width, height], says, ahead }) {
   const [to, from] = [child.stdio[3], child.stdio[4]];
   const asked = new Map();
   let ended = null;
-  const end = (why) => { ended ??= new Error(why); for (const { no } of asked.values()) no(ended); asked.clear(); };
+  const end = (why) => { if (!ended) { ended = new Error(why); lost(ended); } for (const { no } of asked.values()) no(ended); asked.clear(); };
   child.on('error', (e) => end(`Chrome did not start: ${e.message}`));
   child.on('exit', () => end('Chrome ended'));
   to.on('error', () => {});
-  const close = () => { child.kill('SIGKILL'); try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* the system empties that folder */ } };
+  const close = () => { process.off('exit', close); ended ??= new Error('Chrome was closed'); end(); child.kill('SIGKILL'); try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* the system empties that folder */ } };
   process.on('exit', close);
 
   let rest = Buffer.alloc(0);
@@ -54,17 +54,19 @@ export async function open({ size: [width, height], says, ahead }) {
     to.write(`${JSON.stringify({ id, method, params, ...(session && { sessionId: session }) })}\0`);
   }), method);
 
-  let page;
-  for (let i = 0; i < 50 && !page; i++) {
-    page = (await send('Target.getTargets')).targetInfos.find((t) => t.type === 'page');
-    if (!page) await sleep(200);
-  }
-  if (!page) throw new Error('Chrome opened no page');
-  session = (await send('Target.attachToTarget', { targetId: page.targetId, flatten: true })).sessionId;
-  await send('Page.enable');
-  await send('Runtime.enable');
-  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-  if (ahead) await send('Page.addScriptToEvaluateOnNewDocument', { source: ahead });
+  try {
+    let page;
+    for (let i = 0; i < 50 && !page; i++) {
+      page = (await send('Target.getTargets')).targetInfos.find((t) => t.type === 'page');
+      if (!page) await sleep(200);
+    }
+    if (!page) throw new Error('Chrome opened no page');
+    session = (await send('Target.attachToTarget', { targetId: page.targetId, flatten: true })).sessionId;
+    await send('Page.enable');
+    await send('Runtime.enable');
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    if (ahead) await send('Page.addScriptToEvaluateOnNewDocument', { source: ahead });
+  } catch (e) { close(); throw e; }
 
   /** Runs the body of an async function in the page, and gives what it returns. An error in it is thrown here. */
   const run = async (js, wait = 120_000) => {

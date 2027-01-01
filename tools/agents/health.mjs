@@ -5,6 +5,7 @@ import { existsSync, globSync, readFileSync, statSync } from 'node:fs';
 import { homedir, loadavg, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { started } from './camera.mjs';
+import { games } from './games.mjs';
 import { waiting } from './queue.mjs';
 
 /** An agent that wrote nothing for longer is not listed, hours */
@@ -58,6 +59,9 @@ if (started(import.meta.url)) {
   const queue = waiting();
   console.log(`\nWaiting for or using the browser: ${queue.length}`);
   for (const t of queue) console.log(`    ${run('ps', '-o', 'pid=,etime=,command=', '-p', t.split('-')[1]).trim().slice(0, 160) || `${t}: gone, its ticket is skipped`}`);
+  const open = games();
+  console.log(`\nGames that are played: ${open.length}`);
+  for (const g of open) console.log(`    ${g.pid}, ${g.open ? 'open' : 'waits or loads'}, started in ${g.folder}`);
   // pid, parent, time, share of a processor, command
   const all = run('ps', '-axo', 'pid=,ppid=,etime=,pcpu=,command=').split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+(\S+)\s+([\d.]+)\s+(.*)$/.exec(l)).filter(Boolean);
   const lost = all.filter(([, , parent, , , command]) => parent === '1' && command.includes('--headless') && !command.includes('--type='));

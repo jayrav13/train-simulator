@@ -15,7 +15,7 @@ They look at the game, or do the steps around a pull request that never vary. No
 
 ## One browser at a time, and always silent
 
-All checkouts on a computer share one queue, in the user's cache folder (`train-simulator-agents`), as they share the graphics card with whoever plays. Each run takes a ticket, and the oldest whose process is alive goes next; tickets of dead ones are skipped. `--first` goes before all others. Nobody waits longer than 40 minutes. A camera works for 4 minutes at most, a game that is played for 30, or 6 without a step.
+All checkouts on a computer share one queue, in the user's cache folder (`train-simulator-agents`), as they share the graphics card with whoever plays. Each run takes a ticket, and the oldest whose process is alive goes next; tickets of dead ones are skipped. `--first` goes before all others. Nobody waits longer than 40 minutes. A camera works for 4 minutes at most, a game that is played for 30, or 6 after the last step.
 
 The browser itself is muted, whatever the settings of the game are. It has an empty profile, which is deleted afterwards, and it ends with the script that opened it, even if that is killed.
 
@@ -31,9 +31,9 @@ npm run camera -- live /tmp/out plan.json --safari   # the published site, in Sa
   "shots": [{ "name": "start" }, { "name": "later", "js": "sim.skip(60); return sim.train.front", "wait": 4000 }] }
 ```
 
-Each `js` is the body of an async function, and what it returns is printed beside the name of the picture. Errors of the page are printed too. `sheet` puts all pictures on one, so many beside each other (Chrome only). The published site has no `sim`. More is at the top of `camera.mjs`.
+Each `js` is the body of an async function, and what it returns is printed beside the name of the picture. Errors of the page are printed too. `"page": "profile.html"` opens another page than the game. `sheet` puts all pictures on one, so many beside each other (Chrome only). The published site has no `sim`. More is at the top of `camera.mjs`.
 
-**Safari's engine** is on every Mac, as WebKit belongs to the system: `webkit.swift` opens it without Safari. It needs the Swift compiler of Apple's command line tools, and is compiled once, in a few seconds. WebKit draws nothing for a page it takes for hidden, and its animations then stand still, which once looked like a fault of the limit panel. So the page has a window that is clear and far outside the screen. It is muted twice, as WebKit's own switch for it is not an official one. It is the engine and not Safari itself: toolbars, settings and a player's own storage are not tested.
+**Safari's engine** is on every Mac, as WebKit belongs to the system: `webkit.swift` opens it without Safari. It needs the Swift compiler of Apple's command line tools, and is compiled once, in a few seconds. WebKit draws nothing for a page it takes for hidden, and its animations then stand still, which once looked like a fault of the limit panel. So the page has a window that is clear and far outside the screen. It is muted twice, as WebKit's own switch for it is not an official one. The game draws one pixel for each of the picture there, also on a sharp screen, and makes way for other programs as in Chrome, as long as WebKit tells the numbers of its processes. It is the engine and not Safari itself: toolbars, settings and a player's own storage are not tested.
 
 ## ride
 
@@ -42,9 +42,9 @@ npm run ride -- new-jersey both /tmp/out --port 5199 --from Edison --to Metuchen
 npm run ride -- bay-area north /tmp/out --near "0.5 mi before Palo Alto" --near "s=12345" --camera chase,left,right
 ```
 
-Needs a development server of the checkout it is started in. The scripted driver runs ahead to shortly before each place, waits until everything near has loaded, and drives the last three seconds at true speed. Then the trip is paused and every camera takes its picture. Each line says where the train really was: chainage, miles to the next station, speed, limit, x and y. If it was not within 25 m, it says `NOT REACHED`, there is no picture, and the exit status is 1.
+Needs a development server of the checkout it is started in. The scripted driver runs ahead to shortly before each place, waits until everything near has loaded, and drives the last three seconds at true speed. Then the trip is paused and every camera takes its picture. Each line says where the train really was: chainage, miles to the next station, speed, limit, x and y. If it was not within 25 m, it says `NOT REACHED`, there is no picture, and the exit status is 1. A part that takes more than 4 minutes is given up: the ride names the places not seen and goes on with the next part.
 
-Places are written as in `npm run roads` and `npm run route:try`; `after` works too. Up to 12 pictures fit in one browser, so longer rides are split, and each part has its sheet of small pictures. A picture takes about 5 s. `left` and `right` are not cameras of the game: they look straight out from the locomotive, and through walls in a tunnel. `--desk` keeps the panels. `--pick 640,400` says where a point of the picture is, if it is level with the rails.
+Places are written as in `npm run roads` and `npm run route:try`; `after` works too. Up to 12 pictures fit in one browser, so longer rides are split, and each part has its sheet of small pictures. Places a metre apart are two pictures, as needed for flicker; if the train could not move between them, it says `THE SAME SPOT`. A picture takes about 5 s. `left` and `right` are not cameras of the game: they look straight out from the locomotive, and through walls in a tunnel. `--desk` keeps the panels. `--pick 640,400` says where a point of the picture is, if it is level with the rails.
 
 ## play
 
@@ -55,7 +55,9 @@ npm run -s play -- do 'hold A 2.2; hold W 1; until speed > 40'
 npm run -s play -- stop
 ```
 
-Real keys and clicks. Time in the game stands still between two calls, and a call ends when an alarm comes up. It says what the screen said, and where the pictures are. `steps.mjs` has all steps.
+Real keys and clicks. Time in the game stands still between two calls, and a call ends when an alarm comes up. It says what the screen said, and where the pictures are. `steps.mjs` has all steps. Pictures are deleted after a week, unless `--out` says where they go.
+
+Each game is one process, which owns its turn and its browser, and both go when it ends. It ends with `stop`, also while it still waits; when it cannot open, or its browser is gone; when its time is over; and with the `start` that waits for it, if that is cut off. A checkout has one game at a time, and `do`, `text` and `stop` mean only that one. `npm run health` lists all, and `--game <number>` names one of another checkout.
 
 ## merge, review, health
 
@@ -65,7 +67,7 @@ npm run review -- 276 findings.json --by '`/code-review high`'
 npm run health
 ```
 
-`merge` merges only exactly that commit, and only if its checks are green. Right after a push GitHub still names the commit before, so another commit stops it only after a minute. Then it waits for the publish of the merge, or of a newer one, which has it too. If the publish fails, it says so: that comes before any other work.
+`merge` merges only exactly that commit, and only if its checks are green. Right after a push GitHub still names the commit before, so another commit stops it only after a minute. Then it waits for the publish of the merge, or of a newer one, which has it too. If the publish fails, it says so: that comes before any other work. If it was cut off, start it again: a pull request that is merged already is only waited for. It has not merged anything yet: only its decisions, and the waiting for a publish, were tried on a real pull request. In the same way `review` has read real changes, but posted nothing.
 
 `findings.json` is a list of `[path, line, text]`, and `[]` if nothing was found: that is posted too. What is on a line that the pull request does not show goes into the text of the review. `--commit` names the commit that was read, if the branch has gone on since.
 

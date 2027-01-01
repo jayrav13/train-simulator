@@ -9,11 +9,13 @@ func quit(_ why: String) -> Never { print("FAILED: \(why)"); exit(1) }
 
 // What comes before the page's own code:
 // 1. No sound can leave it: whatever is joined to the loudspeakers goes nowhere. The page is muted as a whole too, below.
-// 2. Errors are told.
+// 2. The game draws one pixel for each of the picture, not four as on a sharp screen.
+// 3. Errors are told.
 let ahead = """
 { const join = AudioNode.prototype.connect;
   AudioNode.prototype.connect = function (to, ...rest) { return to instanceof AudioDestinationNode ? to : join.call(this, to, ...rest); };
   HTMLMediaElement.prototype.play = () => Promise.reject(new Error('silent'));
+  Object.defineProperty(window, 'devicePixelRatio', { value: 1 });
   const tell = (t) => webkit.messageHandlers.errors.postMessage(String(t));
   addEventListener('error', (e) => tell(e.message)); addEventListener('unhandledrejection', (e) => tell(e.reason));
   const old = console.error; console.error = (...a) => { tell(a.join(' ')); old(...a); }; }
@@ -66,6 +68,10 @@ let ahead = """
       guard let said = try? await run(plan.loaded) as? String else { continue }
       if said.isEmpty { break }
       quit("the game did not load: \(said)")
+    }
+    // The page and its graphics are programs of the system. They make way for others as this one does, where WebKit tells their numbers.
+    for name in ["_webProcessIdentifier", "_gpuProcessIdentifier"] where view.responds(to: NSSelectorFromString(name)) {
+      if let pid = view.value(forKey: name) as? Int32, pid > 0 { setpriority(PRIO_PROCESS, id_t(pid), 15) }
     }
     await rest(3000)
     if let js = plan.before { do { print("before:", try await run(js) ?? "") } catch { print("before: FAILED: \(told(error))") } }

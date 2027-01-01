@@ -120,7 +120,7 @@ const DRAW: Record<Piece, (c: C, w: number, h: number) => void> = {
     const r = w / 2;
     const outline = (k: number) => { c.beginPath(); c.moveTo(k, h); c.lineTo(k, r); c.arc(r, r, r - k, Math.PI, 0); c.lineTo(w - k, h); c.closePath(); };
     outline(0); c.fillStyle = '#c7a68d'; c.fill();
-    c.save(); outline(8); c.clip(); panes(c, 8, 8, w - 16, h - 8, 4, 12, '#3a6470', 21, 2); c.fillStyle = '#3a6470';
+    c.save(); outline(8); c.clip(); panes(c, 8, 8, w - 16, h - 8, 4, 12, '#2b454d', 21, 2); c.fillStyle = '#2f4d56';
     for (const x of [w / 2 - 2.5]) c.fillRect(x, 8, 5, h); for (const y of [r + 2, h * 0.62]) c.fillRect(8, y, w - 16, 7);
     c.restore();
   },

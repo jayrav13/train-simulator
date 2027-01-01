@@ -103,7 +103,7 @@ function* ways(site: Site, look: Look, kit: Kit): Making {
       const grey = (d: number, k = 1) => new THREE.Color().setScalar(Math.max((1 - (d / Math.min(long, 9.5)) * 1.02) * k, 0.02));
       const pieces = Math.round(long / 1.2);
       // How deep it is, so far from the mouth
-      const depth = (d: number) => (stair ? (d > 1.3 ? floor : TOP) : Math.max(TOP - d * 0.11, floor));
+      const depth = (d: number) => (stair ? floor : Math.max(TOP - d * 0.11, floor));
       if (stair) {
         const rise = (TOP - floor) / 5;
         for (let i = 0; i < 5; i++) {
@@ -121,7 +121,7 @@ function* ways(site: Site, look: Look, kit: Kit): Making {
         const f0 = stair ? Math.max(d0, 1.85) : d0;
         const ground = order(at(f0), at(d1));
         const span = order(at(d0), at(d1));
-        const [h0, h1] = way > 0 ? [depth(d1), depth(d0)] : [depth(d0), depth(d1)];
+        const [h0, h1] = way > 0 ? [depth(d1), depth(f0)] : [depth(f0), depth(d1)];
         if (f0 < d1) kit.quad(look.paving, [ground[0], c - inner, h0], [ground[1], c - inner, h1], [ground[1], c + inner, h1], [ground[0], c + inner, h0], grey((d0 + d1) / 2), [0, 0, 0.2, 0.4]);
         // Inside, paler strips between grooves, darker the deeper.
         for (const s of [1, -1] as const) {

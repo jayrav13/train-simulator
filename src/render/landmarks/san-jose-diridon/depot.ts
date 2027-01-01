@@ -1,8 +1,9 @@
+import * as THREE from 'three';
 import type { Making } from '../../geometry';
 import { Kit, meshes, round, type P } from '../san-francisco/kit';
 import { cuts } from './ground';
 import { HUE, type Look } from './look';
-import { DEPOT, TANK, type Span } from './plan';
+import { DEPOT, HUTS, TANK, type Span } from './plan';
 import { uv, type Piece } from './sheet';
 import type { Site } from './site';
 
@@ -41,7 +42,7 @@ export function* depot(site: Site, look: Look): Making {
     kit.ring(look.panel, [[u0 - 0.06, v0 - 0.06], [u1 + 0.06, v0 - 0.06], [u1 + 0.06, v1 + 0.06], [u0 - 0.06, v1 + 0.06]], [foot, 0.55], 0xd9c4b2, { tile: 6 });
     kit.floor(look.panel, [u0 - 0.06, u1 + 0.06], [v0 - 0.06, v1 + 0.06], 0.55, 1, 0xd9c4b2);
   };
-  const on = (piece: Piece, u: number, v: number, wide: number, h: Span, front: 1 | -1, options = {}) => kit.wall(look.sheet, [u - wide / 2, u + wide / 2], v + front * 0.03, h, front, 0xffffff, uv(piece, options));
+  const on = (piece: Piece, u: number, v: number, wide: number, h: Span, front: 1 | -1, options = {}) => kit.wall(look.sheet, [u - wide / 2, u + wide / 2], v + front * (piece === 'door' ? 0.08 : 0.03), h, front, 0xffffff, uv(piece, options));
   const sill = (u: number, v: number, wide: number, h: number, front: 1 | -1) => kit.box(look.plain, [u - wide / 2 - 0.12, u + wide / 2 + 0.12], front > 0 ? [v, v + 0.14] : [v - 0.14, v], [h - 0.12, h], HUE.terracotta);
 
   box(hall.u, hall.v, hall.eaves);
@@ -105,6 +106,38 @@ export function* depot(site: Site, look: Look): Making {
   for (const x of [-14, 4, 12]) kit.box(look.plain, [x, x + 1.8], [10, 11.6], [4.2, top + 0.7], HUE.zinc);
   yield* meshes(kit, 'San Jose depot', [look.sheet]);
 }
+
+/** Two old huts of boards beside the yard, where those who cleaned the coaches had their tools. */
+export function* huts(site: Site, look: Look): Making {
+  for (const { u, v, eaves, ridge } of HUTS) {
+    const kit = new Kit(site.level(-122, 20));
+    const c = (v[0] + v[1]) / 2;
+    const foot = -1;
+    kit.ring(look.plain, [[u[0], v[0]], [u[1], v[0]], [u[1], v[1]], [u[0], v[1]]], [foot, eaves], HUE.ochre);
+    for (const [x, s] of [[u[0], -1], [u[1], 1]] as const) {
+      if (s > 0) kit.tri(look.plain, [x, v[0], eaves], [x, v[1], eaves], [x, c, ridge], HUE.ochre); else kit.tri(look.plain, [x, v[1], eaves], [x, v[0], eaves], [x, c, ridge], HUE.ochre);
+      for (let y = v[0] + 0.02; y < v[1]; y += 0.36) kit.box(look.plain, [x - 0.03, x + 0.03], [y - 0.025, y + 0.025], [foot, eaves + (ridge - eaves) * (1 - Math.abs(y - c) / (v[1] - c)) - 0.02], HUE.ochreDark);
+      kit.box(look.plain, s > 0 ? [x, x + 0.06] : [x - 0.06, x], [c - 0.45, c + 0.45], [eaves + 0.15, eaves + 0.55], HUE.trim);
+    }
+    for (let x = u[0]; x < u[1]; x += 0.36) for (const y of v) kit.box(look.plain, [x - 0.025, x + 0.025], [y - 0.03, y + 0.03], [foot, eaves], HUE.ochreDark);
+    for (const y of v) for (const x of u) kit.box(look.plain, [x - 0.09, x + 0.09], [y - 0.09, y + 0.09], [foot, eaves], HUE.trim);
+    // Roof of shingles, with a little thickness.
+    const out = 0.45;
+    const low = eaves - (out * (ridge - eaves)) / (v[1] - c);
+    for (const s of [1, -1]) {
+      const e = s > 0 ? v[1] + out : v[0] - out;
+      const [a, b] = s > 0 ? [u[1] + out, u[0] - out] : [u[0] - out, u[1] + out];
+      kit.quad(look.tiles, [a, e, low + 0.1], [b, e, low + 0.1], [b, c, ridge + 0.1], [a, c, ridge + 0.1], SHINGLE, [0, 0, (u[1] - u[0]) / 1.6, 2]);
+      kit.quad(look.plain, [b, e, low], [a, e, low], [a, c, ridge], [b, c, ridge], HUE.trim);
+      for (const x of [a, b]) kit.bar(look.plain, [x, e, low + 0.05], [x, c, ridge + 0.05], 0.05, HUE.trim, 0.13);
+      kit.bar(look.plain, [a, e, low + 0.05], [b, e, low + 0.05], 0.05, HUE.trim, 0.13);
+    }
+    for (let x = u[0] + 1.3; x < u[1] - 0.8; x += 2.9) for (const s of [1, -1] as const) kit.wall(look.sheet, [x - 0.42, x + 0.42], (s > 0 ? v[1] : v[0]) + s * 0.045, [0.9, 2.2], s, 0xffffff, uv('window'));
+    yield* meshes(kit, 'San Jose huts', [look.sheet]);
+  }
+}
+/** The red of the tiles turned into the grey of old shingles */
+const SHINGLE = new THREE.Color(0.55, 1.15, 1.7);
 
 /** The black water tank beside Park Avenue, on twelve legs of latticed steel. */
 export function* tank(site: Site, look: Look): Making {

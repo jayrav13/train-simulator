@@ -70,6 +70,9 @@ export const DEPOT = {
   concourse: { u: [-21.9, 19.9] as Span, v: [5.5, 18.1] as Span, top: 4.5 },
 };
 
+/** Two old huts of wood by the yard, yellow, by the map and a photograph of 2018 */
+export const HUTS: { u: Span; v: Span; eaves: number; ridge: number }[] = [{ u: [-131.3, -113], v: [10.4, 16.3], eaves: 2.7, ridge: 4.45 }, { u: [-125, -120.7], v: [18.7, 21.6], eaves: 2.3, ridge: 3.1 }];
+
 /** The water tank of the railroad's engines: its place is worked out from a plan of 2000, its sizes measured in 2001 */
 export const TANK = { u: -371, v: 101, legs: 8.55, high: 5.95, radius: 3.66, inner: 1.22, outer: 3.05, /** The land there above the rails of the nearest track, as built today */ ground: 0.35 };
 

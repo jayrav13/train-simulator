@@ -4,7 +4,7 @@ Drive an Amtrak ACS-64 and Amfleet coaches on real track, in the browser. There 
 
 - **Northeast Corridor: Trenton to New York:** 15 stations over 57 miles, across the Raritan and the new Portal North Bridge, through Newark and the tunnels under the Hudson
 - **Northeast Corridor: Maryland:** New Carrollton, Seabrook, Bowie State and Odenton, at up to 125 mph
-- **Caltrain:** 24 stations in the Bay Area, from Tamien in San Jose to San Francisco, with its four tunnels, and 22nd Street below its freeway
+- **Caltrain:** 24 stations in the Bay Area, from Tamien in San Jose to San Francisco, with its four tunnels, 22nd Street below its freeway and the brick depot of San Jose Diridon
 
 Play it at **https://jayravaliya.com/train-simulator/**, best on a desktop computer.
 

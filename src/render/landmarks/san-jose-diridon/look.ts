@@ -5,7 +5,7 @@ import { sheet } from './sheet';
 /** Colours of things without a picture */
 export const HUE = {
   rust: 0x6b4032, rustDark: 0x523227, rustNew: 0x74483a, roofing: 0x77706a, black: 0x1f2124, dark: 0x35332f, zinc: 0x989d9b, pale: 0xcfc9ba, yellow: 0xd49a1c, white: 0xd6d3c8,
-  blue: 0x2c4a73, brown: 0x6b3b2c, wood: 0x7a5f44, teal: 0x2f5560, terracotta: 0xc7a48c, insulator: 0x8e9795, lampGrey: 0xa4a9a8, signal: 0xa63a25,
+  blue: 0x2c4a73, brown: 0x6b3b2c, wood: 0x7a5f44, teal: 0x2f5560, terracotta: 0xc7a48c, insulator: 0x8e9795, lampGrey: 0xa4a9a8, signal: 0xa63a25, ochre: 0x9c8352, ochreDark: 0x80693f, trim: 0x66564c,
 };
 
 const PICTURES = { paving: paint.paving, domes: paint.domes, deck: paint.deck, brick: paint.brick, tiles: paint.tiles, panel: paint.panel, tank: paint.tank, sheet };

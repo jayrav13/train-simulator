@@ -3,10 +3,10 @@ import { stepwise, type Making } from '../../geometry';
 import type { WorldData } from '../../load';
 import type { Close } from '../../sight';
 import { wireMaterial } from '../../wires';
-import { depot, tank } from './depot';
+import { depot, huts, tank } from './depot';
 import { cuts, platforms } from './ground';
 import { lookOf, type Look } from './look';
-import { DEPOT, LAMP, LAMPS, NAMES, POLE, POLES, ROOF, ROOFS, SHELTERS, TANK, TOP, WAY, WAYS, type Span } from './plan';
+import { DEPOT, HUTS, LAMP, LAMPS, NAMES, POLE, POLES, ROOF, ROOFS, SHELTERS, TANK, TOP, WAY, WAYS, type Span } from './plan';
 import { columns, sheds } from './sheds';
 import { Site } from './site';
 import { furniture } from './things';
@@ -37,7 +37,7 @@ export function make({ file, line }: WorldData): Landmark {
     replaces: {
       // Not those of the trams, which are the map's.
       platform: (p) => p.name === 'San Jose Diridon' && close(p.p[0]) && site.where(...p.p[0])[1] < 93,
-      building: (b) => { if (!close(b.p[0], 200)) return false; const [u, v] = site.where(...b.p[0]); return u > -96 && u < 27 && v > -11 && v < 19.5; },
+      building: (b) => { if (!close(b.p[0], 200)) return false; const [u, v] = site.where(...b.p[0]); return (u > -96 && u < 27 && v > -11 && v < 19.5) || (u > -132 && u < -112 && v > 9 && v < 23); },
       tree: (x, y) => {
         if (!close([x, y])) return false;
         const [u, v] = site.where(x, y);
@@ -46,7 +46,7 @@ export function make({ file, line }: WorldData): Landmark {
       },
     },
     parts: [
-      part(3500, [-40, 50], platforms, sheds, depot),
+      part(3500, [-40, 50], platforms, sheds, depot, huts),
       part(3500, [TANK.u, TANK.v], tank),
       part(2000, [-40, 60], (s, l) => wires(s, l, line, wire)),
       part(1500, [-20, 50], furniture),
@@ -60,6 +60,7 @@ export function make({ file, line }: WorldData): Landmark {
         ...wings.map(({ u, v }) => ({ p: flat(u, v), z: ground + foot, top: ground + wing + 2.3 })),
         { p: flat(annex.u, annex.v), z: ground + foot, top: ground + annex.eaves + 2.5 },
         { p: flat(concourse.u, concourse.v), z: ground + foot, top: ground + concourse.top },
+        ...HUTS.map(({ u, v, ridge }) => ({ p: flat(u, v), z: ground - 1, top: ground + ridge })),
         // Camera 1 takes the free side of the train, rather than look down on a roof or in below it. At the height of
         // the eyes a slot is left for camera 3, which stands on a platform.
         ...ROOFS.flatMap(({ u }, n) => cuts(u, 50).flatMap(([a, b]) => {

@@ -229,7 +229,8 @@ export class Sight {
         const { z, top } = s.b;
         const height = focus[2] + wanted[2];
         // Wholly above the view, or below what it looks at. In between it counts in part, as on a slope it comes and goes.
-        const part = Math.min(1, Math.max(height, focus[2]) + 1.6 - z, top - focus[2]);
+        // Under the ceiling of a tunnel or hall there is nothing beside the walls to look in from, however high it is.
+        const part = s.bore || s.hall ? 1 : Math.min(1, Math.max(height, focus[2]) + 1.6 - z, top - focus[2]);
         // Nor can it ask for more than it counts.
         if (part <= Math.max(most, 0) || (over && height > top + 1)) continue;
         // What is so far off that it could not add to what is there already is passed over before the arithmetic.

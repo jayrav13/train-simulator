@@ -37,6 +37,7 @@ Numbers are from one strong computer (Apple M5 Max, headless Chrome, 1440 × 800
 | Finished picture | `src/render/picture.ts`, `sky.ts` | 60 bytes for each pixel (c); shadow map 168 MB, 34 of it unused but needed by three.js | A new target or attachment nobody reads |
 | Dials and menus | `src/ui` | one or two texts change a frame | Reading a layout back inside the loop |
 | Cameras | `src/render/cameras.ts`, `sight.ts` | 0.1 ms, 0.2 at 99 % | A search over solids that does not narrow them first with `sight.around`; the frame in which camera 3 picks a new place |
+| Driver's cab | `src/render/cab` | Camera 2 only: 6 draw calls, 12,000 triangles, one picture of 5.6 MB (c). No difference in the time of a frame could be measured, as it is drawn first and hides part of the world. 0.04 ms of JavaScript | Its light is worked out for each pixel, without a shadow map: keep it to a few sums. Screens are flat pieces of one picture, moved in small lists: never draw them on a canvas again and again |
 | Maps | `src/ui/map`, `src/ui/career-map.ts` | drawn only on a change | `LineMap.update` runs in every frame and must not allocate unless it draws. Placing names is the dear part: few tries while moving, all at rest. Career lets go of everything when closed |
 | Sound | `src/audio` | about 0.01 ms | A node that never ends |
 | Files | `tools/route`, `public/route`, `public/models` | about 25 MB before the first picture in New Jersey (c), 13.8 of it the far photo | Everything in `files` of `route.json` is waited for |

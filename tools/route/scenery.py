@@ -31,6 +31,7 @@ WALL = 2.7  # from the middle of a track to the wall of a tunnel
 BEYOND = 110  # how far the hall of a station goes on past the end of the line
 APART = 9  # tracks further apart than this have a tunnel each
 SUPPORT = 80.0  # overhead line support spacing
+POLE = 15.0  # a pole further than this from the outer track is only for where there is no other room
 TRUSS = 9.0  # room above the rails inside a lift span, as in src/render/steel.ts
 TREE_REACH = 350.0
 TREE_CLEAR = 13.5  # no trunks closer to a track than this
@@ -225,11 +226,13 @@ def out_of_cutting(path, width, tracks, ground):
     return None
 
 
-def piers(line, at, z, width, tracks, tree, dem, bored, avoid=None):
-    """Supports below a road deck, clear of the tracks and of whatever `avoid` tells of."""
+def piers(line, at, z, width, tracks, tree, dem, built, bored, avoid=None):
+    """Supports below a road deck, clear of the tracks and of whatever `avoid` tells of. They go down to the land as it is
+    `built`, which beside the line can be far below the survey, `dem`, and is lower at one end of a wide one on a slope."""
     out = []
     last, v = 0.0, 0.0
     choice = None
+    lowest = lambda b: float(np.min(built(*np.array(footprint(b).segmentize(2).exterior.coords).T)))
     while v < at[-1] - 8:
         v += 1.0
         p = np.array(line.interpolate(v).coords[0])
@@ -244,10 +247,14 @@ def piers(line, at, z, width, tracks, tree, dem, bored, avoid=None):
         if len(bored) and (near := np.hypot(*(bored[:, :2] - p).T) < width).any():
             low = max(low, bored[near, 2].max() + CROWN + 0.3)  # it stands on the roof of a tunnel
         b = [*block(*p, left(along), (width - 1) / max(abs(turn(d, along)), 0.45), 1.0, low, top), 1]
-        if top - ground > 2.5 and footprint(b).distance(tracks) > 2.7 and not (avoid and avoid(footprint(b))):
+        # Partly before the mouth of a tunnel there is no roof to stand on.
+        if (top - ground > 2.5 and footprint(b).distance(tracks) > 2.7 and not (avoid and avoid(footprint(b)))
+                and (low < ground - 1.4 or lowest(b) >= low)):
             choice = (v, b)
         if v - last >= SPAN and choice and choice[0] > last + 6:
-            out.append(choice[1])
+            b = choice[1]
+            b[5] = round(min(b[5], lowest(b) - 0.5), 2)
+            out.append(b)
             last, choice = choice[0], None
     return out
 
@@ -405,7 +412,7 @@ def far_bridges(osm, ways, geometry, tracks, tree, dem, bored, crossing, taken, 
                 wall = block(*(xy[k] - out * 0.5), out, width, 1.0, z[k] - 9, z[k] - ROAD_DEPTH + 0.05)
                 if footprint(wall).distance(tracks) > 2.7:
                     blocks.append(wall)
-        blocks += piers(line, at, z, width, tracks, tree, dem, bored,
+        blocks += piers(line, at, z, width, tracks, tree, dem, ground, bored,
                         lambda f: any(on_ground[j][1].distance(f) < streets.shape(on_ground[j][0]["tags"])[1] / 2 for j in low.query(f.buffer(12))))
     print(f"{len(decks)} bridges beside the line, {sum(r['foot'] for r in roads)} of them for walking, {sum(r['line'].length for r in roads) / 1000:.1f} km")
     return decks, blocks
@@ -536,7 +543,7 @@ def road_bridges(osm, geometry, lines, tree, rail_z, dem, ground, clear, overpas
                 n = int(down[0]) + 1 if len(down) else len(far)
                 half = np.interp(far[:n], [0, max(far[n - 1], 1)], [width / 2, (wide or width) / 2])[:, None]
                 decks.append(slab(p[:n], h[:n], half, "ramp", 9.0, lanes=lanes, oneway=t.get("oneway") == "yes"))
-        blocks += piers(line, at, z, width, tracks, tree, dem, bored)
+        blocks += piers(line, at, z, width, tracks, tree, dem, ground, bored)
         print(f"road bridge: {name}, {line.length:.0f} m, deck {tops[0] - r['rail']:.1f} m above the rail"
               f"{', raised' if max(np.array(tops) - ends) > 0.3 else ''}")
     more = far_bridges(osm, on_map, geometry, tracks, tree, dem, bored, drawn, unary_union([overpasses, *taken]), ground, grounded, lifted, standing)
@@ -824,10 +831,11 @@ def steelwork(wanted, project, ref):
     return out
 
 
-def supports(ref, tracks, structures, solid, platforms, lines, step, reach, roads, hall, steel=(), halls=(), limit=200):
+def supports(ref, tracks, structures, solid, platforms, lines, step, reach, roads, hall, steel=(), halls=(), limit=200, piers=()):
     """Places for overhead line supports: [s, x, y, dx, dy, z, right pole, left pole, track offsets...].
     Offsets are metres to the left of the player track. Also those without poles: [s, height of what they hang from],
-    and tracks that have ended before a support, with the offset of the player track: {s: their names}."""
+    and tracks that have ended before a support, with the offset of the player track: {s: their names}.
+    `piers` are those of bridges high above, which a beam between two poles should not run through."""
     hung, ended = [], {}
     # Where each track is beside the player track, and whether it is there at all
     trees = {k: cKDTree(t["q"]).query(ref["q"]) for k, t in tracks.items()}
@@ -844,7 +852,7 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
     low = np.array([[(a + c) / 2, (b + d) / 2, top - road["depth"]] for road in roads for a, b, c, d, top in road["sections"]])
     q, z = ref["q"], ref["z"]
     d = unit(np.gradient(q, axis=0))
-    clear, tight = STRtree([*solid, *platforms]), STRtree(solid)
+    clear, tight, rows_of = STRtree([*solid, *platforms]), STRtree(solid), STRtree(piers)
     all_lines = unary_union(lines)
     rows, last = [], -1e9
     high = long_bridges(ref, step, limit)
@@ -869,8 +877,10 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
             last = best[0]
             rows.append([round(float(v), 3) for v in best])
             continue
-        # Only where there is no other room do poles stand on a platform.
-        for inside, shift in [(where, k) for where in (clear, tight) for k in sorted(np.arange(-8, 9), key=abs)]:
+        # Only where there is no other room do poles stand on a platform. Before one goes far out, or its beam through a row
+        # of piers, a place a little further along the line is taken.
+        for inside, far_out, through, shift in [(where, *how, k) for where in (clear, tight) for how in ((min(POLE, reach), False), (reach, False), (reach, True))
+                                                for k in sorted(np.arange(-8, 9), key=abs)]:
             i = int(s / step) + int(shift)
             if not 1 <= i < len(q) - 1 or i * step < last + 35 or (not high[i] and any(t["bridge"][trees[k][1][i]] and not gone[k][i] for k, t in tracks.items())):
                 continue
@@ -883,7 +893,7 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
                 break
             poles = []
             for side, edge in ((-1, min(offsets)), (1, max(offsets))):
-                for out in np.arange(3.6, reach, 0.4):
+                for out in np.arange(3.6, far_out, 0.4):
                     o = edge + side * out
                     p = Point(q[i] + n * o).buffer(0.5)
                     if p.distance(all_lines) > 2.6 and not len(inside.query(p, "intersects")):
@@ -892,7 +902,7 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
             if len(poles) < 2:
                 continue
             span = LineString([q[i] + n * o for o in poles]).buffer(3)
-            if span.intersects(structures):
+            if span.intersects(structures) or (not through and len(rows_of.query(LineString([q[i] + n * o for o in poles]).buffer(0.5), "intersects"))):
                 continue
             best = [i * step, *q[i], *d[i], z[i], *poles, *offsets]
             break

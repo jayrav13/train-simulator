@@ -354,20 +354,24 @@ class Beds:
             # Below the line the land is cut for both of them already.
             d, rail = self.nearest(shapely.get_coordinates(along[i]))
             seen[i] = not ((levels[i] < rail - BELOW - 0.4) & (d < REACH - FADE)).any()
-        beside, lower = {}, {}
+        mine, lower = {}, {}
         for i, j in STRtree(self.pieces).query(shapely.buffer(self.pieces, self.half + NARROW), predicate="intersects").T.tolist():
             gap = self.half[i] + self.half[j] + NARROW
-            if i == j or not seen[i] or self.pieces[i].distance(self.pieces[j]) > gap:
+            # The next piece of a street that climbs is lower too, but no other street.
+            if i == j or not seen[i] or (self.of[i] == self.of[j] and abs(i - j) < 3) or self.pieces[i].distance(self.pieces[j]) > gap:
                 continue
             v = shapely.line_locate_point(self.pieces[j], along[i])
             far = shapely.distance(self.pieces[j], along[i])
             if ((far < gap) & (levels[i] - np.interp(self.jump[j] + v, self.chain, self.heights) > fall(far - gap + NARROW)[0])).any():
-                beside.setdefault(i, []).append(self.pieces[j].buffer(self.half[j] + NARROW + 1))
-                lower.setdefault(i, []).extend(outlines[k] for k in range(max(j - 2, 0), min(j + 3, len(outlines))) if self.of[k] == self.of[j] != self.of[i] or k == j)
+                own = [outlines[k] for k in range(max(j - 1, 0), min(j + 2, len(outlines))) if self.of[k] == self.of[j]]
                 if met := self.joint(i, j):
-                    lower[i] += shapely.buffer(shapely.points(met[0]), met[1]).tolist()
+                    own += shapely.buffer(shapely.points(met[0]), met[1]).tolist()
+                elif self.of[i] != self.of[j]:
+                    lower.setdefault(i, []).append(outlines[j])
+                mine.setdefault(i, []).append(self.pieces[i].buffer(self.half[i] + VERGE, cap_style="flat")
+                                              .intersection(self.pieces[j].buffer(self.half[j] + NARROW + 1)).difference(unary_union(own)))
         # No part of the upper street may lie on any of the lower ones.
-        out += [self.pieces[i].buffer(self.half[i] + VERGE, cap_style="flat").intersection(unary_union(beside[i])).difference(unary_union(lower[i])) for i in beside]
+        out += [unary_union(some).difference(unary_union(lower.get(i, []))) for i, some in mine.items()]
         return out
 
     def __call__(self, p, z, upper=False):

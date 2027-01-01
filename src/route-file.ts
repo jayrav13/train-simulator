@@ -33,8 +33,6 @@ export interface RouteFile {
     platformHeight: number;
     /** Widest platform canopy, m */
     canopyWidth: number;
-    /** Colours of the name boards: the ground, and the stripes below the name */
-    board: { ground: string; stripes: string[] };
   };
   /** Size of each file that a region needs all the time, bytes */
   files: Record<'line.json' | 'far.bin' | 'photo/far.webp', number>;
@@ -160,8 +158,6 @@ export interface Platform {
   wells?: { p: [x: number, y: number, z: number][]; w: number; deep: number }[];
   /** Railings: their foot */
   rails?: [x: number, y: number, z: number][][];
-  /** Name boards: x, y, angle of the board, width, lower edge, and how far above that the roof is that it hangs from, or below it, as less than 0, the ground that it stands on beside the platform */
-  boards?: [x: number, y: number, angle: number, width: number, z: number, hung?: number][];
   /** x, y, angle, floor */
   lamps?: [x: number, y: number, angle: number, z: number][];
   benches?: [x: number, y: number, angle: number, z: number][];

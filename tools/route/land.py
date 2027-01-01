@@ -3,7 +3,9 @@ edge of a street that a bank would otherwise lie over. Coordinates as in build.p
 
 import numpy as np
 import shapely
-from scipy.ndimage import gaussian_filter1d, grey_opening
+from scipy.ndimage import gaussian_filter1d, grey_closing, grey_opening
+from scipy.sparse import coo_matrix, diags
+from scipy.sparse.linalg import splu
 from scipy.spatial import cKDTree
 from shapely import LineString, Polygon, STRtree, box, prepare, unary_union
 from shapely.affinity import translate
@@ -27,6 +29,17 @@ HALF = 2.3  # a little less than half the way between two points of a track, m
 WING = 20.0  # from the middle of a track to where the wall at the end of a bridge ends, m
 ABUTMENT = 3.0  # a bridge that ends this much above the land gets a wall there, m
 STEP = 0.05  # lower walls are left out, m
+ROUGH = 0.12  # the land is cut along the edge of a street where its grid would be off by more than this there, m
+WIDE = 250.0  # streets up to this far from a track have a bed of their own, m
+DIP = 16.0  # what is narrower than this along a street and lower than it is a ditch or a gap in the survey, m
+STEEPEST = 0.15  # no bed is steeper than this along the street
+EVEN = 5.0  # unevenness along a bed is smoothed out over about this distance, m
+SHOULDER = 4.0  # beside a street up to which the land is as high as the street, where the ground has its finer grid, m
+FOOT = 9.0  # and from where it is as the survey has it, m
+LEDGE = 12.0  # a street this close above a track, from its edge to the middle of the track, may need a wall, m
+NARROW = 8.0  # and so may one this close above another street, from edge to edge, m
+DROP = (0.6, 1.0)  # how much higher it has to be for a wall to begin, and to stand in full, m
+SLOPE = 1.5  # the steepest that land is made to rise or fall beside a track
 
 
 def yard(platforms, lines):
@@ -175,14 +188,212 @@ def unit(v):
     return v / np.hypot(*v)
 
 
+class Beds:
+    """The land below streets, level from edge to edge. The survey has each bank and cutting beside them, but the grid of the
+    ground is too coarse for those, and would take the edge of the street up and down with it. So the land is as high as the
+    middle of the street up to a little beyond its edge, and from there it runs evenly to where the survey has it."""
+
+    def __init__(self, ways, geometry, lines, dem, nearest, fine, skip):
+        """`nearest` is as for `Streets`, `fine` tells which places have the finer grid, whose squares are half as wide, and `skip`
+        how much of this is left out at places, from 0 to 1."""
+        self.nearest, self.fine, self.skip = nearest, fine, skip
+        near = unary_union([line.buffer(WIDE, quad_segs=2) for line in lines])
+        prepare(near)
+        own = [(w, g, s) for w in ways if w["type"] == "way" and len(w["geometry"]) > 1 and (s := streets.shape(w["tags"])) and s[0] != streets.PATH
+               for g in [geometry(w)] if near.intersects(LineString(g))]
+        self.pieces = None
+        if not own:
+            return
+        # A point for every node of the map, which streets share where they meet, and some between.
+        at, of, runs, a, b, long = {}, [], [], [], [], []
+        for w, g, s in own:
+            run = []
+            for k, n in enumerate(w["nodes"]):
+                if k:
+                    far = np.hypot(*(g[k] - g[k - 1]))
+                    m = max(int(np.ceil(far / SAMPLE)), 1)
+                    more = list(range(len(of), len(of) + m - 1))
+                    of += [g[k - 1] + (g[k] - g[k - 1]) * v / m for v in range(1, m)]
+                    last = run[-1]
+                else:
+                    more, far, m = [], 0, 1
+                if n not in at:
+                    at[n] = len(of)
+                    of.append(g[k])
+                if k:
+                    path = [last, *more, at[n]]
+                    a += path[:-1]
+                    b += path[1:]
+                    long += [max(far / m, 0.05)] * m
+                run += [*more, at[n]]
+            runs.append(np.array(run))
+        self.at, a, b, long = np.array(of), np.array(a), np.array(b), np.array(long)
+        z, seen = np.zeros(len(of)), np.zeros(len(of))
+        ends = {}
+        for k, (w, *_) in enumerate(own):
+            for end in (0, -1):
+                ends.setdefault(w["nodes"][end], []).append((k, end))
+        for k, (w, g, s) in enumerate(own):
+            before, after = (self.beyond(own, runs, ends, k, end) for end in (0, -1))
+            run = np.concatenate([before[::-1], runs[k], after])
+            q = self.at[run]
+            along = np.gradient(q, axis=0)
+            side = np.column_stack([-along[:, 1], along[:, 0]]) / np.maximum(np.hypot(*along.T), 1e-6)[:, None] * s[1] * 0.3
+            h = np.median([dem(*(q + side * v).T) for v in (-1, 0, 1)], axis=0)
+            wide = lambda size: max(min(int(size / SAMPLE), len(h) // 2), 1)
+            h = grey_opening(h, wide(HUMP), mode="nearest")
+            h = grey_closing(h, wide(DIP), mode="nearest")
+            mine = slice(len(before), len(before) + len(runs[k]))
+            np.add.at(z, runs[k], h[mine])
+            np.add.at(seen, runs[k], 1)
+        z /= np.maximum(seen, 1)
+        # Even along each street, and the same wherever streets meet.
+        n = len(z)
+        pull = EVEN ** 2 / long
+        m = coo_matrix((np.concatenate([-pull, -pull, pull, pull]), (np.concatenate([a, b, a, b]), np.concatenate([b, a, a, b]))), (n, n))
+        part = np.zeros(n)
+        np.add.at(part, a, long / 2)
+        np.add.at(part, b, long / 2)
+        z = splu((m + diags(part)).tocsc()).solve(part * z)
+        high, low = z.copy(), z.copy()
+        for _ in range(60):
+            np.maximum.at(high, a, high[b] - STEEPEST * long)
+            np.maximum.at(high, b, high[a] - STEEPEST * long)
+            np.minimum.at(low, a, low[b] + STEEPEST * long)
+            np.minimum.at(low, b, low[a] + STEEPEST * long)
+        self.z = (high + low) / 2
+        pieces, half, where = [], [], []
+        for (w, g, s), run in zip(own, runs):
+            for i in range(0, len(run) - 1, 15):
+                some = run[i:i + 16]
+                pieces.append(LineString(self.at[some]))
+                half.append(s[1] / 2)
+                where.append(some)
+        self.pieces, self.half = np.array(pieces), np.array(half)
+        # Distances along all of them, one after the other in one list
+        self.jump = np.cumsum([0, *(shapely.length(self.pieces) + 1)])[:-1]
+        self.chain = np.concatenate([j + np.concatenate([[0], np.cumsum(np.hypot(*np.diff(self.at[w], axis=0).T))]) for j, w in zip(self.jump, where)])
+        self.heights = np.concatenate([self.z[w] for w in where])
+        self.tree = STRtree(shapely.buffer(self.pieces, self.half + 2 * FOOT, quad_segs=3))
+
+    def beyond(self, own, runs, ends, k, end):
+        """Points along the street that goes on most nearly straight from one end of a way, if there is one."""
+        out, used, n = [], {k}, own[k][0]["nodes"][end]
+        run = runs[k] if end else runs[k][::-1]
+        way = self.at[run[-1]] - self.at[run[max(len(run) - 4, 0)]]
+        while len(out) < HUMP / SAMPLE:
+            best = None
+            for j, e in ends.get(n, []):
+                if j in used:
+                    continue
+                other = runs[j][::-1] if e else runs[j]
+                ahead = self.at[other[min(3, len(other) - 1)]] - self.at[other[0]]
+                fit = way @ ahead / max(np.hypot(*way) * np.hypot(*ahead), 1e-6)
+                if fit > 0.7 and (best is None or fit > best[0]):
+                    best = fit, j, e, other
+            if best is None:
+                break
+            _, j, e, other = best
+            used.add(j)
+            out += other[1:].tolist()
+            n = own[j][0]["nodes"][0 if e else -1]
+            way = self.at[other[-1]] - self.at[other[max(len(other) - 4, 0)]]
+        return np.array(out[:int(HUMP / SAMPLE)], int)
+
+    def ledges(self, lines, crossed):
+        """Streets that lie right beside something much lower, a track or another street, with no room for a bank between them:
+        their outlines there, for the land to be cut along, and a wall to stand."""
+        if self.pieces is None:
+            return []
+        out = []
+        tracks = unary_union(lines)
+        levels = [np.interp(j + np.arange(0, l + 4, 4.0).clip(max=l), self.chain, self.heights) for j, l in zip(self.jump, shapely.length(self.pieces))]
+        along = [shapely.line_interpolate_point(g, np.arange(0, g.length + 4, 4.0).clip(max=g.length)) for g in self.pieces]
+        close = np.flatnonzero(shapely.dwithin(self.pieces, tracks, self.half + LEDGE))
+        found = []
+        for i in close:
+            d, rail = self.nearest(shapely.get_coordinates(along[i]))
+            if ((levels[i] - rail + BELOW > DROP[0]) & (d < self.half[i] + LEDGE)).any():
+                found.append(self.pieces[i].buffer(self.half[i] + VERGE, cap_style="flat"))
+        if found:
+            beside = unary_union([line.buffer(LEDGE + 2) for line in lines])
+            keep = unary_union([line.buffer(ROOM) for line in lines] + [c.buffer(BANK) for c in crossed])
+            out.append(unary_union(found).buffer(1).buffer(-1).intersection(beside).difference(keep))
+        outlines = shapely.buffer(self.pieces, self.half, cap_style="flat")
+        for i, j in STRtree(self.pieces).query(shapely.buffer(self.pieces, self.half + NARROW), predicate="intersects").T:
+            gap = self.half[i] + self.half[j] + NARROW
+            if i == j or self.pieces[i].distance(self.pieces[j]) > gap:
+                continue
+            v = shapely.line_locate_point(self.pieces[j], along[i])
+            there = shapely.distance(self.pieces[j], along[i]) < gap
+            if (there & (levels[i] - np.interp(self.jump[j] + v, self.chain, self.heights) > DROP[0])).any():
+                out.append(self.pieces[i].buffer(self.half[i] + VERGE, cap_style="flat").intersection(self.pieces[j].buffer(self.half[j] + NARROW + 1)).difference(outlines[j]))
+        return out
+
+    def __call__(self, p, z, upper=False):
+        """The land at places where it is `z` without streets. Where a street lies close above another one or a track, there are two
+        answers: on the `upper` side of the wall between them, and below it."""
+        if self.pieces is None or not len(p):
+            return z
+        points = shapely.points(p)
+        i, j = self.tree.query(points, predicate="intersects")
+        scale = np.where(self.fine(p), 1.0, 2.0)[i]
+        beyond = np.maximum(shapely.distance(self.pieces[j], points[i]) - self.half[j], 0)
+        good = beyond / scale < FOOT
+        if not good.any():
+            return z
+        i, j, beyond, off = i[good], j[good], beyond[good], (beyond / scale)[good]
+        level = np.interp(shapely.line_locate_point(self.pieces[j], points[i]) + self.jump[j], self.chain, self.heights)
+        weight = (off + 0.3) ** -2.0 * (1 - off / FOOT)
+        # Of two close to each other only the one on this side of the wall counts.
+        ends = []
+        for sign in (1, -1):
+            order = np.lexsort((beyond, -sign * level, i))
+            order = order[np.concatenate([[True], np.diff(i[order]) > 0])]
+            top, far = np.zeros(len(p)), np.zeros(len(p))
+            top[i[order]], far[i[order]] = level[order], beyond[order]
+            ends.append((top, far))
+        (top, a), (low, b) = ends
+        apart = top - low
+        walled = np.clip((apart - DROP[0]) / (DROP[1] - DROP[0]), 0, 1) * np.clip((NARROW - a - b) / 3, 0, 1)
+        other = (top[i] - level if upper else level - low[i]) / np.maximum(apart[i], 0.01)
+        weight = weight * (1 - walled[i] * np.clip(2 * other, 0, 1)) + 1e-9
+        total, own, least = np.zeros(len(p)), np.zeros(len(p)), np.full(len(p), np.inf)
+        np.add.at(total, i, weight)
+        np.add.at(own, i, weight * level)
+        np.minimum.at(least, i, off)
+        on = np.flatnonzero(total > 0)
+        own = own[on] / total[on]
+        share = np.clip((FOOT - least[on]) / (FOOT - SHOULDER), 0, 1) * (1 - self.skip(p[on]))
+        d, rail = self.nearest(p[on])
+        # Where the line lies higher `Streets` cuts the land.
+        share *= 1 - beneath(d, rail - own)
+        new = z[on] + share * (own - z[on])
+        room = SLOPE * np.maximum(d - ROOM, 0)
+        most = np.maximum(z[on], rail - BELOW + room)
+        if upper:
+            # Not for a low step: that is a bank.
+            most += np.clip((new - most - DROP[0]) / (DROP[1] - DROP[0]), 0, 1) * 100
+        out = z.copy()
+        out[on] = np.clip(new, np.minimum(z[on], rail - BELOW - room), most)
+        return out
+
+
+def beneath(d, above):
+    """How much a street at this distance from a track, whose rails are so far above it, keeps its height by a cut in the land."""
+    return np.clip(above - 0.5, 0, 1) * np.clip((REACH - d) / FADE, 0, 1)
+
+
 class Streets:
     """Streets beside and below a raised line. They stay as high as they are in their middle, and where the bank of the
     line would cover them the land is cut along their edge, for a wall to stand there."""
 
-    def __init__(self, ways, geometry, lines, spans, dem, nearest, trenches, ends, skip):
+    def __init__(self, ways, geometry, lines, spans, dem, nearest, trenches, ends, skip, beds, natural):
         """`spans` are the middle of the bridges of the line, `nearest` gives for places the distance to a track in the open,
         and the height of its rails. `trenches` are the tracks beside higher ones, whose walls are made here too,
-        as are those at the `ends` of bridges. `skip` tells which places lie at a station made by hand."""
+        as are those at the `ends` of bridges. `skip` tells which places lie at a station made by hand. `beds` are the land
+        below the streets, which is cut too where one lies close above a track or another street, and `natural` the land without them."""
+        self.beds, self.natural, self.high = beds, natural, []
         self.nearest, self.trenches, self.ends = nearest, trenches, ends
         near = unary_union([line.buffer(REACH) for line in lines])
         wider = near.buffer(HUMP)
@@ -215,15 +426,27 @@ class Streets:
         self.middle = None
         self.carried = unary_union([s.buffer(ROOM + 1.5, cap_style="flat") for s in spans])
         self.tree = STRtree(self.parts)
+        self.ledges(lines, ways, geometry)
         if not areas:
             return
         self.middle, self.level = cKDTree(np.vstack(places)), np.concatenate(heights)
         keep = unary_union([line.buffer(ROOM) for line in lines]).difference(self.carried)
         # Strips between a street and its sidewalk go with them.
         whole = unary_union(areas).buffer(1.5).buffer(-1.5).intersection(near).difference(unary_union([keep, *trenches.parts])).simplify(0.15)
+        whole = whole.difference(unary_union(self.high)).buffer(-0.05).buffer(0.05)
         own = [p for p in shapely.get_parts(whole) if p.geom_type == "Polygon" and p.area > 4]
         self.parts = np.array([*trenches.parts, *own, *self.abut(own)])
         self.tree = STRtree(self.parts)
+
+    def ledges(self, lines, ways, geometry):
+        tracks = unary_union(lines)
+        crossed = [c for w in ways if w["type"] == "way" and len(w["geometry"]) > 1 and streets.shape(w["tags"])
+                   for g in [LineString(geometry(w))] if g.intersects(tracks) for m in [g.intersection(tracks)] for c in getattr(m, "geoms", [m])]
+        found = [g for g in self.beds.ledges(lines, crossed) if not g.is_empty]
+        if found:
+            whole = unary_union(found).difference(unary_union(self.parts)).buffer(-0.2).buffer(0.2).simplify(0.1)
+            self.high = [p for p in shapely.get_parts(whole) if p.geom_type == "Polygon" and p.area > 4]
+        self.ledge = STRtree(self.high)
 
     def abut(self, streets):
         """What is left low at the ends of bridges, beside the streets and trenches there."""
@@ -250,19 +473,24 @@ class Streets:
             return bank
         d, rail = self.nearest(p)
         own = self.level[self.middle.query(p)[1]]
-        part = np.clip(rail - own - 0.5, 0, 1) * np.clip((REACH - d) / FADE, 0, 1)
+        part = beneath(d, rail - own)
         deep = np.where(at_end | shapely.contains_xy(self.trenches.area, *p.T), 0, np.maximum(part * (bank - own), 0))
         # Not for every unevenness beside a street.
         return bank - deep * np.clip((deep - 0.3) / 0.3, 0, 1)
 
     def __call__(self, p, bank):
-        if not len(self.parts):
-            return bank
         i = np.flatnonzero(self.nearest(p)[0] < REACH)
         i = i[self.inside(p[i])]
         out = bank.copy()
         out[i] = self.low(p[i], bank[i])
+        if self.high:
+            i = np.unique(self.ledge.query(shapely.points(p), predicate="within")[0])
+            out[i] = self.above(p[i])
         return out
+
+    def above(self, p):
+        """Height of a street right above a track or another street."""
+        return self.low(p, self.beds(p, self.natural(*p.T), True))
 
     def bare(self, lines):
         """Streets are painted in their full width, but not on top of a wall beside them."""
@@ -279,51 +507,64 @@ class Streets:
         street on the left. In centimetres, x and y from the corner of the square."""
         pieces, walls = [], []
         x0, y0 = chunk[0] * size, chunk[1] * size
-        mine = self.parts[self.tree.query(box(x0, y0, x0 + size, y0 + size), predicate="intersects")] if len(self.parts) else []
-        if not len(mine):
+        here = box(x0, y0, x0 + size, y0 + size)
+        mine = self.parts[self.tree.query(here, predicate="intersects")] if len(self.parts) else np.array([])
+        high = np.array(self.high)[self.ledge.query(here, predicate="intersects")] if self.high else np.array([])
+        both = np.concatenate([mine, high])
+        if not len(both):
             return pieces, walls
         n = round(size / cell)
-        edge = shapely.segmentize(shapely.boundary(mine), cell / 4)
+        edge = shapely.segmentize(shapely.boundary(both), cell / 4)
         at = np.unique(np.floor((shapely.get_coordinates(edge) - [x0, y0]) / cell).astype(int), axis=0)
         # The edge may only clip a corner of a square.
         at = np.unique((at[:, None] + [[a, b] for a in (-1, 0, 1) for b in (-1, 0, 1)]).reshape(-1, 2), axis=0)
         at = at[((at >= 0) & (at < n)).all(1)]
         squares = shapely.box(x0 + at[:, 0] * cell, y0 + at[:, 1] * cell, x0 + (at[:, 0] + 1) * cell, y0 + (at[:, 1] + 1) * cell)
-        which, _ = STRtree(shapely.boundary(mine)).query(squares, predicate="intersects")
+        which, _ = STRtree(shapely.boundary(both)).query(squares, predicate="intersects")
         # A square that is wholly on one side may still share a corner with the edge, and the grid has one height for a corner.
         middle = shapely.centroid(squares)
-        within = shapely.contains_xy(unary_union(mine), shapely.get_x(middle), shapely.get_y(middle))
+        within, on_high = (np.tile(shapely.contains_xy(unary_union(some), shapely.get_x(middle), shapely.get_y(middle)), 4) for some in (mine, high))
         near = np.concatenate([[x0, y0] + (at + step) * cell for step in ([0, 0], [1, 0], [0, 1], [1, 1])])
         flat = bank(*near.T)
-        own_level = np.where(np.tile(within, 4), self.low(near, flat), flat)
-        tilted = (np.abs(self(near, flat) - own_level) > STEP).reshape(4, -1).any(0)
+        own_level = np.where(within, self.low(near, flat), np.where(on_high, self.above(near), flat) if len(high) else flat)
+        grid = self(near, flat)
+        tilted = (np.abs(grid - own_level) > STEP).reshape(4, -1).any(0)
+        grid = grid.reshape(4, -1).T
         for k in np.union1d(which, np.flatnonzero(tilted)).astype(int):
             i, j = at[k].tolist()
             corner = np.array([x0 + i * cell, y0 + j * cell])
-            own = unary_union(mine[shapely.intersects(mine, squares[k])])
-            line = [g for g in shapely.get_parts(own.boundary.intersection(squares[k])) if g.geom_type == "LineString"]
-            ends = np.vstack([np.hstack([c[:-1], c[1:]]) for c in map(shapely.get_coordinates, line)]) if line else np.zeros((0, 4))
-            ends = ends[np.hypot(*(ends[:, 2:] - ends[:, :2]).T) > 0.005]
-            if not len(ends) and not tilted[k]:
-                continue
-            top = bank(*ends.reshape(-1, 2).T)
-            foot = self.low(ends.reshape(-1, 2), top)
-            if (top - foot).max(initial=0) < STEP and not tilted[k]:
+            sunk, raised = (unary_union(some[shapely.intersects(some, squares[k])]) for some in (mine, high))
+            # Of each: its edge, and how high the land is above and below the wall there
+            edges = []
+            for own in (sunk, raised):
+                line = [g for g in ([] if own.is_empty else shapely.get_parts(own.boundary.intersection(squares[k]))) if g.geom_type == "LineString"]
+                ends = np.vstack([np.hstack([c[:-1], c[1:]]) for c in map(shapely.get_coordinates, line)]) if line else np.zeros((0, 4))
+                ends = ends[np.hypot(*(ends[:, 2:] - ends[:, :2]).T) > 0.005]
+                at_ends = ends.reshape(-1, 2)
+                land = bank(*at_ends.T)
+                edges.append((own, ends, land, self.low(at_ends, land)) if own is sunk else (own, ends, self.above(at_ends), land))
+            def drawn(p):
+                """Height of the two triangles that the browser makes of a square, which share the corners that are not on the diagonal from the first."""
+                (u, v), (a, b, c, d) = ((p - corner) / cell).T, grid[k]
+                return np.where(u + v <= 1, a + (b - a) * u + (c - a) * v, d + (c - d) * (1 - u) + (b - d) * (1 - v))
+
+            if not tilted[k] and not any((top - foot).max(initial=0) >= STEP or np.abs(drawn(ends.reshape(-1, 2)) - foot).max(initial=0) > ROUGH for _, ends, top, foot in edges):
                 continue
             cm = lambda p: np.round((p - corner) * 100)
             # On the grid of whole centimetres first, as rounding later could make an outline cross itself.
             whole = box(0, 0, cell, cell)
-            inner = shapely.set_precision(translate(own.intersection(squares[k]), *-corner), 0.01).intersection(whole)
-            outer = shapely.set_precision(whole.difference(inner), 0.01)
+            inner = shapely.set_precision(translate(sunk.intersection(squares[k]), *-corner), 0.01).intersection(whole)
+            upper = shapely.set_precision(translate(raised.intersection(squares[k]), *-corner), 0.01).intersection(whole).difference(inner)
+            outer = shapely.set_precision(whole.difference(inner).difference(upper), 0.01)
             mine_first = len(pieces)
-            for shape, street in ((inner, True), (outer, False)):
+            for shape, side in ((inner, -1), (upper, 1), (outer, 0)):
                 for g in shapely.get_parts(shape):
                     if g.geom_type != "Polygon" or g.area < 1e-9:
                         continue
                     for h in shapely.get_parts(shapely.constrained_delaunay_triangles(g)) if len(g.interiors) else [g]:
                         p = shapely.get_coordinates(shapely.orient_polygons(h))[:-1] + corner
-                        z = bank(*p.T)
-                        if street:
+                        z = self.above(p) if side > 0 else bank(*p.T)
+                        if side < 0:
                             z = self.low(p, z)
                         pieces.append([i, j, *np.column_stack([cm(p), np.round(z * 100)]).astype(int).ravel().tolist()])
             # An edge that runs less than a centimetre from a corner of the square may have lost it: that keeps the height it has in
@@ -335,15 +576,17 @@ class Streets:
                 if own_z and min(abs(piece[m + 2] - level) for piece, m in own_z) > 1:
                     fan = [[x, y], [abs(x - 0.01), y], [x, abs(y - 0.01)]]
                     pieces.append([i, j, *(n for q in (fan if round(x) == round(y) else fan[::-1]) for n in (round(q[0] * 100), round(q[1] * 100), level))])
-            if not len(ends):
-                continue
-            along = ends[:, 2:] - ends[:, :2]
-            left = np.column_stack([-along[:, 1], along[:, 0]]) / np.hypot(*along.T)[:, None]
-            turned = ~shapely.contains_xy(own, *((ends[:, :2] + ends[:, 2:]) / 2 + left * 0.01).T)
-            self.walled.append(ends.reshape(-1, 2))
-            sides = np.hstack([ends.reshape(-1, 2), foot[:, None], top[:, None]]).reshape(-1, 2, 4)
-            sides[turned] = sides[turned][:, ::-1]
-            for s in sides:
-                if (s[:, 3] - s[:, 2]).max() > STEP:
-                    walls.append([i, j, *np.column_stack([cm(s[:, :2]), np.round(s[:, 2:] * 100)]).astype(int).ravel().tolist()])
+            for own, ends, top, foot in edges:
+                if not len(ends):
+                    continue
+                along = ends[:, 2:] - ends[:, :2]
+                left = np.column_stack([-along[:, 1], along[:, 0]]) / np.hypot(*along.T)[:, None]
+                # The lower land is on the left.
+                turned = shapely.contains_xy(own, *((ends[:, :2] + ends[:, 2:]) / 2 + left * 0.01).T) == (own is raised)
+                self.walled.append(ends.reshape(-1, 2))
+                sides = np.hstack([ends.reshape(-1, 2), foot[:, None], top[:, None]]).reshape(-1, 2, 4)
+                sides[turned] = sides[turned][:, ::-1]
+                for s in sides:
+                    if (s[:, 3] - s[:, 2]).max() > STEP:
+                        walls.append([i, j, *np.column_stack([cm(s[:, :2]), np.round(s[:, 2:] * 100)]).astype(int).ravel().tolist()])
         return pieces, walls

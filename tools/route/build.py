@@ -1240,6 +1240,10 @@ def main():
     roof = scenery.hall_roof(scenery.tunnels(ref, rest, dem, STEP, hall, room)[0]).buffer(1.5 * FINE_CELL) if hall.any() else None
 
     def bank(x, y):
+        """The land beside the track, level below streets that are not beneath a raised line."""
+        return beds(np.column_stack([x, y]), beside_track(x, y))
+
+    def beside_track(x, y):
         """DEM, levelled to just under the rails beside the track. At bridges it is only
         lowered, so roads and rivers keep their depth but abutments never cover the rails."""
         z = dem(x, y)
@@ -1273,6 +1277,10 @@ def main():
 
     reach = np.array([[a, b] for a in (-FINE_REACH, 0, FINE_REACH) for b in (-FINE_REACH, 0, FINE_REACH)])
     fine = set(map(tuple, np.floor((every[:, None] + reach) / CHUNK).astype(int).reshape(-1, 2).tolist()))
+
+    def is_fine(p):
+        of, which = np.unique(np.floor(p / CHUNK).astype(int), axis=0, return_inverse=True)
+        return np.array([tuple(k) in fine for k in of.tolist()], bool)[which.ravel()]
     fetch.fetch_photos(sorted({(k[0] // 2, k[1] // 2) for k in keys}), (OX, OY))
 
     def chunk(k):
@@ -1403,7 +1411,8 @@ def main():
         d, i = open_tree.query(p)
         return np.where(in_tunnel(p), np.inf, d), all_z[~inside][i]
     at_hand = lambda p: by_hand(q, ref_tree.query(p)[1] * STEP)
-    low_streets = land.Streets(ways, geometry, lines, carried, dem, nearest_open, levels, land.Abutments(laid, all_bridge, dem, at_hand(every)), at_hand)
+    beds = land.Beds(ways, geometry, main_lines, dem, nearest_open, is_fine, lambda p: at_hand(p).astype(float))
+    low_streets = land.Streets(ways, geometry, lines, carried, dem, nearest_open, levels, land.Abutments(laid, all_bridge, dem, at_hand(every)), at_hand, beds, beside_track)
     with ThreadPoolExecutor() as ex:
         heights = dict(zip(keys, ex.map(chunk, keys)))
         parted = dict(zip(keys, ex.map(lambda k: low_streets.cuts(k, CHUNK, FINE_CELL, bank) if k in fine else ([], []), keys)))

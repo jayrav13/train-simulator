@@ -173,11 +173,11 @@ export function* wall(site: Site, look: Look): Making {
 /** A picture on a wall that faces the tracks from the east: its left is towards San Francisco. */
 export const turned = (q: [number, number, number, number]) => q;
 
-/** About how high the western slope is, by how far it is from the track; higher in the south */
-const SLOPE = [[15, -0.8], [18, -0.7], [19.5, 0.2], [21, 1.2], [22.5, 2.2], [24, 3.1], [25.5, 3.9], [27, 4.8], [28.5, 5.6], [30, 6.3]] as const;
+/** Plants look at the ground this far to each side for its slope, grow up to this one, and begin this far below it, m */
+const [LEAN, STEEP, SUNK] = [0.6, 1.6, 0.1];
 
-/** Fennel, grass, ivy and broom on the western slope, and a little of it in the ditch. */
-export function* slope(site: Site, look: Look): Making {
+/** Fennel, grass, ivy and broom on the western slope, and a little of it in the ditch, on the ground as it is drawn: `ground` is its height at a place of the route, if it is known. */
+export function* slope(site: Site, look: Look, ground: (x: number, y: number) => number | null): Making {
   const r = random(22);
   const shapes = [0, 1, 2, 3].map((k) => {
     const g = new THREE.BufferGeometry();
@@ -200,22 +200,30 @@ export function* slope(site: Site, look: Look): Making {
   for (let n = 0; n < 2100; n++) {
     const [u, o] = [-118 + r() * 210, 16.6 + Math.pow(r(), 0.8) * 13.6];
     if (stairs(u, o) || COLUMNS.some((c) => Math.hypot(c.u - u, c.o - o) < c.r + 0.7)) continue;
-    const south = Math.min(Math.max((-20 - u) / 20, 0), 1);
-    const h = at(SLOPE, o) + 0.7 * south * Math.min((o - 15) / 5, 1);
     // Grass everywhere, ivy low and near the stairs, fennel and broom in groups.
     const groups = Math.sin(u * 0.19) + Math.sin(u * 0.07 + o * 0.5);
     const k = r() < 0.45 ? 1 : u > 40 ? 2 : groups > 0.5 ? (r() < 0.6 ? 0 : 3) : r() < 0.4 ? 2 : 1;
     const s = 0.7 + r() * 0.7;
-    const p = site.at(u, o, h - 0.3);
-    const light = site.shade(p) * (0.8 + r() * 0.35);
-    where[k].push([new THREE.Matrix4().compose(p, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6.3), new THREE.Vector3(size[k][0] * s, size[k][1] * s + 0.3, size[k][0] * s)), light]);
+    const [bright, turn] = [0.8 + r() * 0.35, r() * 6.3];
+    // Its foot is on the ground over its whole width, so it leans with the slope. None grows on a wall, or where the ground is another square's.
+    const [x, y] = site.flat(u, o);
+    const [here, west, east, south, north] = [ground(x, y), ground(x - LEAN, y), ground(x + LEAN, y), ground(x, y - LEAN), ground(x, y + LEAN)];
+    if (here === null) continue;
+    const [dx, dy] = [((east ?? here) - (west ?? here)) / (2 * LEAN), ((north ?? here) - (south ?? here)) / (2 * LEAN)];
+    if (Math.hypot(dx, dy) > STEEP) continue;
+    const p = new THREE.Vector3(x, here - SUNK, -y);
+    const m = new THREE.Matrix4().compose(p, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn), new THREE.Vector3(size[k][0] * s, size[k][1] * s + SUNK, size[k][0] * s));
+    for (const c of [0, 8]) m.elements[c + 1] = m.elements[c] * dx - m.elements[c + 2] * dy;
+    where[k].push([m, site.shade(p) * bright]);
   }
   for (const [k, list] of where.entries()) {
+    if (!list.length) continue;
     const m = new THREE.InstancedMesh(shapes[k], look.plants, list.length);
     list.forEach(([x, light], i) => { m.setMatrixAt(i, x); m.setColorAt(i, new THREE.Color(light, light, light)); });
     m.name = '22nd Street plants';
     m.receiveShadow = true;
     m.computeBoundingSphere();
+    Object.assign(m.userData, { reach: 1250, centre: m.boundingSphere!.center.clone() });
     yield m;
   }
 }

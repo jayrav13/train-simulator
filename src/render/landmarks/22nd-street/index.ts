@@ -9,6 +9,7 @@ import { AMBER, ANCHOR, at, COLUMNS, DECK, EAST, EAST_STAIR, LAMPS, MOUTH, NAMES
 import { Site } from './site';
 import { furniture, hung, poles } from './things';
 import { bridge, mouth, stairs } from './ways';
+import { surface } from '../../streets';
 import { wireMaterial } from '../../wires';
 
 /** 22nd Street in San Francisco (#185): two low platforms in a cut beside Iowa Street, between the columns of a freeway. */
@@ -35,15 +36,24 @@ export function make({ file, line }: WorldData): Landmark {
   return {
     replaces: {
       platform: (p) => p.name === '22nd Street',
-      span: (a, b) => Math.min(a[4], b[4]) > 18 && ours((a[0] + a[2] + b[0] + b[2]) / 4, (a[1] + a[3] + b[1] + b[3]) / 4),
+      // Only what lies within it with all four corners: one that reaches out further would leave a hole there.
+      span: (a, b) => Math.min(a[4], b[4]) > 18 && [a, b].every(([lx, ly, rx, ry]) => ours(lx, ly) && ours(rx, ry)),
       pier: ([x, y, , , , , top]) => (top > 17 ? ours(x, y) : close(x, y, 120) && Math.abs(site.where(x, y)[1]) < 12),
       tree: (x, y) => { if (!close(x, y, 200)) return false; const [, o] = site.where(x, y); return o > -40 && o < 24.5; },
     },
     parts: [
       part(3500, 0, freeway, columns, platforms, wall),
       part(2000, 40, stairs, bridge, mouth, (s, l) => poles(s, l, line, wire)),
-      part(1500, 0, furniture, slope),
+      part(1500, 0, furniture),
     ],
+    ground: function* (square, [kx, ky]) {
+      const size = file.world.square;
+      if (!close((kx + 0.5) * size, (ky + 0.5) * size, size)) return;
+      const height = surface(square, [kx, ky], file);
+      yield;
+      const inside = (x: number, y: number) => Math.floor(x / size) === kx && Math.floor(y / size) === ky;
+      yield* slope(site, yield* look(), (x, y) => (inside(x, y) ? height(x - kx * size, y - ky * size) : null));
+    },
     roofs: hung(site, line),
     resize: (height) => { wire.uniforms.height.value = height; },
     depth: ({ x, y, z }) => {

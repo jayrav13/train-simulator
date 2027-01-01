@@ -5,9 +5,8 @@ import { canvas, random } from '../../textures';
 type C = CanvasRenderingContext2D;
 type Range = [number, number];
 
-/** Soft blots for damp, soot and wear, drawn again across each edge so that the picture repeats without a seam. */
-function blots(c: C, r: () => number, count: number, colour: string, most: number, [small, large]: Range, tall = 0.6) {
-  const { width: w, height: h } = c.canvas;
+/** Soft blots for damp, soot and wear, drawn again across each edge so that the picture repeats without a seam. `tall` is how high one is for its width. A picture drawn squeezed gives the size it draws in. */
+function blots(c: C, r: () => number, count: number, colour: string, most: number, [small, large]: Range, tall = 0.6, [w, h]: Range = [c.canvas.width, c.canvas.height]) {
   for (let i = 0; i < count; i++) {
     const [x, y, a, b] = [r() * w, r() * h, small + r() * large, (small + r() * large) * tall];
     const strong = most * (0.3 + 0.7 * r());
@@ -65,15 +64,17 @@ function runs(c: C, r: () => number, [x, y, w, h]: [number, number, number, numb
  * The underside of the freeway, one bay long (28.66 m, from left to right) and 14.3 m across: boards along the line,
  * a joint above each row of columns, brown and black stains beside the joint, and small square hatches.
  */
-export const ceiling = () => canvas(1024, 512, (c) => {
+export const ceiling = () => canvas(512, 512, (c) => {
+  // Along the line half as fine, where the boards run: nobody can tell.
+  c.scale(0.5, 1);
   const r = random(280);
   c.fillStyle = '#93918b'; c.fillRect(0, 0, 1024, 512);
   planks(c, r, [0, 0, 1024, 512], 10.67, true, 0.6);
   // Poured in lengths, each of another tone.
   for (const [x, w, tone] of [[0, 170, 0.1], [170, 342, 0.02], [512, 170, 0.07], [682, 342, 0]]) { c.fillStyle = `rgba(44,36,26,${tone})`; c.fillRect(x, 0, w, 512); c.fillStyle = 'rgba(30,25,18,0.3)'; c.fillRect(x, 0, 2, 512); }
-  blots(c, r, 16, '58,44,28', 0.34, [30, 130], 0.3);
-  blots(c, r, 9, '30,27,24', 0.34, [20, 90], 0.35);
-  blots(c, r, 10, '196,188,168', 0.2, [14, 70], 0.3);
+  blots(c, r, 16, '58,44,28', 0.34, [30, 130], 0.3, [1024, 512]);
+  blots(c, r, 9, '30,27,24', 0.34, [20, 90], 0.35, [1024, 512]);
+  blots(c, r, 10, '196,188,168', 0.2, [14, 70], 0.3, [1024, 512]);
   // The joint, with what water has left on both sides of it.
   for (let i = 0; i < 46; i++) {
     const [y, h, l] = [r() * 512, 4 + r() * 22, 20 + r() * 110];
@@ -96,7 +97,9 @@ export const ceiling = () => canvas(1024, 512, (c) => {
  * Two columns unrolled, side by side, each 8 m around and 16 m high. Left: the lowest 3 m painted dark grey by many
  * hands, one patch over the other. Right: bare, with the square marks of repairs.
  */
-export const column = () => canvas(1024, 1024, (c) => {
+export const column = () => canvas(1024, 512, (c) => {
+  // Upwards half as fine, where the boards run: nobody can tell.
+  c.scale(1, 0.5);
   const r = random(1989);
   for (const x of [0, 512]) {
     c.save(); c.beginPath(); c.rect(x, 0, 512, 1024); c.clip();
@@ -108,7 +111,7 @@ export const column = () => canvas(1024, 1024, (c) => {
     runs(c, r, [x, 0, 512, 700], 9, '220,216,204', 0.3);
     c.restore();
   }
-  blots(c, r, 20, '70,62,48', 0.16, [20, 90], 1.3);
+  blots(c, r, 20, '70,62,48', 0.16, [20, 90], 1.3, [1024, 1024]);
   c.save(); c.beginPath(); c.rect(0, 800, 512, 224); c.clip();
   c.fillStyle = '#6f7270'; c.fillRect(0, 836, 512, 188);
   for (let i = 0; i < 34; i++) {

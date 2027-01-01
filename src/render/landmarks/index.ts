@@ -1,7 +1,7 @@
 import type * as THREE from 'three';
 import type { Building, Deck, SquareFile, Tunnel } from '../../route-file';
 import type { Simulation } from '../../sim/simulation';
-import type { Stretch } from '../geometry';
+import type { Making, Stretch } from '../geometry';
 import type { WorldData } from '../load';
 import type { Sight } from '../sight';
 import { TREE_FIELDS, type Square } from '../world-file';
@@ -31,6 +31,8 @@ export interface Landmark {
   depth?: (eye: THREE.Vector3) => number | undefined;
   /** Its pieces, each there while the camera is within `reach` metres. Small things only need a short reach. */
   parts: (Stretch & { reach: number })[];
+  /** What stands on the drawn ground, such as plants: made with each square of the world, whose ground is known only then (`surface`). Asked for every square, so it must look at the distance first */
+  ground?: (square: Square, at: [number, number]) => Making;
   /** Where its roof is over the line, from and to as northbound chainages: no poles stand there, and it hangs the wires itself */
   roofs?: [number, number][];
   /** What stands in the way of a camera, as a square of the world says it: walls and other buildings that differ from the map, and a roof over the line as a deck, to go under with the train (`roof` if it is a building, which is not passed over from high up). What is slim and stands close beside a track, such as columns and girders, goes in `close`: camera 1 then takes the other side of the train */

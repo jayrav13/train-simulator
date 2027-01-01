@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { prepare, regionOf } from '../src/regions';
-import { shapes } from '../src/render/cab/build';
+import { shapes, standing } from '../src/render/cab/build';
 import { within } from '../src/render/cab/look';
-import { clear, closest, edge, EYE, glass, LEVERS, PANE, SIDE, SIGHT } from '../src/render/cab/plan';
+import { clear, closest, CONTROLS, edge, EYE, glass, type Part, PANE, SIDE, SIGHT } from '../src/render/cab/plan';
 import { readings } from '../src/render/cab/readings';
 import { place } from '../src/render/cab/shape';
 import { NEAR } from '../src/render/cameras';
@@ -36,16 +36,23 @@ describe('what the cab leaves in sight', () => {
   });
 });
 
-it('keeps every lever far enough from the eye to be drawn whole, wherever it stands', () => {
-  for (const [name, { at, long, from, to }] of Object.entries(LEVERS)) {
-    for (let share = 0; share <= 1; share += 0.1) {
-      const a = from + (to - from) * share;
-      const up = at[1] + long * Math.cos(a) - EYE[1];
-      const ahead = at[2] + long * Math.sin(a) - EYE[2];
-      expect(ahead * Math.cos(SIGHT) - up * Math.sin(SIGHT) - 0.03, `${name} at ${share}`).toBeGreaterThan(NEAR);
-      // And it does not stand in the view of the track.
-      expect(up + EYE[1]).toBeLessThan(edge(at[0])[1] + 0.1);
+it('keeps every control far enough from the eye to be drawn whole, and out of the view of the track, wherever it stands', () => {
+  const work = shapes();
+  let step = work.next();
+  while (!step.done) step = work.next();
+  const { position, part } = step.value.moving.attributes;
+  const p = new THREE.Vector3();
+  for (const [i, name] of (Object.keys(CONTROLS) as Part[]).entries()) for (let share = 0; share <= 1; share += 0.1) {
+    const m = standing(name, share);
+    let [nearest, top] = [Infinity, -Infinity];
+    for (let k = 0; k < position.count; k++) {
+      if (part.getX(k) !== i + 1) continue;
+      p.fromBufferAttribute(position as THREE.BufferAttribute, k).applyMatrix4(m);
+      nearest = Math.min(nearest, (p.z - EYE[2]) * Math.cos(SIGHT) - (p.y - EYE[1]) * Math.sin(SIGHT));
+      top = Math.max(top, p.y);
     }
+    expect(nearest, `${name} at ${share}`).toBeGreaterThan(NEAR);
+    expect(top, `${name} at ${share}`).toBeLessThan(edge(CONTROLS[name].at[0])[1] + 0.1);
   }
 });
 
@@ -142,9 +149,9 @@ it('builds shapes without a hole in the numbers', () => {
   const work = shapes();
   let step = work.next();
   while (!step.done) step = work.next();
-  for (const g of [step.value.still, ...Object.values(step.value.levers)]) {
+  for (const g of [step.value.still, step.value.moving]) {
     for (const [name, { array }] of Object.entries(g.attributes)) expect(Array.from(array).every(Number.isFinite), name).toBe(true);
-    expect(Math.max(...Array.from(g.index!.array))).toBeLessThan(g.attributes.position.count);
+    expect(Array.from(g.index!.array).reduce((a, b) => Math.max(a, b))).toBeLessThan(g.attributes.position.count);
   }
 });
 

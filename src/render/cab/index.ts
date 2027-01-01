@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Simulation } from '../../sim/simulation';
 import { SUN } from '../haze';
-import type { Interior } from './interior';
+import type { Calls, Interior } from './interior';
 import { light } from './light';
 
 /** Stands in for the locomotive's own skin while one looks out from inside it: it is not seen, but its shadow stays. */
@@ -52,8 +52,8 @@ export class Cab {
     }
   }
 
-  /** `loco` is the body of the locomotive one looks out of, or null from anywhere else. Says whether a lever or a screen changed. */
-  update(loco: THREE.Object3D | null, sim: Simulation, outside: Outside, dt: number): boolean {
+  /** `loco` is the body of the locomotive one looks out of, or null from anywhere else. Says whether a control or a screen changed. */
+  update(loco: THREE.Object3D | null, sim: Simulation, calls: Calls, outside: Outside, dt: number): boolean {
     if (!this.interior) return false;
     const { group } = this.interior;
     group.visible = loco !== null;
@@ -73,7 +73,7 @@ export class Cab {
     light.sky.value.copy(sky);
     light.screens.value = 1 - 0.55 * deep;
     light.lamp.value = 0.24 * deep;
-    return this.interior.update(sim, dt);
+    return this.interior.update(sim, calls, dt);
   }
 }
 

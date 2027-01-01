@@ -1016,6 +1016,12 @@ def fences(lines, solid, bridges, painted, ground):
 STRIP = 0.7  # width of the warning strip along the edge of a platform, m
 
 
+def steady(areas):
+    """Outlines that begin at a point of their own, in an order of their own, so that a change to one platform moves no other
+    in the files: players fetch again what changed in them."""
+    return sorted(map(shapely.normalize, areas), key=lambda a: a.exterior.coords[0])
+
+
 def platform_areas(outlines, lines):
     """Platforms as areas. Some are only drawn as the edge beside the track; those reach away from it, and
     where two edges face each other they are one platform between two tracks."""
@@ -1031,7 +1037,7 @@ def platform_areas(outlines, lines):
         # The side of the edge that is further from the track
         strips.append(max((edge.buffer(w, single_sided=True) for w in (EDGE_WIDTH, -EDGE_WIDTH)), key=lambda x: x.centroid.distance(track)))
     whole = unary_union(strips).buffer(0.3, join_style="mitre").buffer(-0.3, join_style="mitre")
-    return areas + [g for g in getattr(whole, "geoms", [whole]) if not g.is_empty]
+    return steady(areas + [g for g in getattr(whole, "geoms", [whole]) if not g.is_empty])
 
 
 def beside(areas, lines):
@@ -1055,7 +1061,7 @@ def reach_out(areas, lines, far):
                 a = a.union(a.buffer(far, cap_style="flat", join_style="mitre").intersection(line.buffer(far))).buffer(0.05).buffer(-0.05)
         # The new edge must not run on past the ends of the old one.
         out.append(max(getattr(a, "geoms", [a]), key=lambda g: g.area))
-    return out
+    return steady(out)
 
 
 def slices(shape, line, step=12):
@@ -1098,7 +1104,7 @@ def platform(shape, lines, stations, ref, height, hall=False):
     """Trim a platform to clear the trains, and describe it for the scenery. `height` gives that of the rails beside a point."""
     beside = [x.intersection(shape.buffer(50)) for x in lines if x.distance(shape) < 45]
     shape = shape.difference(unary_union([x.buffer(PLATFORM_GAP) for x in beside])).buffer(0)
-    shape = max(getattr(shape, "geoms", [shape]), key=lambda g: g.area)
+    shape = shapely.normalize(max(getattr(shape, "geoms", [shape]), key=lambda g: g.area))
     line = min(lines, key=shape.distance)
     where = np.mean([ref.project(Point(c)) for c in shape.exterior.coords])
     about = {"name": min(stations, key=lambda st: abs(st["s"] - where))["name"]}

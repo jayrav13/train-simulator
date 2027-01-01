@@ -152,8 +152,8 @@ export interface Platform {
   axis?: [number, number, number, number, number][];
   // What stands on it, from tools/route/stations.py. All heights are absolute.
   roofs?: PlatformRoof[];
-  /** x, y, angle with the track on the right, length, depth, floor, height */
-  shelters?: [x: number, y: number, angle: number, length: number, depth: number, floor: number, high: number][];
+  /** x, y, angle with the track on the right, length, depth, floor, height, and the foot of its base if it reaches past the platform */
+  shelters?: [x: number, y: number, angle: number, length: number, depth: number, floor: number, high: number, foot?: number][];
   /** Steps and ramps, from the top down. An `open` one leads up from a platform, and has air below it */
   flights?: { p: [x: number, y: number, z: number][]; w: number; ramp?: 1; open?: 1 }[];
   /** Steps down through the platform: the way at the height of its top, and how deep the opening is before it gets dark */

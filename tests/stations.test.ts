@@ -11,7 +11,7 @@ const NOSE = 10.16;
 vi.setConfig({ testTimeout: 60_000 });
 
 /** These stations are made by hand, with boards of their own, or stand in a hall below ground. */
-const BY_HAND = ['secaucus', 'newark-penn', 'new-york-penn', 'new-brunswick'];
+const BY_HAND = ['secaucus', 'newark-penn', 'new-york-penn', 'new-brunswick', 'san-francisco'];
 /**
  * Where no board can be read. At Broadway the train going north stands at a platform between the tracks that is too narrow
  * for one. At the others the platform ends just ahead of the train, above a high bank: the name is read while rolling in.
@@ -59,6 +59,61 @@ describe.each(REGIONS)('stations of $name', ({ id }) => {
       for (const [x, y] of [...(p.lamps ?? []), ...(p.benches ?? []), ...(p.shelters ?? [])]) expect(clear(x, y), p.name).toBeGreaterThan(1.7);
       for (const f of p.flights ?? []) for (const [x, y] of f.p) expect(clear(x, y), `${p.name} stairs`).toBeGreaterThan(1.7);
       for (const r of p.rails ?? []) for (const [x, y] of r) expect(clear(x, y), `${p.name} railing`).toBeGreaterThan(1.7);
+    }
+  });
+
+  /** Places every 20 cm along a line of points */
+  const along = (p: readonly (readonly number[])[]) => p.slice(1).flatMap((b, i) => {
+    const a = p[i];
+    const n = Math.max(Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.2), 1);
+    return Array.from({ length: n + 1 }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+  });
+  /** Whether a place lies in a rectangle, at least `deep` from its sides */
+  const within = ([px, py]: number[], x: number, y: number, angle: number, long: number, wide: number, deep: number) => {
+    const [dx, dy, c, s] = [px - x, py - y, Math.cos(angle), Math.sin(angle)];
+    return Math.abs(dx * c + dy * s) < long / 2 - deep && Math.abs(dy * c - dx * s) < wide / 2 - deep;
+  };
+
+  it('no railing stands in a shelter or behind the top of a stair', () => {
+    for (const p of platforms) {
+      const places = (p.rails ?? []).flatMap(along);
+      for (const [x, y, angle, long, wide] of p.shelters ?? []) expect(places.filter((q) => within(q, x, y, angle, long, wide, 0.1)), `${p.name} shelter`).toEqual([]);
+      for (const f of p.flights ?? []) {
+        if (f.open) continue;
+        const [a, b] = f.p;
+        const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        // 1 m of the platform behind it, but for what the posts at its sides take
+        expect(places.filter((q) => within(q, a[0] - Math.cos(angle) * 0.5, a[1] - Math.sin(angle) * 0.5, angle, 1, f.w, 0.3)), `${p.name} stairs at ${a[0]}, ${a[1]}`).toEqual([]);
+      }
+    }
+  });
+
+  it('no fence runs through stairs or shelters', () => {
+    const places = squares.flatMap((s) => s.fences.flatMap(along));
+    for (const p of platforms) {
+      for (const [x, y, angle, long, wide] of p.shelters ?? []) expect(places.filter((q) => within(q, x, y, angle, long, wide, 0)), `${p.name} shelter`).toEqual([]);
+      for (const f of p.flights ?? []) {
+        if (f.open) continue;
+        f.p.slice(1).forEach((b, i) => {
+          const a = f.p[i];
+          const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          expect(places.filter((q) => within(q, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.atan2(b[1] - a[1], b[0] - a[0]), long, f.w, 0)), `${p.name} stairs`).toEqual([]);
+        });
+      }
+    }
+  });
+
+  it('no stairs up from a platform go through its roof', () => {
+    for (const p of platforms) for (const f of p.flights ?? []) {
+      if (!f.open) continue;
+      for (const r of p.roofs ?? []) for (let i = 1; i < r.s.length; i++) {
+        const [a, b] = [r.s[i - 1], r.s[i]];
+        const middle = [0, 1].map((k) => (a[k] + a[k + 2] + b[k] + b[k + 2]) / 4);
+        const way = [0, 1].map((k) => b[k] + b[k + 2] - a[k] - a[k + 2]);
+        for (const [x, y, z] of f.p) {
+          if (Math.abs(z - a[4]) < 1) expect(within([x, y], middle[0], middle[1], Math.atan2(way[1], way[0]), Math.hypot(way[0], way[1]) / 2, Math.hypot(a[0] - a[2], a[1] - a[3]), 0), `${p.name} at ${x}, ${y}`).toBe(false);
+        }
+      }
     }
   });
 

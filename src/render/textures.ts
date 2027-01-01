@@ -242,15 +242,15 @@ export const factory = (kind: 'metal' | 'panels') => canvas(1536, 384, (c) => {
 
 /** Bays on one picture of the wall of a small station */
 export const DEPOT = 4;
-/** One floor of a small station: two windows, a door, and a plain piece of wall. */
-export const depot = () => canvas(1024, 256, (c) => {
+/** Two floors of a small station. Below are two windows, a door, and a plain piece of wall; above there is a window in place of the door. */
+export const depot = () => canvas(1024, 512, (c) => {
   c.fillStyle = '#eceae4';
-  c.fillRect(0, 0, 1024, 256);
+  c.fillRect(0, 0, 1024, 512);
   speckle(c, 10, 27);
   c.fillStyle = '#8d877c';
-  c.fillRect(0, 226, 1024, 30);
+  c.fillRect(0, 482, 1024, 30);
   c.fillStyle = '#f4f2ec';
-  c.fillRect(0, 0, 1024, 20);
+  for (const y of [0, 256]) c.fillRect(0, y, 1024, 20);
   const opening = (x: number, y: number, w: number, h: number) => {
     c.fillStyle = '#6a6358';
     c.fillRect(x - 9, y - 9, w + 18, h + 18);
@@ -262,9 +262,9 @@ export const depot = () => canvas(1024, 256, (c) => {
     c.fillStyle = '#6a6358';
     c.fillRect(x + w / 2 - 3, y, 6, h);
   };
-  for (const x of [86, 342]) { opening(x, 74, 84, 100); c.fillRect(x, 120, 84, 5); }
-  opening(588, 58, 104, 168);
-  c.fillRect(588, 150, 104, 76);
+  for (const [x, y] of [[86, 74], [342, 74], [598, 74], [86, 330], [342, 330]]) { opening(x, y, 84, 100); c.fillRect(x, y + 46, 84, 5); }
+  opening(588, 314, 104, 168);
+  c.fillRect(588, 406, 104, 76);
 });
 
 /** Width of a name board's picture against its height */

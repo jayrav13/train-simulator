@@ -59,7 +59,9 @@ export function buildings(ground: Ground): (square: Square) => Making {
         continue;
       }
       // The base is sunk 1 m into the ground.
-      const floors = large ? 1 : Math.max(Math.round((b.top - b.z - 1) / FLOOR), 1);
+      const count = large ? 1 : Math.max(Math.round((b.top - b.z - 1) / FLOOR), 1);
+      // The picture of a depot has two floors, with the door in the lower one.
+      const floors = b.kind === 'depot' ? Math.min(count, 2) / 2 : count;
       const v = (h: number) => ((h - b.z - 1) / (b.top - b.z - 1)) * floors;
       pts.forEach((p, i) => {
         const q = pts[(i + 1) % pts.length];
@@ -133,7 +135,7 @@ function gable(b: Building, w: Builder, roofs: THREE.Vector3[]) {
   roofs.push(e1, e2, r2, e1, r2, r1, e3, e4, r1, e3, r1, r2);
   if (b.kind === 'depot') {
     // Wide eaves are seen from below.
-    for (const [p, q, t] of [[e1, r2, e2], [e1, r1, r2], [e3, r1, e4], [e3, r2, r1]]) w.tri(p, q, t, [0.8, 0.95, 0.81, 0.95, 0.81, 0.96]);
+    for (const [p, q, t] of [[e1, r2, e2], [e1, r1, r2], [e3, r1, e4], [e3, r2, r1]]) w.tri(p, q, t, [0.8, 0.97, 0.81, 0.97, 0.81, 0.98]);
   }
   for (const s of [-1, 1]) {
     w.tri(at((s * length) / 2, (-s * width) / 2, b.top), at((s * length) / 2, (s * width) / 2, b.top), at((s * length) / 2, 0, b.top + rise));

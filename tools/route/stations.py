@@ -19,9 +19,13 @@ PIECE = 22.0  # longest straight piece of a roof along a curved platform, m
 POST = 7.5  # about how far apart the posts of a roof are, m
 SHELTER = 60.0  # a building on a platform is a shelter up to this area, m2
 SHELTER_HIGH = 2.6
+SLIM = 4  # what stands on a platform and is this many times as long as it is wide is a roof
+HEADROOM = 2.1  # below a roof, over stairs that lead up through it, m
+ON_GROUND = 1.8  # a shelter beside a platform has its floor at this height, unless the land is further down than this, m
 GOING, RISER = 0.29, 0.17  # of a step, m
 RAMP = 1 / 12  # slope
 WELL = 0.85  # how much of the room between a platform and the land below it a stairwell is open, before it gets dark
+BEHIND = 1.5  # no railing stands this close behind the top of a stair, m
 DROP = 0.55  # a railing stands where it is at least this far down, m
 RAIL_CLEAR = 2.2  # from the middle of a track to a railing, a stair or a shelter, m
 BOARD = (3.0, 0.62)  # width and height of a name board, m
@@ -31,6 +35,7 @@ AHEAD = 15.0  # a board stands this far past the place where a train stops, m
 BESIDE = 24.0  # and another this far behind its nose
 BOARDS = 42.0  # furthest from one board to the next
 LAMPS = 24.0
+SHIFTS = (0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2, 3, -3)  # how far along a platform a shelter may move to where there is room, m
 BENCHES = 30.0
 
 
@@ -47,11 +52,18 @@ def turned(shape):
     return *c[:4].mean(0), float(np.arctan2(a[1], a[0])), float(np.hypot(*a)), float(np.hypot(*b))
 
 
+def station(tags):
+    """Whether a building is that of a station."""
+    return tags["building"] in ("train_station", "transportation") or "station" in (tags.get("public_transport"), tags.get("railway"))
+
+
 def part(tags, shape, standing):
     """What a building on a platform really is: its `roof`, a `shelter`, the platform itself (`none`), or None for a building."""
     area = max(shape.area, 0.1)
     on = shape.intersection(standing).area / area
     levels = number(tags, "building:levels")
+    if on > 0.4 and tags.get("indoor", "no") != "no":
+        return "none"  # a room in a hall above
     if on > 0.4 and (tags["building"] == "roof" or raised(tags)):
         return "shelter" if tags.get("amenity") == "shelter" and area < 30 else "roof"
     if levels < 2 and area < SHELTER and ((tags.get("amenity") == "shelter" and shape.distance(standing) < 3) or (on > 0.3 and area < 30)):
@@ -60,7 +72,8 @@ def part(tags, shape, standing):
         *_, length, width = turned(shape)
         if 0 < number(tags, "height") < 2.5:
             return "none"
-        if levels < 2 and (length > 4 * width or area > SHELTER):
+        # The building of a station keeps its walls, also on a platform. One that is this long and slim is a roof with a wrong name.
+        if levels < 2 and (length > SLIM * width or area > SHELTER and not station(tags)):
             return "roof"
     return None
 
@@ -75,6 +88,7 @@ class Platform:
         self.start, self.end = float(at.min()), float(at.max())
         self.rails = unary_union([x for x in lines if x.distance(shape) < 60])
         self.taken = []  # outlines of what stands there
+        self.walls = []  # those of buildings and poles on it or close by
         self.out = {}
 
     def level(self, p):
@@ -109,7 +123,9 @@ class Platform:
         return p + n * o, d, b - a
 
     def free(self, shape, gap=0.3):
-        return all(shape.distance(t) >= gap for t in self.taken)
+        # Poles are slimmer than their outlines, which leave room around them.
+        return all(shape.distance(t) >= gap for t in self.taken) \
+            and all(shape.distance(w) >= min(gap, 0.1) or w.area < 1 and shape.distance(w.centroid) > 0.35 for w in self.walls)
 
     def add(self, kind, thing):
         self.out.setdefault(kind, []).append(thing)
@@ -176,7 +192,7 @@ def trimmed(p, sections):
         middle, half = (a + b) / 2, (a - b) / 2
         shift = np.zeros(2)
         for sign in (1, -1):
-            edge = middle + sign * half
+            edge = middle + shift + sign * half
             short = ROOF_CLEAR - p.rails.distance(Point(edge))
             if short > 0:
                 shift -= sign * unit(half) * short / 2
@@ -190,6 +206,38 @@ def trimmed(p, sections):
     return out if min(np.hypot(*(a - b)) for a, b in out) > 1.2 else None
 
 
+def parted(p, sections, up):
+    """A roof in pieces, with nothing where stairs that lead up from the platform pass through it or come too close below."""
+    middles = np.array([(a + b) / 2 for a, b in sections])
+    line, flat = LineString(middles), Polygon([a for a, _ in sections] + [b for _, b in sections][::-1]).buffer(0)
+    taken = []
+    for f in p.out.get("flights", []):
+        if not f.get("open"):
+            continue
+        q = np.array(f["p"])
+        way = LineString(q[:, :2])
+        at = np.linspace(0, way.length, max(int(way.length / 0.25), 1) + 1)
+        z = np.interp(at, shapely.line_locate_point(way, shapely.points(q[:, :2])), q[:, 2])
+        here = np.array([way.interpolate(v).coords[0] for v in at])
+        under = p.level(here) + up
+        hit = (z > under - HEADROOM) & (z < under + ROOF_THICK + 1.5) & (shapely.distance(flat, shapely.points(here)) < f["w"] / 2 + 0.2)
+        if hit.any():
+            v = shapely.line_locate_point(line, shapely.points(here[hit]))
+            taken.append((v.min() - f["w"] / 2 - 0.3, v.max() + f["w"] / 2 + 0.3) if np.ptp(v) < 1 else (v.min() - 0.4, v.max() + 0.4))
+    if not taken:
+        return [sections]
+    at = shapely.line_locate_point(line, shapely.points(middles))
+    free = LineString([(0, 0), (line.length, 0)]).difference(unary_union([box(a, -1, b, 1) for a, b in taken]))
+    out = []
+    for g in getattr(free, "geoms", [free]):
+        if g.length < 3:
+            continue
+        a, b = (c[0] for c in (g.coords[0], g.coords[-1]))
+        rows = np.array([np.concatenate(s) for s in sections])
+        out.append([(row[:2], row[2:]) for v in [a, *at[(at > a + 0.5) & (at < b - 0.5)], b] for row in [np.array([np.interp(v, at, rows[:, k]) for k in range(4)])]])
+    return out
+
+
 def roof(p, sections, tags):
     """Put a roof on posts on a platform: [left x, y, right x, y, underside] for each section, its form, and its posts."""
     sections = trimmed(p, sections) if sections else None
@@ -197,6 +245,10 @@ def roof(p, sections, tags):
         return False
     tall = number(tags, "height")
     up = min(max(tall - ROOF_THICK, ROOF_SPAN[0]), ROOF_SPAN[1]) if tall else UNDER_ROOF
+    return sum(roof_piece(p, s, tags, up) for s in parted(p, sections, up)) > 0
+
+
+def roof_piece(p, sections, tags, up):
     z = [float(p.level((a + b) / 2)[0]) + up for a, b in sections]
     width = float(np.mean([np.hypot(*(a - b)) for a, b in sections]))
     form = {"gabled": 1, "butterfly": 2, "skillion": 3}.get(tags.get("roof:shape"), 0)
@@ -226,7 +278,8 @@ def under(p, shape):
 
 
 def shelter(p, x, y, angle, length, depth):
-    """A shelter with its open side to the nearest track, as far back as it has to be: [x, y, angle, length, depth, floor, height]."""
+    """A shelter with its open side to the nearest track, as far back as it has to be: [x, y, angle, length, depth, floor, height,
+    and the foot of its base where it reaches past the platform]."""
     length, depth = max(length, 2.4), min(max(depth, 1.3), 4.5)
     here = np.array([x, y])
     v = p.line.project(Point(here))
@@ -236,21 +289,43 @@ def shelter(p, x, y, angle, length, depth):
         length, depth = max(depth, 2.4), min(length, 4.5)
     side = 1 if (here - q) @ n > 0 else -1
     angle = float(np.arctan2(*(d * side)[::-1]))  # the track is on its right
-    for back in np.arange(0, 1.6, 0.1):
-        at = here + n * side * back
+    for along, back in sorted(((a, b) for a in SHIFTS for b in np.arange(0, 1.6, 0.1)), key=lambda v: abs(v[0]) + v[1]):
+        at = here + n * side * back + d * along
         shape = rectangle(*at, angle, length, depth)
-        if p.rails.distance(shape) > RAIL_CLEAR + 0.3:
+        if p.rails.distance(shape) > RAIL_CLEAR + 0.3 and p.free(shape, 0.2):
             break
     else:
         return False
-    if not p.free(shape, 0.2):
-        return False
-    on = p.shape.intersection(shape).area > 0.3 * shape.area
-    floor = float(p.level(at)[0]) if on else float(p.ground(*at[:, None])[0])
+    foot = ground_below(p, shape)
+    floor = float(p.level(at)[0])
+    if (off := p.shape.distance(shape)) > 0.02:
+        if floor - foot > ON_GROUND:
+            floor = foot  # at the street below
+        else:
+            # It is part of the platform, so it stands against its edge.
+            edge = shapely.shortest_line(shape, p.shape)
+            to = np.subtract(edge.coords[1], edge.coords[0])
+            closer = translate(shape, *(to * (1 + 0.02 / off)))
+            if p.rails.distance(closer) > RAIL_CLEAR + 0.3 and p.free(closer, 0.2):
+                at, shape = at + to, closer
+                foot = ground_below(p, shape)
     high = min(SHELTER_HIGH + (0.3 if depth > 2.5 else 0), under(p, shape) - 0.25)
-    p.add("shelters", [*r(at), round(angle, 3), *r([length, depth, floor, high])])
+    # Where it reaches past the platform it stands on a base of its own.
+    base = [round(foot - 0.3, 2)] if floor - foot > 0.05 and p.shape.buffer(0.1).intersection(shape).area < 0.98 * shape.area else []
+    p.add("shelters", [*r(at), round(angle, 3), *r([length, depth, floor, high]), *base])
     p.taken.append(shape)
     return True
+
+
+def ground_below(p, shape):
+    """The lowest land below a shape."""
+    return float(np.min(p.ground(*np.array(shape.exterior.coords)[:4].T)))
+
+
+def opening(path, width):
+    """What a way off a platform needs open at its edge: the way, and some of the platform behind its top."""
+    q = np.array(path, float)[:, :2]
+    return unary_union([LineString([q[0] - unit(q[1] - q[0]) * BEHIND, *q]).buffer(width / 2, cap_style="flat"), Point(q[0]).buffer(width / 2)])
 
 
 def flight(p, path, top, foot, width, ground, ramp=False, open_below=False):
@@ -293,6 +368,10 @@ def ways_on(p, ways, geometry, decks, halls, ground, land, solid, others):
     paths = [w for w in ways if w["tags"]["highway"] in ("footway", "path", "pedestrian", "cycleway")]
     low = {n for w in ways if w["tags"].get("tunnel", "no") != "no" or w["tags"].get("layer", "0").startswith("-") for n in w["nodes"]}
     high = {n for w in ways if w["tags"].get("bridge", "no") != "no" or w["tags"].get("layer", "0")[:1] in "123456789" for n in w["nodes"]}
+    # The corridors of a hall above the line, or of a way below it
+    for w in ways:
+        if w["tags"]["highway"] == "corridor" and (storey := number(w["tags"], "level") or number(w["tags"], "layer")):
+            (high if storey > 0 else low).update(w["nodes"])
     p.gaps, made = [], [0, 0, 0]
 
     def deck_at(q):
@@ -317,7 +396,8 @@ def ways_on(p, ways, geometry, decks, halls, ground, land, solid, others):
             far = [n in low or n in high for n in (nodes[0], nodes[-1])]
             flip = far[0] and not far[1]
             if far[0] == far[1] and way:
-                flip = way > 0 and not deck_at(g[-1])
+                # They lead down from the platform, unless there is a hall or a bridge at their top.
+                flip = not deck_at(g[-1]) if way > 0 else bool(deck_at(g[0])) and not deck_at(g[-1])
         if flip:
             g, nodes, way = g[::-1], nodes[::-1], -way
         plat, far = float(p.level(g[0])[0]), g[-1]
@@ -352,9 +432,17 @@ def ways_on(p, ways, geometry, decks, halls, ground, land, solid, others):
                 continue
             # Where the map has it longer than such a height needs, the rest is path.
             q = np.array(substring(LineString(q), 0, min(out.length, 1.15 * drop / RISER * GOING)).coords)
+            # A little to one side, or narrower, where a pole stands in the way, and not through a building
+            wide = min(wide, 3)
+            way = next(((c, v) for v in (wide, 1.3) for o in (0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.2, -1.2) for c in [LineString(q).offset_curve(o) if o else LineString(q)]
+                        if all(c.distance(s) >= v / 2 for s in solid)), None)
+            if way is None:
+                print(f"{p.name}: no room for stairs {w['id']}")
+                continue
+            q, wide = np.array(way[0].coords), way[1]
             land_z = float(ground(*q[-1][:, None])[0])
-            shape = flight(p, q, float(p.level(q[0])[0]), land_z, min(wide, 3), ground)
-            p.gaps.append(shape)
+            flight(p, q, float(p.level(q[0])[0]), land_z, wide, ground)
+            p.gaps.append(opening(q, wide))
             made[0] += 1
     edge = p.shape.exterior
     for w in paths:
@@ -394,8 +482,15 @@ def ways_on(p, ways, geometry, decks, halls, ground, land, solid, others):
                         or p.rails.distance(shape) < RAIL_CLEAR or not p.free(shape, 0.1) or any(shape.intersects(o) for o in [*others, *solid]):
                     continue
                 made[2] += 1
-                p.gaps.append(flight(p, np.array(run.coords), plat, plat - drop, 1.8, ground, ramp=ramp))
+                flight(p, np.array(run.coords), plat, plat - drop, 1.8, ground, ramp=ramp)
+                p.gaps.append(opening(run.coords, 1.8))
     return made
+
+
+def shelter_room(s):
+    """Where no railing may stand: inside a shelter, and before the open front of one that stands at the edge on a base of its own."""
+    shape = rectangle(*s[:5]).buffer(0.2)
+    return unary_union([shape, translate(shape, np.sin(s[2]) * 0.8, -np.cos(s[2]) * 0.8)]) if len(s) > 7 else shape
 
 
 def railings(p, lines, ground, others, solid):
@@ -412,12 +507,14 @@ def railings(p, lines, ground, others, solid):
     good &= shapely.distance(p.rails, here) > RAIL_CLEAR
     if faced is not None:
         good &= shapely.distance(faced, here) > 0.35
-    for s in [*others, *solid, *p.gaps]:
+    for s in [*others, *solid]:
         if s.distance(p.shape) < 1:
             good &= shapely.distance(s, here) > 0.5
     kept = shapely.line_merge(unary_union([LineString([a, b]) for a, b in zip(ring[:-1][good], ring[1:][good])]))
+    # Ways off the platform stay open, and a shelter at the edge has walls of its own.
+    kept = kept.difference(unary_union([*p.gaps, *map(shelter_room, p.out.get("shelters", []))]))
     for g in getattr(kept, "geoms", [kept]):
-        if g.is_empty or g.length < 2:
+        if g.is_empty or g.length < 0.8:
             continue
         g = g.simplify(0.04)
         at = sorted({0.0, *np.arange(6, g.length - 2, 6.0).tolist(), g.length, *(g.project(Point(c)) for c in g.coords)})
@@ -526,15 +623,22 @@ def furnish(platforms, found, ways, geometry, tags_of, canopies, decks, halls, g
             continue  # only in the way of others
         p.ground, near = ground, p.shape.buffer(30)
         others = [s for k, s in enumerate(shapes) if k != i and s.distance(p.shape) < 30]
-        walls = [solid[k] for k in solids.query(near)]
+        walls = p.walls = [solid[k] for k in solids.query(near)]
         made = ways_on(p, [w for w in ways if p.shape.distance(LineString(geometry(w))) < 1], geometry, decks, halls, ground, land, walls, others)
-        roofs = sum(roof(p, straight(s, p), t) for kind, t, s in mine[i] if kind == "roof")
+        def placed(what, put):
+            """How many of the map's roofs or shelters found a place. Those that did not are named."""
+            done = [(t, put(s, t)) for kind, t, s in mine[i] if kind == what]
+            for t, ok in done:
+                if not ok:
+                    print(f"{p.name}: no room for {what} {t.get('id')}")
+            return sum(ok for _, ok in done)
+        roofs = placed("roof", lambda s, t: roof(p, straight(s, p), t))
         tags = tags_of(p.shape)
         rule = canopies.get(p.name) or ([0.02, 0.98] if tags.get("covered") == "yes" else None)
         if not roofs and rule:
             long = p.end - p.start
             roofs += roof(p, along_track(p, p.start + long * rule[0], p.start + long * rule[1], widest), {})
-        sheltered = sum(shelter(p, *turned(s)) for kind, _, s in mine[i] if kind == "shelter")
+        sheltered = placed("shelter", lambda s, _: shelter(p, *turned(s)))
         if not roofs and not sheltered and tags.get("shelter") == "yes":
             # The map says that there is one, but not where.
             for v in np.linspace(p.start, p.end, 13)[[6, 7, 5, 8, 4]]:
@@ -554,6 +658,13 @@ def furnish(platforms, found, ways, geometry, tags_of, canopies, decks, halls, g
         about.update(p.out)
         print(f"{p.name}: {roofs} roofs, {sheltered} shelters, {made[0]} stairs, {made[1]} stairwells, {made[2]} ways on, "
               f"{sum(LineString([q[:2] for q in g]).length for g in p.out.get('rails', [])):.0f} m of railings, {len(p.out.get('boards', []))} boards")
+
+
+def beside(p):
+    """Outlines of the stairs, ramps and shelters that reach past a platform."""
+    shapes = [LineString([q[:2] for q in f["p"]]).buffer(f["w"] / 2, cap_style="flat") for f in p.out.get("flights", []) if not f.get("open")]
+    shapes += [rectangle(*s[:5]) for s in p.out.get("shelters", [])]
+    return [s for s in shapes if not p.shape.contains(s)]
 
 
 def blocked(p):

@@ -13,8 +13,8 @@ const [ROOF, PITCH] = [0.16, 0.11];
 const [RAIL, POSTS] = [1.07, 2];
 /** A step, m */
 const [RISER, GOING] = [0.17, 0.29];
-/** Railings and benches are there within this distance, m */
-const SEEN = 500;
+/** Railings and benches are there up to this far from the nearest of them, m, and `World.update` adds another 250 */
+const SEEN = 250;
 const PAINT = { steel: 0x3f4a50, roof: 0xc3c8c8, under: 0x9aa0a0, bench: 0x6d5a45, rail: 0x8a9294 };
 
 type Point = [x: number, y: number, z: number];
@@ -48,7 +48,7 @@ export function platforms(file: RouteFile): (square: Square) => Making {
       yield;
       if (p.hall) pillars(p, high, paint);
       for (const r of p.roofs ?? []) roof(r, paint);
-      for (const s of p.shelters ?? []) shelter(s, paint, glass);
+      for (const s of p.shelters ?? []) shelter(s, paint, glass, slab);
       for (const f of p.flights ?? []) flight(f, slab, small);
       for (const w of p.wells ?? []) well(w, slab, small);
       yield;
@@ -146,16 +146,35 @@ function roof({ s, form, posts }: PlatformRoof, paint: Builder) {
     }
   }
   paint.tint = new THREE.Color(PAINT.steel);
-  const two = wide >= 6;
+  const half = wide >= 6 ? 0.17 : 0.4;
+  /** How much higher the underside is at a place across the roof than at its lowest */
+  const under = (t: number) => (t < 0.5 ? mix(profile[0], profile[1], t * 2) : mix(profile[1], profile[2], t * 2 - 1));
   for (const [x, y, angle, z, top] of posts) {
-    const up = form === 1 && !two ? top + rise - 0.1 : top;
-    paint.post(x, y, angle, 0.2, 0.2, z, up + 0.02);
-    paint.post(x, y, angle, 0.14, wide * (two ? 0.34 : 0.8), top - 0.18, top + 0.02);
+    const [c, n] = [Math.cos(angle), Math.sin(angle)];
+    // The piece it stands below, and how far across from its left edge
+    const across = s.slice(1).map((b, i) => {
+      const a = s[i];
+      const [mx, my] = [(a[0] + a[2] + b[0] + b[2]) / 4, (a[1] + a[3] + b[1] + b[3]) / 4];
+      return { far: Math.hypot(x - mx, y - my), t: 0.5 - ((y - my) * c - (x - mx) * n) / wide };
+    }).reduce((a, b) => (b.far < a.far ? b : a)).t;
+    paint.post(x, y, angle, 0.2, 0.2, z, top + under(across) + 0.02);
+    // The beam on top of it follows the roof.
+    const [from, to] = [Math.max(across - half, 0), Math.min(across + half, 1)];
+    const ends = from < 0.5 && to > 0.5 ? [from, 0.5, to] : [from, to];
+    for (let i = 1; i < ends.length; i++) {
+      const at = (t: number, along: number) => toScene(x + c * along + n * (t - across) * wide, y + n * along - c * (t - across) * wide, top + under(t) - 0.18);
+      const low = [at(ends[i], -0.07), at(ends[i], 0.07), at(ends[i - 1], 0.07), at(ends[i - 1], -0.07)];
+      paint.box(low, low.map((q) => q.clone().setY(q.y + 0.2)));
+    }
   }
 }
 
-/** Glass on three sides, a flat roof and a bench. */
-function shelter([x, y, angle, length, depth, z, high]: NonNullable<Platform['shelters']>[number], paint: Builder, glass: Builder) {
+/** Glass on three sides, a flat roof and a bench, and a base of concrete where the platform does not carry it. */
+function shelter([x, y, angle, length, depth, z, high, foot]: NonNullable<Platform['shelters']>[number], paint: Builder, glass: Builder, slab: Builder) {
+  if (foot !== undefined) {
+    slab.tint = WHITE;
+    slab.post(x, y, angle, length + 0.16, depth + 0.16, foot, z + 0.02);
+  }
   const [c, s] = [Math.cos(angle), Math.sin(angle)];
   /** `a` along it, `b` from the middle to its back */
   const to = (a: number, b: number): [number, number] => [x + c * a - s * b, y + s * a + c * b];

@@ -193,6 +193,40 @@ export class Sight {
     return false;
   }
 
+  /**
+   * Which share of the picture of camera 3 is taken up by what stands higher than a camera and close to it, such as a wall,
+   * a column or a roof, on average over some places in the middle of the picture.
+   */
+  walled(eye: Place, looks: Place[]): number {
+    const solids: (Bounds & { b: Solid })[] = [];
+    const add = (s: Bounds & { b: Solid }) => { if (s.b.top > eye[2] && near(s, eye[0], eye[1], WALL)) solids.push(s); };
+    for (const g of this.parts(eye[0], eye[1], WALL)) {
+      g.walls.forEach(add);
+      for (const s of g.bridges) if (!s.open) add(s);
+      for (const c of g.close) {
+        const [[ax, ay], [bx, by]] = [c.from, c.to];
+        const m = c.half * 1.5;
+        add({ b: slab(c), x0: Math.min(ax, bx) - m, x1: Math.max(ax, bx) + m, y0: Math.min(ay, by) - m, y1: Math.max(ay, by) + m });
+      }
+    }
+    if (!solids.length) return 0;
+    let taken = 0;
+    for (const look of looks) {
+      const [dx, dy, dz] = [look[0] - eye[0], look[1] - eye[1], look[2] - eye[2]];
+      const far = Math.hypot(dx, dy) || 1;
+      const tall = Math.tan((lens(Math.hypot(far, dz)) * Math.PI) / 360);
+      for (const u of ACROSS) for (const v of UPWARD) {
+        const [across, up] = [u * tall * WINDOW, dz / far + v * tall];
+        // No further than to the train
+        const reach = Math.min(WALL / Math.hypot(1, across), far);
+        const to: Place = [eye[0] + ((dx - dy * across) / far) * reach, eye[1] + ((dy + dx * across) / far) * reach, eye[2] + up * reach];
+        const [x0, x1, y0, y1] = [Math.min(eye[0], to[0]), Math.max(eye[0], to[0]), Math.min(eye[1], to[1]), Math.max(eye[1], to[1])];
+        if (solids.some((s) => s.x0 <= x1 && s.x1 >= x0 && s.y0 <= y1 && s.y1 >= y0 && crosses(s.b, eye, to))) taken++;
+      }
+    }
+    return taken / (looks.length * ACROSS.length * UPWARD.length);
+  }
+
   /** `bridges` off looks past road and foot bridges, which the chase camera goes under by itself. */
   clear(from: Place, to: Place, bridges = true): boolean {
     const [x0, x1] = [Math.min(from[0], to[0]), Math.max(from[0], to[0])];
@@ -412,6 +446,13 @@ export function runsThrough(route: Route, [a, b, c, d]: [number, number][]): [fr
   return to > from && beside < Math.hypot(d[0] - a[0], d[1] - a[1]) / 2 ? [from, to] : null;
 }
 
+/** Something slim as a prism */
+function slab({ from: [ax, ay], to: [bx, by], half, z, top }: Close): Solid {
+  const l = Math.hypot(bx - ax, by - ay);
+  const [u, v] = l ? [((bx - ax) / l) * half, ((by - ay) / l) * half] : [half, 0];
+  return { p: [[ax - u + v, ay - v - u], [bx + u + v, by + v - u], [bx + u - v, by + v + u], [ax - u - v, ay - v + u]], z, top };
+}
+
 /** Whether a straight line meets a prism. */
 function crosses({ p, z, top }: Solid, a: Place, b: Place): boolean {
   // The part of the line between the floor and roof heights.
@@ -626,6 +667,17 @@ const [BESIDE, CLEAR] = [11, 5];
 /** A standing locomotive is small from further away than this, which is then only for where nothing closer shows it, m */
 const FURTHEST = 250;
 
+/** Something higher than camera 3 and within this of it takes up its picture, m; where in the picture that is looked for, as shares of half its width and height; and how much wider than high a window usually is */
+const [WALL, ACROSS, UPWARD, WINDOW] = [20, [-0.9, -0.7, -0.5, -0.3, -0.1, 0.1, 0.3, 0.5, 0.7, 0.9], [-0.5, 0, 0.5], 1.6];
+/** More of the picture than this behind such things is too much, if another place has less by so much */
+const [WALLED, LESS] = [0.1, 0.05];
+/** A place for a train on its way is looked for this far ahead of it, and matters until the locomotive is so far past: then the coaches still go by, m */
+const [LEAD, PAST] = [180, 200];
+/** And it is at most about one support further on, or a train that stops would be small, m */
+const SPAN = 100;
+/** How high the picture of camera 3 is, in degrees, for a train so far away, m */
+export const lens = (far: number) => Math.min(Math.max(2400 / far, 12), 55);
+
 /** Less of its way in sight than this is too little for a train that comes past */
 const HIDDEN = 0.7;
 /** Where on its platform to stand for a train that other trains hide from everywhere else: from its nose, and how far from the middle of its track, or of any other, m */
@@ -642,17 +694,28 @@ export function sees(sight: Sight, route: Route, from: Place, nose: number): boo
  * A place beside the line to watch the train pass, midway between two wire supports near a chainage, or as far
  * on as the line goes. The first choice is to the right of the train; others are the left, beyond any other tracks,
  * and the spans around it. `seen` is the share of the way past that the locomotive is in sight. `nose` is where a
- * train stands: a place that shows it there comes before all others.
+ * train stands: a place that shows it there comes before all others. One with a wall or the like close by, which would
+ * fill much of the picture, is only taken if no other shows the train as well.
  */
 export function trackside(sight: Sight, route: Route, near: number, masts: number[], toTrack: (x: number, y: number) => number, nose?: number): Spot {
   near = Math.min(near, route.length - 1);
   // The ends of the line stand in for a support beyond them.
   const posts = [0, ...masts, route.length];
   const first = Math.max(posts.findIndex((m) => m > near), 1);
-  let best: (Spot & { worth: number }) | null = null;
-  const passed = (place: Place, s: number, far: number) => {
+  type Choice = Spot & { worth: number };
+  let best: Choice | null = null;
+  /** The first that leaves nothing to wish for, but for a wall beside it */
+  let free: Choice | null = null;
+  /** Which share of its picture that takes */
+  let shut = 0;
+  const all: Choice[] = [];
+  /** Where the middle of the train is in the pictures from a place */
+  const looks = (s: number) => (nose === undefined ? [-160, -120, -80, -40, 0, 40, 80, 120, 160].map((ds) => s + ds) : [nose - 10])
+    .filter((at) => at >= 0 && at <= route.length).map((at): Place => { const t = route.position(at); return [t.x, t.y, t.z + 2]; });
+  const walled = ({ s, place }: Spot) => sight.walled(place, looks(s));
+  const passed = (place: Place, s: number, far: number, on = far) => {
     let [seen, all] = [0, 0];
-    for (let ds = -far; ds <= far; ds += 10) {
+    for (let ds = -far; ds <= on; ds += 10) {
       if (s + ds < 0 || s + ds > route.length) continue;
       const t = route.position(s + ds);
       all++;
@@ -702,9 +765,31 @@ export function trackside(sight: Sight, route: Route, near: number, masts: numbe
       const seen = passed(place, s, 160);
       const close = nose === undefined || Math.abs(s - nose) < FURTHEST;
       const spot = { s, place, seen, worth: seen + (clear ? 2 : 0) + (shown ? 4 : 0) + (shown && close ? 1 : 0) - (inside ? 8 : 0) };
-      if (clear && shown && close && seen > 0.95) return spot;
+      all.push(spot);
+      if (!free && clear && shown && close && seen > 0.95) {
+        shut = walled(spot);
+        if (shut <= WALLED) return spot;
+        free = spot;
+      }
       if (!best || spot.worth > best.worth) best = spot;
     }
+  }
+  const chosen: Choice = free ?? best!;
+  best = chosen;
+  if (!free) shut = walled(chosen);
+  if (shut > WALLED) {
+    const { seen, worth } = chosen;
+    // From where the train is now
+    const long = ({ place, s }: Spot) => {
+      const from = nose === undefined ? Math.min(s - near + LEAD, LEAD) : LEAD;
+      return passed(place, s, from, PAST) * (from + PAST);
+    };
+    const before = long(chosen);
+    // As good in every other way, and the train in sight for as long
+    const others = all
+      .filter((o) => o !== chosen && Math.abs(o.s - chosen.s) < SPAN && o.worth - o.seen > worth - seen - 0.01 && o.seen > Math.min(seen, 0.95) && long(o) >= before - 1)
+      .map((o) => ({ o, by: walled(o) })).filter(({ by }) => by <= shut - LESS);
+    if (others.length) best = (others.find(({ by }) => by <= WALLED) ?? others.reduce((a, b) => (b.by < a.by ? b : a))).o;
   }
   // Between standing trains: on the platform itself. For one that still moves, where most of its way is seen.
   if (!sight.trains(route.position(nose ?? near), 250)) return best!;

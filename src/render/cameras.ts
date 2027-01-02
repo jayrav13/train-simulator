@@ -4,7 +4,7 @@ import { Look, type Limits } from './cab/look';
 import { closest, EYE, SIGHT } from './cab/plan';
 import { place as inCab } from './cab/shape';
 import { ease } from './ease';
-import { clearOrbit, clearWires, orbitPlace, runsThrough, sees, shows, trackside, type Beam, type Offset, type Orbit, type Place, type Room, type Sight } from './sight';
+import { clearOrbit, clearWires, lens, orbitPlace, runsThrough, sees, shows, trackside, type Beam, type Offset, type Orbit, type Place, type Room, type Sight } from './sight';
 import type { TrainView } from './train-view';
 
 /** Nothing closer to the camera than this is drawn, m. The less, the worse far things are told apart. */
@@ -467,7 +467,7 @@ export class Cameras {
       camera.position.copy(this.spot.position);
       view.centre(this.focus).y += 2;
       camera.lookAt(this.focus);
-      fov = THREE.MathUtils.clamp(2400 / camera.position.distanceTo(this.focus), 12, 55);
+      fov = lens(camera.position.distanceTo(this.focus));
     }
     if (camera.fov !== fov || camera.near !== near) {
       camera.fov = fov;

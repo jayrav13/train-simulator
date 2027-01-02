@@ -158,6 +158,9 @@ export class Career {
     }).sort((a, b) => a.when - b.when).map(({ run }) => run);
   }
 
+  /** Whether nothing at all is saved, not even what cannot be shown here */
+  get empty() { return !this.read().length; }
+
   look() { return new Look(this.runs, this.regions); }
 
   /** Returns its id. */

@@ -19,6 +19,18 @@ export function nextTrip(n: Network, { from, to, pattern }: Journey): Journey {
   return tidy(n, { region: n.id, from: to, to: ids[b + Math.sign(b - a)] ?? from, pattern });
 }
 
+/** From one end of the line to the other */
+export function endToEnd(n: Network, pattern: Journey['pattern'] = 'express'): Journey {
+  const [south, north] = endsOf(n);
+  return tidy(n, { region: n.id, from: south.id, to: north.id, pattern });
+}
+
+/** For somebody who has never driven: a few minutes from the first station to the next, rather than the whole line */
+export function firstTrip(n: Network, pattern: Journey['pattern'] = 'express'): Journey {
+  const [from, to] = choices(n);
+  return tidy(n, { region: n.id, from: from.id, to: to.id, pattern });
+}
+
 /** The other end, if the train would start at the one it heads for. */
 export function headFor(n: Network, from: string, to: string): string {
   const [south, north] = endsOf(n).map((s) => s.id);
@@ -46,6 +58,8 @@ export class TripChooser {
   private readonly title = this.dialog.querySelector<HTMLElement>('h1')!;
   private readonly map = this.part('map');
   private journey: Journey;
+  /** Whether that is only what the menu offers, and the player has not touched it */
+  private offered = true;
   /** Which way the player means to run, kept while they pick neighbouring stations */
   private pattern: Pattern = 'express';
   private free = false;
@@ -65,17 +79,20 @@ export class TripChooser {
     career: (j: Journey) => void,
     /** Told of a trip the player seems to be about to start, as they picked a station or a kind of trip or reached for Start, and null when that is over */
     private readonly soon: (j: Journey | null) => void = () => {},
+    /** Whether the player has never driven, and so is offered a short trip first */
+    private readonly newcomer: () => boolean = () => false,
   ) {
     this.saved = look();
     this.part('career').addEventListener('click', () => career(this.journey));
-    this.journey = this.endToEnd(regions[0]);
+    this.journey = this.offer(regions[0]);
     this.part('region').append(...regions.map((r) => {
       // The line, with the place in smaller type below it.
       const [line, place] = r.name.split(': ');
       const label = this.radio('region', r.id, '', () => {
         // Looking at a region is not wanting a trip there yet.
         this.soon(null);
-        this.show(this.endToEnd(r));
+        this.offered = true;
+        this.show(this.offer(r));
       }, r.name);
       const text = make('span', '', line);
       if (place) text.append(make('small', '', place));
@@ -114,10 +131,7 @@ export class TripChooser {
 
   private get kind() { return this.free ? 'open' as const : this.pattern; }
 
-  private endToEnd(n: Network): Journey {
-    const all = choices(n);
-    return tidy(n, { region: n.id, from: all[0].id, to: all[all.length - 1].id, pattern: this.kind });
-  }
+  private offer(n: Network): Journey { return (this.newcomer() ? firstTrip : endToEnd)(n, this.kind); }
 
   private radio(group: string, value: string, name: string, pick: () => void, label = name) {
     const l = make('label');
@@ -149,6 +163,7 @@ export class TripChooser {
   }
 
   private pick(wanted: Journey) {
+    this.offered = false;
     this.show(wanted);
     this.soon(this.journey);
   }
@@ -210,7 +225,8 @@ export class TripChooser {
   /** Look again at the top scores. */
   renew() {
     this.saved = this.look();
-    this.show(this.journey);
+    // Who has just imported their scores is no newcomer.
+    this.show(this.offered ? this.offer(this.listed ?? this.regions[0]) : this.journey);
   }
 
   /** `note` explains why the player is here, such as an address that did not work. */
@@ -218,6 +234,7 @@ export class TripChooser {
   change() { this.ask('Main menu', 'Your trip is paused. Starting another one ends it.', true); }
   /** Offer the trip that follows on from a finished one. */
   next(done: Journey) {
+    this.offered = false;
     this.journey = nextTrip(this.regions.find((r) => r.id === done.region)!, { ...done, pattern: this.kind });
     this.ask('Choose your next trip', '', true);
   }
@@ -229,6 +246,7 @@ export class TripChooser {
   }
   /** Remember the trip being driven, however it was started. */
   driving(j: Journey) {
+    this.offered = false;
     this.journey = j;
     this.free = j.pattern === 'open';
     if (j.pattern !== 'open' && between(this.regions.find((r) => r.id === j.region)!, j.from, j.to).length) this.pattern = j.pattern;

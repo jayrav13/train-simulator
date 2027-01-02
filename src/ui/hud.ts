@@ -1,4 +1,4 @@
-import { SAFETY } from '../sim/config';
+import { SAFETY, SCORE } from '../sim/config';
 import type { Advice } from '../sim/advice';
 import { nextLimit } from '../sim/next-limit';
 import type { Alarm, Countdown, Safety } from '../sim/safety';
@@ -7,7 +7,8 @@ import { total } from '../sim/score';
 import { MPH } from '../sim/units';
 import { Coach } from './coach';
 import { Dial } from './dial';
-import { heading, needsReverse, reverserLock } from './navigation';
+import { heading, needsReverse, reverserLock, waitsAt } from './navigation';
+import { READ, RideNotes } from './ride-notes';
 import { distance, duration } from './units';
 import { tint } from './slope';
 
@@ -49,6 +50,9 @@ const PENALTY: Record<Alarm, string> = {
 /** In place of "Next limit" while only the end of the train is still in the slower part */
 const CLEARING = 'Once the train clears';
 
+/** In place of the time while the ride costs points, with what it has cost */
+const ROUGH = 'Too rough';
+
 export class Hud {
   private readonly out: Record<string, HTMLElement> = {};
   private readonly dials: Record<string, Dial> = {};
@@ -57,6 +61,7 @@ export class Hud {
   private message = '';
   private messageUntil = 0;
   private readonly coach = new Coach();
+  private readonly ride = new RideNotes();
   /** The stop ahead when last looked at */
   private ahead = '';
   /** The colour of the grade now, as it was last written to the page. */
@@ -87,6 +92,7 @@ export class Hud {
   begin() {
     this.slipUntil = this.roughUntil = this.messageUntil = 0;
     this.coach.begin();
+    this.ride.begin();
     this.ahead = '';
   }
 
@@ -102,7 +108,7 @@ export class Hud {
     return {
       'track limit': text('limit'), 'signal limit': text('cabLimit'), 'next limit': `${text('nextLabel') === CLEARING ? 'once the train clears, ' : ''}${text('next')}`, cab: text('cab'),
       message: text('alarm'), advice: text('slowText', 'slow'), hint: text('hint'),
-      countdown: this.out.ack.hidden ? '' : 'acknowledge the signal', score: text('scoreNote') === 'Too rough' ? 'Too rough' : '',
+      countdown: this.out.ack.hidden ? '' : 'acknowledge the signal', score: text('scoreNote').startsWith(ROUGH) ? ROUGH : '',
       'trip speed': text('rate'),
     };
   }
@@ -139,7 +145,8 @@ export class Hud {
     if (score.rough) this.roughUntil = train.time + rate;
     const rough = train.time < this.roughUntil;
     const slow = late > 0.5;
-    this.set('scoreNote', result ? 'Not scored' : rough ? 'Too rough' : `${duration(late)} ${slow ? 'late' : 'in hand'}`);
+    const lost = SCORE.smooth - points.smooth;
+    this.set('scoreNote', result ? 'Not scored' : rough ? (lost ? `${ROUGH}: −${lost}` : ROUGH) : `${duration(late)} ${slow ? 'late' : 'in hand'}`);
     this.out.scoring.classList.toggle('losing', !result && (rough || slow));
     const stops = calls.length > 1 ? `, ${score.stops.length} of ${calls.length} made` : '';
     this.set('scoreParts', `${what}: time ${points.time}, ride ${points.smooth}, stop ${points.stop}${stops}`);
@@ -166,15 +173,16 @@ export class Hud {
     this.set('cab', `Cab signal: ${cab.name}`);
     this.out.cab.dataset.level = cab.mph >= 125 ? 'clear' : cab.mph > 30 ? 'caution' : cab.mph > 20 ? 'approach' : 'restricting';
     const halted = Math.abs(speed) < 0.05;
-    const held = sim.signals.nextStop(front);
-    const wait = halted && held && held.s - front < 60;
+    const wait = waitsAt(sim);
+    const ride = this.ride.next(sim, rate);
+    if (ride) this.say(ride, READ);
     // Braking hard enough answers these, although the train is still above the curve for a while.
     const dealtWith = safety.advice?.enough && safety.alarm !== 'signal' && safety.alarm !== 'alerter';
     this.set('alarm', safety.penalty
       ? `Penalty brake: ${PENALTY[safety.penalty]}. ${halted ? 'Press Z to reset' : 'Wait for the train to stop'}. ${lessonText(safety.penalty, safety)}`
       : safety.alarm && !dealtWith ? alarmText(safety.alarm, safety)
         : performance.now() < this.messageUntil ? this.message
-          : wait ? (held.kind === 'end' ? 'End of the line: this signal stays red' : 'Signal at stop: wait for it to clear') : '');
+          : wait ? (wait.kind === 'end' ? 'End of the line: this signal stays red' : 'Signal at stop: wait for it to clear') : '');
     this.out.alarm.dataset.kind = safety.penalty ? 'penalty' : safety.alarm && !dealtWith ? 'alarm' : 'info';
 
     this.countdown('ack', safety.pending, rate);

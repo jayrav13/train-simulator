@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { stationBrake } from '../src/sim/advice';
+import { CAB } from '../src/sim/signals';
 import { DT } from '../src/sim/train';
 import { Train } from '../src/sim/train';
 import { Coach } from '../src/ui/coach';
 import { CONSIST, setSpeed, straightRoute } from './helpers';
 
 const next = { id: 'hamilton', name: 'Hamilton', s: 5000, mark: 5000, platform: [4700, 5020] as [number, number] };
-const sim = (train: Train, more = {}) => ({ train, trip: { open: false }, next, doors: null, score: null, safety: { penalty: null, advice: null, limit: 125 }, signals: { nextStop: () => null }, autopilot: null, ...more }) as unknown as Parameters<Coach['next']>[0];
+const sim = (train: Train, more = {}) => ({ train, trip: { open: false }, next, doors: null, score: null, safety: { penalty: null, advice: null, limit: 125, cab: CAB.clear }, signals: { nextStop: () => null }, autopilot: null, ...more }) as unknown as Parameters<Coach['next']>[0];
 const at = (front: number, mph = 0) => {
   const train = new Train(straightRoute(), CONSIST, front);
   setSpeed(train, mph);
@@ -20,9 +21,12 @@ describe('the coach', () => {
     const train = at(1000);
     train.controls.brake = 1;
     expect(coach.next(sim(train), true)).toBe('');
-    expect(coach.next(sim(train), false)).toBe('Hold A to release the brake');
+    expect(coach.next(sim(train), false)).toBe('Hold A to release the brake, then W');
     train.controls.brake = 0;
     expect(coach.next(sim(train), false)).toBe('Hold W for power');
+    train.controls.reverser = -1;
+    expect(coach.next(sim(train), false)).toBe('Press R to go forward');
+    train.controls.reverser = 1;
     train.controls.throttle = 0.3;
     expect(coach.next(sim(train), false)).toBe('');
     setSpeed(train, 10);

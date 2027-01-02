@@ -155,7 +155,7 @@ describe.each(PLACES)('trains standing at $station', ({ id, station, tracks }) =
   });
 
   it('has its pantograph up only where a wire lies on it, by the wires that are drawn', async () => {
-    const { file, line, trips } = await all();
+    const { file, line, place } = await all();
     /** Stands in for the colours, which are not looked at */
     const look = new Proxy({}, { get: () => new THREE.MeshBasicMaterial() });
     const material = new THREE.ShaderMaterial();
@@ -171,7 +171,11 @@ describe.each(PLACES)('trains standing at $station', ({ id, station, tracks }) =
     const faults = new Set<string>();
     const count = { up: 0, down: 0 };
     const near = new THREE.Vector3();
-    for (const { journey, trains } of trips) for (const { berth, cars: [loco], down } of trains) {
+    const index = (await get(id)).special.indexOf(place);
+    // Every trip of the region, as they stand there also when one only passes
+    const stations = choices(region).map((s) => s.id);
+    const every = stations.flatMap((from) => stations.filter((to) => to !== from).flatMap((to) => (['local', 'express', 'open'] as const).map((pattern): Journey => ({ region: id, from, to, pattern }))));
+    for (const journey of every) for (const { berth, cars: [loco], down } of choose(place.how, place.berths, `${index} ${keyOf(prepare(file, journey).trip)}`)) {
       count[down ? 'down' : 'up']++;
       const [x, y, z] = placeOn(berth, loco.s - loco.way * 4.56);
       const head = new THREE.Vector3(x, z + CONTACT, -y);

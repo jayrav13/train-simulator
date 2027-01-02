@@ -50,3 +50,27 @@ export function elsewhere(test, region, networks) {
   const about = (id) => names(id).some((n) => test.toLowerCase().includes(n.toLowerCase()));
   return !about(region) && Object.keys(networks).some((id) => id !== region && about(id));
 }
+
+/** One of those places in two lines */
+export const tell = (p) => `  ${p.from.toFixed(0).padStart(3)} -> ${p.to.toFixed(0).padStart(3)}  ${p.what.join(', ')}\n              north ${p.north}; south ${p.south} (${p.x}, ${p.y}), ${p.away} m away${p.seen ? '' : ', not seen from a train'}`;
+
+/** Places to take pictures of: those that were named, and then the ones that changed most, where no other is close by. `named` are [text, x, y]. */
+export function worthSeeing(named, better, worse, most = 6) {
+  const out = [];
+  const add = (text, x, y) => { if (out.length < most && !out.some((o) => Math.hypot(o.x - x, o.y - y) < 60)) out.push({ text, x, y }); };
+  for (const n of named) add(...n);
+  // What got worse first, as nobody was sent there
+  for (let i = 0; i < Math.max(better.length, worse.length); i++) for (const list of [worse, better]) if (list[i]) add(`${list[i].x},${list[i].y}`, list[i].x, list[i].y);
+  return out.map((o) => o.text);
+}
+
+/** Kinds of which there are more spots than tests/roads-known.json allows, each with both numbers */
+export const rises = (spots, known = {}) => Object.entries(spots).filter(([kind, n]) => n > (known[kind] ?? 0)).map(([kind, n]) => ({ kind, known: known[kind] ?? 0, now: n }));
+
+/** Whether gaps between chunks, as tests/terrain.test.ts says them, are all where the `squares` of a trial meet the older build. A chunk is half as wide as a square. */
+export function atEdge(says, squares) {
+  const built = (key) => { const [a, b] = key.split('_').map(Number); return squares.some(([x, y]) => x === Math.floor(a / 2) && y === Math.floor(b / 2)); };
+  const gaps = [...says.matchAll(/between (-?\d+_-?\d+) and (-?\d+_-?\d+) at/g)];
+  // A list that was cut off may hide one that is none of these.
+  return gaps.length > 0 && !says.includes('…') && gaps.every(([, a, b]) => built(a) !== built(b));
+}

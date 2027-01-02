@@ -95,6 +95,7 @@ async function inChrome({ url, plan, out, say, taken, failed, signal }) {
     await sleep(plan.page ? 1000 : 3000);
     if (plan.before) { const said = await run(plan.before); if (said !== undefined) say('before:', said); }
     await shots(browser, { plan, out, say, taken, failed, signal });
+    if (plan.order) taken.sort((a, b) => plan.order.indexOf(a.name) - plan.order.indexOf(b.name));
     const most = plan.most ?? taken.length;
     for (let i = 0; plan.sheet && i < taken.length; i += most) {
       const own = taken.slice(i, i + most);

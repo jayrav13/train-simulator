@@ -26,12 +26,13 @@ export async function lineOf(region) {
 export function spot(text, file) {
   const pair = /^\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*$/.exec(text);
   if (pair) return [Number(pair[1]), Number(pair[2])];
-  const way = /\bsouth(,|$)|^south\b/i.test(text.trim()) ? 'south' : 'north';
-  const { track, stations } = file.directions[way];
+  // Not the one in the name of a station, such as South San Francisco
+  const way = /^south \d|[\s,]south(,|$)/i.test(text.trim()) ? 'south' : 'north';
+  const { track, stations, reversed } = file.directions[way];
   const { x, y } = file.paths?.[way] ?? file.tracks[track];
   const s = chainage(text, stations) / file.step;
-  // Files have every track from south to north.
-  const i = Math.min(Math.max(Math.round(way === 'north' ? s : x.length - 1 - s), 0), x.length - 1);
+  const i = Math.round(reversed ? x.length - 1 - s : s);
+  if (!(i >= 0 && i < x.length)) throw new Error(`"${text}" is past the end of the track: give x, y`);
   return [x[i], y[i]];
 }
 
@@ -62,11 +63,18 @@ const js = ({ eye, to }) => `
     camera.updateProjectionMatrix();
     cameras.subject = 0;
   };
+  window.looksAt = ${JSON.stringify(to)};
   sim.still.wake();
   const rest = (ms) => new Promise((r) => setTimeout(r, ms));
   await rest(300);
   for (const end = performance.now() + 30000; performance.now() < end && !sim.whole; ) await rest(100);
   return '${eye.map((v) => v.toFixed(0)).join(', ')}' + (sim.whole ? '' : ', NOT ALL LOADED');`;
+
+/** In the page, after each picture: the camera, for `npm run pick`, as `ride` saves it. Sides are those of a northbound train. */
+const after = (region) => `
+  const { camera: c } = sim, [x, y, rail] = window.looksAt;
+  c.updateMatrixWorld();
+  return { region: '${region}', direction: 'north', x, y, rail, eye: [c.position.x, -c.position.z, c.position.y], back: c.matrixWorld.clone().multiply(c.projectionMatrixInverse).elements.slice() };`;
 
 /** A plan for camera.mjs: each place from each side that is asked for */
 export function spotPlan(region, file, places, views = VIEWS, { high, size = [1000, 750] } = {}) {
@@ -74,7 +82,7 @@ export function spotPlan(region, file, places, views = VIEWS, { high, size = [10
   if (!places.length || places.length * views.length > MOST) throw new Error(`From 1 to ${MOST} pictures in one go, not ${places.length * views.length}`);
   const { stations } = file.directions.north;
   return {
-    query: `region=${region}&from=${stations[0].id}&to=${stations[1].id}&pattern=express`, size, strict: true, sheet: views.length, most: views.length * 4,
+    query: `region=${region}&from=${stations[0].id}&to=${stations[1].id}&pattern=express`, size, strict: true, sheet: views.length, most: views.length * 4, after: after(region),
     before: `const look = document.createElement('style'); look.textContent = 'body * { visibility: hidden !important } #view, #view * { visibility: visible !important }'; document.head.append(look);`,
     shots: places.flatMap((text, n) => views.map((view) => {
       const at = spot(text, file);

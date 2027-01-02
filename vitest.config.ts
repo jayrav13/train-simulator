@@ -39,7 +39,7 @@ export default mergeConfig(base, defineConfig({
   test: {
     exclude: [...configDefaults.exclude, '.claude/**'], testTimeout: 30_000,
     // On a trial build of the map every place that fails counts, not how many there are.
-    chaiConfig: process.env.TRIAL ? { truncateThreshold: 1500 } : {},
+    chaiConfig: process.env.TRIAL ? { truncateThreshold: 4000 } : {},
   },
   plugins: process.argv.includes('run') ? [plainModules()] : [],
 }));

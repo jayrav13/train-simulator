@@ -18,7 +18,7 @@ function beside(route: Route, sight: Sight) {
   const hands = new Map<string, (e: unknown) => void>();
   const cameras = new Cameras(new THREE.PerspectiveCamera(50, 1.6), { addEventListener: (name: string, f: (e: unknown) => void) => hands.set(name, f) } as unknown as HTMLElement);
   cameras.begin([], sight, () => Infinity);
-  const inner = cameras as unknown as { shown: Orbit; target: Orbit };
+  const inner = cameras as unknown as { shown: Orbit; target: Orbit; low: number };
   const step = (front: number, speed: number) => {
     now += 1000 / 60;
     const view = { nose: () => ({ position: at(route, front), ahead: at(route, front + 30) }), centre: (v: THREE.Vector3) => v.copy(at(route, front - HALF)) } as unknown as TrainView;
@@ -39,7 +39,12 @@ describe('camera 1 over the roof of a low building', () => {
   const route = { length: 10_000, position: (s: number) => ({ x: s, y: 0, z: 0 }), locate: () => [0, 0] } as unknown as Route;
   /** A long house beside the line, on the side where the player's view is */
   const roof = (from: number, to: number, side = -1) => ({ p: [[from, 6], [to, 6], [to, 30], [from, 30]].map(([x, y]): [number, number] => [x, y * side]), z: -1, top: 4.5 });
-  const sightOf = (...buildings: ReturnType<typeof roof>[]) => { const sight = new Sight(); sight.add({ buildings, decks: [], blocks: [] }); return sight; };
+  type Scene = Partial<Parameters<Sight['add']>[0]>;
+  const scene = (more: Scene) => { const sight = new Sight(); sight.add({ buildings: [roof(900, 1040)], decks: [], blocks: [], ...more }); return sight; };
+  const sightOf = (...buildings: ReturnType<typeof roof>[]) => scene({ buildings });
+  /** What stands on the other side, 9 to 20 m from the track, up to some height */
+  const tall = (from: number, to: number, top: number) => ({ ...roof(from, to, 1), p: [[from, 9], [to, 9], [to, 20], [from, 20]] as [number, number][], top });
+  const deck = (kind: 'road' | 'rail', x: [number, number], y: [number, number], z: number) => ({ kind, depth: 1.3, sections: x.map((u): [number, number, number, number, number] => [u, y[1], u, y[0], z]) });
 
   it('looks from the other side once the train stands, and goes back as it leaves', () => {
     const { step, stop, inner } = beside(route, sightOf(roof(900, 1040)));
@@ -61,6 +66,49 @@ describe('camera 1 over the roof of a low building', () => {
     mine.step(800, 5);
     mine.hands.get('pointermove')!({ buttons: 1, movementX: -10, movementY: 0 });
     expect(mine.stop(1000).standing).toBeCloseTo(0.4, 5);
+  });
+
+  it('goes on from what is shown when the player zooms or turns there', () => {
+    for (const [name, event, yaw] of [['wheel', { deltaY: -50, preventDefault() { /* no page to scroll */ } }, 0], ['pointermove', { buttons: 1, movementX: -10, movementY: 0 }, 0.05]] as [string, object, number][]) {
+      const { hands, step, stop } = beside(route, scene({}));
+      const { standing } = stop(1000);
+      expect(standing).toBeCloseTo(-0.35, 2);
+      hands.get(name)!(event);
+      for (let i = 0; i < 300; i++) expect(Math.abs(step(1000, 0) - standing - yaw)).toBeLessThan(0.02);
+    }
+  });
+
+  it('goes back once at most as the train leaves, whatever it comes past', () => {
+    const { inner, step, stop } = beside(route, scene({ buildings: [roof(900, 1040), tall(1000, 1012, 14), tall(1060, 1070, 14)] }));
+    expect(stop(1000).standing).toBeCloseTo(-0.35, 2);
+    const sides = [-1];
+    for (let [s, v] = [1000, 0]; s < 1400; v = Math.min(v + 0.5 / 60, 20), s += v / 60) { step(s, v); const side = Math.sign(inner.target.yaw); if (side !== sides[sides.length - 1]) sides.push(side); }
+    expect(sides).toEqual([-1, 1]);
+  });
+
+  it('stays on its side low under a bridge, also in the first picture of a trip', () => {
+    const sight = scene({ decks: [deck('road', [940, 1040], [-20, 20], 8)] });
+    const arrived = beside(route, sight);
+    expect(arrived.stop(1000).standing).toBe(0.35);
+    expect(arrived.inner.low).toBeGreaterThan(0.9);
+    const begun = beside(route, sight);
+    for (let i = 0; i < 120; i++) expect(begun.step(1000, 0)).toBe(0.35);
+  });
+
+  it('does not go where trains or columns take up as much, nor for the bridge that carries the train', () => {
+    const row = (y: number) => ({ p: [[900, y], [1040, y], [1040, y + 3], [900, y + 3]] as [number, number][], z: 0, top: 4.6 });
+    expect(beside(route, scene({ full: [row(5), row(9), row(17), row(21)] })).stop(1000).standing).toBe(0.35);
+    const columns = Array.from({ length: 30 }, (_, i) => ({ from: [960 + i, 7] as [number, number], to: [960 + i, 14] as [number, number], half: 0.5, z: 0, top: 5 }));
+    expect(beside(route, scene({ close: columns })).stop(1000).standing).toBe(0.35);
+    expect(beside(route, scene({ buildings: [], decks: [deck('rail', [800, 1200], [-30, 2.15], 0)] })).stop(1000).standing).toBe(0.35);
+  });
+
+  it('looks again after rolling up to the mark', () => {
+    const { step, stop } = beside(route, scene({ buildings: [roof(962, 1040)] }));
+    expect(stop(975).standing).toBe(0.35);
+    for (let s = 975; s < 1000; s += 1 / 60) step(s, 1);
+    for (let i = 0; i < 360; i++) step(1000, 0);
+    expect(step(1000, 0)).toBeCloseTo(-0.35, 2);
   });
 
   it('looks again at the next stand, also if the train was slow in between', () => {

@@ -41,6 +41,8 @@ const AGAIN = 50;
 const STILL = 0.05;
 /** A train has stood for this long before the view moves aside for the wires, s, and how quickly it does, per second */
 const [SETTLED, ASIDE_RATE] = [0.5, 1.2];
+/** And goes back once the train is this fast. Sooner, it would back into the beam that it went past, and then pass it again with the train, m/s */
+const LEAVES = 4;
 /** Further down than this a turn hardly moves the camera */
 const HALF_DOWN = 0.6;
 
@@ -158,11 +160,11 @@ export class Cameras {
         if (this.cab || this.mode === 'nose') this.look.drag(e.movementX, e.movementY);
         return;
       }
-      this.turn({ yaw: this.wanted.yaw - e.movementX * 0.005, pitch: THREE.MathUtils.clamp(this.wanted.pitch + e.movementY * 0.005, ...PITCH) });
+      this.turn(({ yaw, pitch }) => ({ yaw: yaw - e.movementX * 0.005, pitch: pitch + e.movementY * 0.005 }));
     });
     el.addEventListener('wheel', (e) => {
       e.preventDefault();
-      this.turn({ distance: THREE.MathUtils.clamp(this.wanted.distance * Math.exp(e.deltaY * 0.001), ...DISTANCE) });
+      this.turn(({ distance }) => ({ distance: distance * Math.exp(e.deltaY * 0.001) }));
     }, { passive: false });
   }
 
@@ -172,35 +174,35 @@ export class Cameras {
     this.mode = mode;
   }
 
-  /** The player moved the view: follow at once, unless it is being held clear of something. */
-  private turn(change: Partial<Orbit>) {
+  /** The player moved the view: follow at once, unless it is being held clear of something. `change` says to where from the view that is theirs then. */
+  private turn(change: (from: Orbit) => Partial<Orbit>) {
     this.mine = true;
     if (this.target === this.wanted) {
       // What is now seen is what the player turns on from. Another view goes back slowly to where it was.
       for (const k of PARTS) {
         this.shown[k] += this.aside[k];
         this.wanted[k] += this.aside[k];
-        if (change[k] !== undefined) change[k] += this.aside[k];
       }
       this.asideTo = STRAIGHT;
       Object.assign(this.aside, STRAIGHT);
       Object.assign(this.asideSpeed, STRAIGHT);
     }
     const { yaw, pitch, distance } = this.wanted;
-    Object.assign(this.wanted, change);
+    Object.assign(this.wanted, change(this.wanted));
+    this.hold(this.wanted);
     if (this.target === this.wanted) {
       // By as much as the hand moved, as the view may still be on its way back.
       this.shown.yaw += this.wanted.yaw - yaw;
       this.shown.pitch += this.wanted.pitch - pitch;
       this.shown.distance *= this.wanted.distance / distance;
-      this.hold();
+      this.hold(this.shown);
     } else this.changeAt = 0;
   }
 
-  /** The drawn view has the limits of the player's own, also on its way from one to another: not in the train, nor over the top. */
-  private hold() {
-    this.shown.pitch = THREE.MathUtils.clamp(this.shown.pitch, ...PITCH);
-    this.shown.distance = THREE.MathUtils.clamp(this.shown.distance, ...DISTANCE);
+  /** Keep a view within its limits, the player's own and the drawn one, also on its way from one to another: not in the train, nor over the top. */
+  private hold(view: Orbit) {
+    view.pitch = THREE.MathUtils.clamp(view.pitch, ...PITCH);
+    view.distance = THREE.MathUtils.clamp(view.distance, ...DISTANCE);
   }
 
   /** Where the camera comes to rest beside a standing train for a view: a bridge may bring it down, by how much depends on the view */
@@ -212,14 +214,19 @@ export class Cameras {
   }
 
   /** Poles and beams of the wires pass quickly while the train moves. Once it stands, the view moves a little if one is in front of the locomotive, or large in the picture. */
-  private wires(focus: Place, behind: [number, number], orbit: Orbit, stands: boolean, dt: number, now: number): Orbit {
+  private wires(focus: Place, behind: [number, number], orbit: Orbit, pace: number, dt: number, now: number): Orbit {
+    const stands = pace < STILL;
     // Another view, as one that a building does not hide, is looked at anew.
     if (this.fresh || this.turned !== this.target) [this.since, this.asideTo, this.turned] = [now, STRAIGHT, this.target];
-    if (!stands || this.mine || !this.sight) [this.since, this.asideTo] = [Infinity, STRAIGHT];
+    if (this.mine || !this.sight) [this.since, this.asideTo] = [Infinity, STRAIGHT];
+    else if (!stands) {
+      this.since = Infinity;
+      if (pace > LEAVES) this.asideTo = STRAIGHT;
+    }
     else if (this.since === Infinity) this.since = now;
     // Once at each stand. At the start of a trip or back from another camera it is there at once.
     else if ((this.fresh || now - this.since > SETTLED) && this.low < HALF_DOWN) {
-      this.asideTo = clearWires(this.sight, this.poles, this.bars, focus, behind, this.target, (o) => this.rest(focus, behind, o));
+      this.asideTo = clearWires(this.sight, this.poles, this.bars, focus, behind, this.target, this.camera.aspect, (o) => this.rest(focus, behind, o));
       this.since = NaN;
     }
     const seen = { ...orbit };
@@ -254,7 +261,7 @@ export class Cameras {
       if (k === 'yaw') far = THREE.MathUtils.clamp(Math.atan2(Math.sin(far), Math.cos(far)), -WIDE, WIDE);
       [this.shown[k], this.turning[k]] = ease(this.shown[k], this.turning[k], this.shown[k] + far, dt, SWING);
     }
-    this.hold();
+    this.hold(this.shown);
     return this.shown;
   }
 
@@ -442,7 +449,7 @@ export class Cameras {
       const orbit = this.chase(focus, behind, speed * FORESEEN, train.speed, dt, now);
       // How far to move for the wires depends on how far down it is for a bridge, which in the first picture is not known yet.
       if (this.fresh && stands) this.duck(focus, behind, orbit, train, 0, 0);
-      const [x, y, z] = this.duck(focus, behind, this.wires(focus, behind, orbit, stands, dt, now), train, train.speed * SOON, dt * rate);
+      const [x, y, z] = this.duck(focus, behind, this.wires(focus, behind, orbit, Math.abs(train.speed), dt, now), train, train.speed * SOON, dt * rate);
       this.fresh = false;
       camera.position.set(x, z, -y);
       camera.lookAt(this.focus);

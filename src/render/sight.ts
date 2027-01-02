@@ -541,8 +541,8 @@ export function turnAside(sight: Sight, poles: [number, number][], focus: Place,
 
 /** What of the wires is nearer to the camera than this can lie across the picture, and nothing nearer than `LENS` is drawn, m */
 const [CLOSE, LENS] = [30, 0.5];
-/** Half the height and width of the picture of camera 1, as slopes, in a usual window */
-const [TALL, BROAD] = [0.466, 0.746];
+/** Half the height of the picture of camera 1, as a slope */
+const TALL = 0.466;
 /** More of the picture than this behind bars close to the lens, and the view of a standing train moves */
 const BARRED = 0.025;
 /** What it may change then: turn by so much, look from higher or lower, rad, and from further or nearer, as a factor */
@@ -550,8 +550,9 @@ const [TURNS, LIFTS, SIZES] = [[0, 0.08, -0.08, 0.16, -0.16, 0.24, -0.24, 0.32, 
 /** What moving costs: a whole `TURN`, or as much of the other two, against 1% of the picture behind bars */
 const [UP, SIZE, PERCENT] = [0.25, 0.4, 0.3];
 
-/** Which share of the picture of camera 1 bars close to the lens take up. */
-export function barred(bars: Beam[], eye: Place, focus: Place): number {
+/** Which share of the picture of camera 1 bars close to the lens take up. `aspect`: how much wider than high the window is */
+export function barred(bars: Beam[], eye: Place, focus: Place, aspect: number): number {
+  const broad = TALL * aspect;
   const far = Math.hypot(focus[0] - eye[0], focus[1] - eye[1], focus[2] - eye[2]) || 1;
   const [fx, fy, fz] = [(focus[0] - eye[0]) / far, (focus[1] - eye[1]) / far, (focus[2] - eye[2]) / far];
   const flat = Math.hypot(fx, fy) || 1;
@@ -566,7 +567,7 @@ export function barred(bars: Beam[], eye: Place, focus: Place): number {
     const [a, b] = [seen(from), seen(to)];
     // The part of it within the picture: each of these is above 0 there.
     let [t0, t1] = [0, 1];
-    for (const inside of [(p: Place) => p[0] - LENS, (p: Place) => CLOSE - p[0], (p: Place) => BROAD * p[0] - p[1], (p: Place) => BROAD * p[0] + p[1], (p: Place) => TALL * p[0] - p[2], (p: Place) => TALL * p[0] + p[2]]) {
+    for (const inside of [(p: Place) => p[0] - LENS, (p: Place) => CLOSE - p[0], (p: Place) => broad * p[0] - p[1], (p: Place) => broad * p[0] + p[1], (p: Place) => TALL * p[0] - p[2], (p: Place) => TALL * p[0] + p[2]]) {
       const [u, v] = [inside(a), inside(b)];
       if (u < 0 && v < 0) { t1 = -1; break; }
       if (u < 0) t0 = Math.max(t0, u / (u - v));
@@ -578,7 +579,7 @@ export function barred(bars: Beam[], eye: Place, focus: Place): number {
     // Its width on the picture changes evenly from one end to the other.
     sum += Math.hypot(q[1] / q[0] - p[1] / p[0], q[2] / q[0] - p[2] / p[0]) * half * (1 / p[0] + 1 / q[0]);
   }
-  return sum / (4 * TALL * BROAD);
+  return sum / (4 * TALL * broad);
 }
 
 /**
@@ -586,13 +587,13 @@ export function barred(bars: Beam[], eye: Place, focus: Place): number {
  * and where beams or poles close to the lens then still take up much of the picture, a little in any way: what moves it
  * least for what it clears. Says what to add to the view.
  */
-export function clearWires(sight: Sight, poles: [number, number][], bars: Beam[], focus: Place, behind: [number, number], view: Orbit, drawn: (o: Orbit) => Place): Orbit {
+export function clearWires(sight: Sight, poles: [number, number][], bars: Beam[], focus: Place, behind: [number, number], view: Orbit, aspect: number, drawn: (o: Orbit) => Place): Orbit {
   const aside: Orbit = { yaw: turnAside(sight, poles, focus, behind, view, drawn), pitch: 0, distance: 0 };
   const moved = (by: Orbit): Orbit => ({ yaw: view.yaw + by.yaw, pitch: view.pitch + by.pitch, distance: view.distance + by.distance });
   const reach = view.distance * 1.3 + CLOSE;
   // A beam can be long, and its middle far away.
   const near = bars.filter(({ from, to }) => Math.hypot((from[0] + to[0]) / 2 - focus[0], (from[1] + to[1]) / 2 - focus[1]) < reach + Math.hypot(to[0] - from[0], to[1] - from[1]) / 2);
-  const now = barred(near, drawn(moved(aside)), focus);
+  const now = barred(near, drawn(moved(aside)), focus, aspect);
   if (now < BARRED) return aside;
   const close = poles.filter(([x, y]) => Math.hypot(x - focus[0], y - focus[1]) < reach);
   const around = sight.around(focus, reach, false);
@@ -606,7 +607,7 @@ export function clearWires(sight: Sight, poles: [number, number][], bars: Beam[]
     const o = moved(by);
     if (o.pitch < LOWEST || o.distance < NEAREST || Math.sin(o.yaw) * Math.sin(view.yaw) <= 0 || Math.abs(Math.sin(o.yaw)) < 0.1) continue;
     const eye = drawn(o);
-    const all = cost + barred(near, eye, focus) * 100 * PERCENT;
+    const all = cost + barred(near, eye, focus, aspect) * 100 * PERCENT;
     if (all < least && (before || !poleBefore(close, focus, eye)) && shows(around, focus, behind, o, 0, false, room)) [best, least] = [by, all];
   }
   return best;

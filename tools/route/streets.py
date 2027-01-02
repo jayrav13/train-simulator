@@ -19,6 +19,7 @@ SHORTEST = 8.0  # of a marked stretch
 BAY = 2.7  # width of a parking bay, m
 DEEP = 5.5  # and its depth
 BANK = 0.14  # no car park is steeper than this, as a part of its length or width
+DITCH = 0.22  # and nowhere in it is the land steeper than this, or a car hangs over the edge of a ditch
 FROM_LANE = NARROW["parking_aisle"] / 2 + DEEP / 2  # middle of the lane to the middle of a bay
 PARKING = {"residential", "unclassified", "tertiary", "living_street"}  # streets with cars along them
 FROM_KERB = 1.2  # to the middle of a parked car, m
@@ -190,11 +191,14 @@ def bays(ways, geometry, near, solid, trees, ground):
         good[np.unique(STRtree(points(trees)).query(outlines, predicate="dwithin", distance=0.5)[0])] = False
     at = np.flatnonzero(good)
     if len(at):
-        z = ground(*corners[at].reshape(-1, 2).T).reshape(-1, 4)
-        # From one end of a car to the other, and from one side to the other
-        long = np.abs(z[:, [0, 1]] - z[:, [3, 2]]).max(1) / (DEEP - 0.2)
-        wide = np.abs(z[:, [0, 3]] - z[:, [1, 2]]).max(1) / (BAY - 0.2)
-        steep = np.maximum(long, wide) > BANK
+        # Along and across each bay, and a little past its ends, as the land is drawn in triangles that begin a slope early
+        u, v = np.array([-1, 0, 1]) * (BAY / 2 - 0.1), np.linspace(-1, 1, 7) * (DEEP / 2 + 0.7)
+        p = middle[at, None, None] + along[at, None, None] * u[:, None, None] + right[at, None, None] * v[:, None]
+        z = ground(*p.reshape(-1, 2).T).reshape(-1, len(u), len(v))
+        # From one end of a car to the other, from one side to the other, and the edge of a ditch or bank below a part of it
+        long, wide = np.abs(z[:, :, -1] - z[:, :, 0]).max(1) / np.ptp(v), np.abs(z[:, -1] - z[:, 0]).max(1) / np.ptp(u)
+        edge = np.maximum(np.abs(np.diff(z, axis=2)).max((1, 2)) / (v[1] - v[0]), np.abs(np.diff(z, axis=1)).max((1, 2)) / (u[1] - u[0]))
+        steep = (np.maximum(long, wide) > BANK) | (edge > DITCH)
         print(f"{steep.sum()} of {len(at)} parking bays left out on banks")
         good[at[steep]] = False
     # Where lanes run close together, their bays would lie over each other: the first keeps its place.

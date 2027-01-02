@@ -20,7 +20,31 @@
   "platformReach": 5,
   "skipPlatforms": [632679447, 297367016, 1594071207, 1594071208, 1594071213, 1594071214, 801819341, 801819342, 801819343, 801819344, 802046708, 756787778],
   "longBridge": 100,
-  "canopies": { "Trenton": [0.25, 0.75], "Linden": [0.02, 0.5] },
+  "canopies": {
+    "Trenton": [[0.25, 0.75]],
+    "Hamilton": [[0.33, 0.67]],
+    "Princeton Junction": { "north": [[0.5, 0.76]], "south": [[0.25, 0.98]], "none": [[0.55, 0.98]] },
+    "Edison": { "north": [[0.6, 0.72]] },
+    "Metuchen": [[0.1, 0.55]],
+    "Rahway": [[0.3, 0.7]],
+    "Linden": { "north": [[0.02, 0.98]], "south": [[0.73, 0.98]] },
+    "Elizabeth": [[0.3, 0.7]],
+    "North Elizabeth": { "north": [[0.5, 0.98]], "south": [[0.86, 0.98]] },
+    "Newark Liberty Airport": [[0.1, 0.9]]
+  },
+  "shelters": {
+    "Edison": 1,
+    "Linden": { "south": 1 },
+    "Elizabeth": 1,
+    "Newark Liberty Airport": 2
+  },
+  "fittings": {
+    "Hamilton": { "steel": "#8b9193", "roof": "#c3c8c8" },
+    "Princeton Junction": { "steel": "#4a6654", "roof": "#c3c8c8" },
+    "Metuchen": { "steel": "#4b6a84", "roof": "#4b6a84" },
+    "Rahway": { "form": "gabled", "steel": "#d6caac", "roof": "#5d7a66" },
+    "Linden": { "steel": "#4a6654", "roof": "#c3c8c8" }
+  },
   "levelTo": 45,
   "steel": [
     { "kind": "arch", "spans": 3, "from": [40.753342, -74.097166], "to": [40.754693, -74.093242], "half": 8.6, "high": 24 },

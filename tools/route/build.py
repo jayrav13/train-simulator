@@ -1499,6 +1499,8 @@ def main():
             continue
         if shape is not None and area < TOWER and scenery.number(t, "building:levels") >= 2 and shape.distance(standing) < 6:
             kind = "tower"
+        if shape is not None and t.get("layer", "0") < "1" and (free := furnishing.beside_trains(shape, standing, lines)) is not None:
+            shape, g = free, np.array(free.exterior.coords)
         if shape is None or not shape.intersects(clearance):
             if shape is not None and shape.intersection(standing).area > 0.6 * shape.area:
                 # It begins at the floor of its platform.
@@ -1667,7 +1669,13 @@ def main():
     posts = [Point(m[1] - m[4] * o, m[2] + m[3] * o).buffer(0.5) for m in masts for o in m[6:8]]
     # What stands over the line is no obstacle on a platform below it.
     in_the_way = [p for p, b in zip(footprints, buildings) if "over" not in b and wider.intersects(p)]
-    furnishing.furnish(to_furnish, on_platforms, foot_ways, geometry, tags_of, conf.get("canopies", {}), [(scenery.outline(d), height_on(d)) for d in road_decks if d["kind"] == "foot"],
+    ways_of = {k: LineString(paths.get(k, tracks[v])["q"]) for k, v in conf["directions"].items()}
+
+    def side_of(shape):
+        """Which way the trains run that stop at a platform: `north`, `south`, `both` at an island, or `none`"""
+        beside = [k for k, line in ways_of.items() if line.distance(shape) < 4]
+        return "both" if len(beside) > 1 else next(iter(beside), "none")
+    furnishing.furnish(to_furnish, on_platforms, foot_ways, geometry, tags_of, {k: conf.get(k, {}) for k in ("canopies", "shelters", "fittings")}, side_of, [(scenery.outline(d), height_on(d)) for d in road_decks if d["kind"] == "foot"],
                        halls, ground, land.BELOW, [*in_the_way, *piers, *crossed, *posts], conf["look"]["canopyWidth"])
     if wrong := [w for p, _ in to_furnish for w in furnishing.blocked(p)]:
         raise SystemExit("ROUTE INVALID\ntoo close to a track:\n" + "\n".join(wrong))
@@ -1675,6 +1683,7 @@ def main():
     # Stairs, ramps and shelters beside the platforms
     fitted = [s for p, about in to_furnish if about is not None for s in furnishing.beside(p)]
     painted, marks, walks = streets.streets(ways, geometry, lines, [scenery.outline(d) for d in rail_decks], shapes, crossed, lifted, all_ways)
+    rail_blocks += scenery.feet(masts, hung, [*shapes, *[scenery.outline(d) for d in rail_decks]], ground, [(w, p) for _, w, p in painted], conf.get("longBridge", 200), ref, STEP)
     stage("streets")
     fences = scenery.fences(lines, [*near_line, *shapes, *decks, *crossed, *fitted], [scenery.outline(d) for d in rail_decks], painted, ground)
     print(f"{sum(p.length for *_, p in painted) / 1000:.0f} km of streets and paths, {len(marks)} marked stretches, {len(walks)} crosswalks")

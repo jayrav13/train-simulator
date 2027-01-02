@@ -158,9 +158,14 @@ export interface Platform {
   wells?: { p: [x: number, y: number, z: number][]; w: number; deep: number }[];
   /** Railings: their foot */
   rails?: [x: number, y: number, z: number][][];
-  /** x, y, angle, floor */
-  lamps?: [x: number, y: number, angle: number, z: number][];
+  /** x, y, angle with the track on the right, floor; for a lamp also 0 if it has an arm to either side */
+  lamps?: [x: number, y: number, angle: number, z: number, sides?: 0 | 1][];
   benches?: [x: number, y: number, angle: number, z: number][];
+  bins?: [x: number, y: number, angle: number, z: number][];
+  /** A ticket machine and a case for notices beside each other */
+  machines?: [x: number, y: number, angle: number, z: number][];
+  /** Colours of its roofs, and of posts, lamps and shelters, where they are known */
+  paint?: [roof: number, steel: number];
 }
 export interface PlatformRoof {
   /** Where its straight pieces meet: left x, y, right x, y, underside */

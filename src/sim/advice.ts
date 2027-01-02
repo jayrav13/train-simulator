@@ -1,6 +1,6 @@
 /** Works out how much brake would keep the train clear of an automatic stop, and how long is left to use it. */
 import { peakAdhesion } from './adhesion';
-import { ADVICE, AIR, BRAKE_FADE, CURVE_DRAG, SAFETY, TRACTION } from './config';
+import { ADVICE, AIR, BRAKE_FADE, CURVE_DRAG, SAFETY, SCORE, TRACTION } from './config';
 import type { Limit } from './route';
 import type { Train } from './train';
 import { approach, clamp, G, MPH } from './units';
@@ -105,6 +105,19 @@ export function stopsIn(train: Train, brake: number, react: number, within = Inf
 export function stationBrake(train: Train, distance: number, react: number = ADVICE.react, off = 0): number {
   let tenths = 1;
   while (tenths < 10 && stopsIn(train, clamp(tenths / 10 + off, 0, 1), react, distance) > distance) tenths++;
+  return tenths / 10;
+}
+
+/** The hardest brake, in tenths, that passengers do not mind on level track at any speed. */
+export function gentleBrake({ vehicles }: Train): number {
+  const mass = vehicles.reduce((m, u) => m + u.spec.mass * (1 + u.spec.rotating), 0);
+  const full = vehicles.reduce((f, u) => f + u.spec.serviceBrake, 0);
+  const slowing = (brake: number, share: number) => {
+    const v = share * TRACTION.maxSpeed * MPH;
+    return (force(brake) * full * (1 - BRAKE_FADE * share) + vehicles.reduce((f, { spec: { davis: d } }) => f + d.a + d.b * v + d.c * v * v, 0)) / mass;
+  };
+  let tenths = 10;
+  while (tenths > 1 && [0, 0.5, 1].some((share) => slowing(tenths / 10, share) > SCORE.push)) tenths--;
   return tenths / 10;
 }
 

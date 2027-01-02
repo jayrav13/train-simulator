@@ -1,6 +1,7 @@
 import type { Simulation } from '../sim/simulation';
 import { farOff, stationBrake, stopsIn } from '../sim/advice';
-import { ADVICE, CREEP, PLAN, SCORE } from '../sim/config';
+import { ADVICE, CREEP, PLAN, SCORE, zoneOf } from '../sim/config';
+import { CAB } from '../sim/signals';
 import { MPH } from '../sim/units';
 
 /** Below this speed, m/s, the last metres begin: a little brake is worth asking for, and a lot is not */
@@ -29,11 +30,21 @@ export const MISS = 0.055;
 const REST = 0.3;
 /** Braking for this long far from the stop is taken to be for it, s */
 const EARLY = 5;
+/** A train that could go on may stand for this long before it is told how, s as the player has them: whoever means to go on has begun by then */
+export const STUCK = 4;
+/** Nearer to its stop than this, m, it stands too far from it. Further away it just stands. */
+const SHORT = 1000;
+/** Slower than this, m/s, the train stands */
+const STANDS = 0.01;
 
+/** What is left to do to get going, or nothing */
+const start = ({ brake, independent, throttle }: Seen['train']['controls']) =>
+  brake > 0 ? 'hold A to release the brake' : independent > 0 ? 'hold Q to release the locomotive brake' : throttle > 0 ? '' : 'hold W for power';
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const percent = (brake: number) => `${Math.round(brake * 100)}%`;
 type Seen = Pick<Simulation, 'train' | 'trip' | 'next' | 'doors' | 'score' | 'safety' | 'autopilot' | 'signals' | 'lastCall'>;
 
-/** What a driver who has never been here needs to be told: how to start, how to leave emergency, and how to brake for a stop. */
+/** What a driver who has never been here needs to be told: how to start, also after standing for no reason, how to leave emergency, and how to brake for a stop. */
 export class Coach {
   /** Whether the train has moved on this trip */
   private moved = false;
@@ -57,7 +68,10 @@ export class Coach {
   /** How far past the mark it has said the train will stand */
   private over: 'little' | 'far' | 'missed' | null = null;
 
-  begin() { this.moved = false; this.hand = 0; this.quiet(); }
+  /** Since when the train has been standing with nothing to wait for, s of the trip. -Infinity once it has been told. */
+  private idle: number | null = null;
+
+  begin() { this.moved = false; this.hand = 0; this.idle = null; this.quiet(); }
 
   /** `held`: the train waits at a red signal. `rate`: how much faster than life the trip runs, as reading a note takes real time. */
   next(sim: Seen, held: boolean, rate = 1): string {
@@ -65,10 +79,30 @@ export class Coach {
     const { controls: c } = train;
     const v = Math.abs(train.speed);
     if (v > 0.5) this.moved = true;
+    const { idle } = this;
+    this.idle = null;
     if (autopilot || safety.penalty || doors !== null || score?.result) return this.quiet();
     if (c.emergency) return v < 0.01 ? 'Emergency brake: press Space to reset it' : 'Emergency brake: wait for the train to stop, then press Space';
-    if (!this.moved) return held || c.throttle > 0 ? '' : c.brake > 0 ? 'Hold A to release the brake' : 'Hold W for power';
+    if (!this.moved) return held ? '' : capital(start(c));
+    if (v < STANDS) {
+      this.quiet();
+      return held ? '' : this.stuck(sim, idle, rate);
+    }
     return trip.open || c.reverser === -1 ? '' : this.stop(sim, rate);
+  }
+
+  /** For a train that stands between stops although it may go on. Nobody has to go on in open mode, and near the mark `heading` speaks. */
+  private stuck({ train, trip, next: { mark }, signals, safety, lastCall }: Seen, idle: number | null, rate: number): string {
+    const left = mark - train.front;
+    if (trip.open || left <= zoneOf(false)) return '';
+    // With the next signal at stop, or a train in the way, it waits, unless its stop comes first.
+    const { mph } = safety.cab;
+    if (mph <= CAB.restricting.mph || (mph <= CAB.approach.mph && (signals.nextStop(train.front)?.s ?? Infinity) < mark)) return '';
+    this.idle = idle ?? train.time;
+    if (train.time - this.idle < STUCK * rate) return '';
+    this.idle = -Infinity;
+    const how = train.controls.reverser === -1 ? 'press R to go forward' : start(train.controls);
+    return how && `${left < SHORT ? `Too far from the mark to ${lastCall ? 'finish' : 'open the doors'}` : 'The way is clear'}: ${how}`;
   }
 
   private stop({ train, next: { mark, name }, safety, signals, lastCall }: Seen, rate: number): string {
@@ -177,7 +211,8 @@ export class Coach {
   private say(name: string) {
     const { verb, to } = this.asked!;
     if (verb === 'Release') return `Release the brake, or you stop short of ${name}`;
-    return `${verb === 'Ease' ? `Ease the brake to ${percent(to)}` : to >= 1 ? 'Brake fully' : `Brake to ${percent(to)}`} for ${name}`;
+    if (verb === 'Ease') return `Ease the brake to ${percent(to)}, or you stop short of ${name}`;
+    return `${to >= 1 ? 'Brake fully' : `Brake to ${percent(to)}`} for ${name}`;
   }
 
   private quiet() {

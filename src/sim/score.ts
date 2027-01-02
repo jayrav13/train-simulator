@@ -81,7 +81,8 @@ export class Score {
   /** Stops made or missed so far */
   readonly stops: Stop[] = [];
 
-  private lost = 0;
+  /** Points that the rough moments have cost so far, before they are shared between the stops and rounded */
+  lost = 0;
   /** What had been lost, and the seconds over the limit, at the stop before */
   private before = { lost: 0, over: 0 };
   private speed = 0;

@@ -90,7 +90,8 @@ it('says when a stop is too far short, and how far off it was once the doors are
     heading({ trip: { open }, next, lastCall: false, doors, train: at(5000 + off), canFinish: Math.abs(off) <= (open ? 10 : 50) }).hint;
   expect(stand(true, -30)).toBe('Too far to open the doors: move up to the mark');
   expect(stand(false, -30)).toBe('Full brake to open the doors');
-  expect(stand(false, -60)).toContain('Too far');
+  // In Career the coach says how to go on.
+  expect(stand(false, -60)).toBe('');
   expect(stand(false, -400)).toBe('');
   expect(stand(true, 30)).toBe('Press R, then back up to the mark');
   expect(stand(true, 3.5, 20)).toBe('Doors open, 3.5 m past. The brakes are held until they close');

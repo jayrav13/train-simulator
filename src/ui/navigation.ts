@@ -52,8 +52,8 @@ export function heading(sim: Seen): Heading {
   const there = canFinish || (far <= zoneOf(open) && !stopped && Math.abs(train.speed) < CREEP);
   const unseen = there && score?.near === false;
   const finish = lastCall ? 'Full brake to finish here' : 'Full brake to open the doors';
-  // Further away than this, it is probably waiting at a signal.
-  const short = stopped && far > zoneOf(open) && far < 200 ? `Too far to ${lastCall ? 'finish' : 'open the doors'}: move up to the mark` : '';
+  // Further away than this, it probably stands there to look around. In Career `Coach` says how to go on, at any distance.
+  const short = open && stopped && far > zoneOf(open) && far < 200 && (sim.signals?.nextStop(train.front)?.s ?? Infinity) >= next.mark ? 'Too far to open the doors: move up to the mark' : '';
   if (left >= 0) {
     const more = there ? rollUp(sim) : '';
     return { away, place: `to ${next.name}`, hint: unseen ? null : more ? `${more}, or ${finish.toLowerCase()}` : there ? finish : short };

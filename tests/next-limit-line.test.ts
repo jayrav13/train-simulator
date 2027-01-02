@@ -32,7 +32,7 @@ function drive(route: Route, coaches: number, share: number, over: number, hard:
   const signals = new Signals(route);
   signals.update([]);
   const safety = new Safety(train, signals);
-  const seen: { front: number; panel: string; names: number | undefined; note: number | undefined }[] = [];
+  const seen: { front: number; panel: string; names: number | undefined; force: number; note: number | undefined }[] = [];
   let v = 5;
   setSpeed(train, v / MPH);
   const c = train.controls;
@@ -44,7 +44,7 @@ function drive(route: Route, coaches: number, share: number, over: number, hard:
     if (penalty) throw new Error(`penalty: ${penalty} at ${train.front}`);
     const next = nextLimit(route, train.rear, train.front, advice);
     seen.push({
-      front: train.front, names: next?.mph, note: advice?.cause === 'limit' ? advice.mph : undefined,
+      front: train.front, names: next?.mph, force: route.limitOver(train.rear, train.front), note: advice?.cause === 'limit' ? advice.mph : undefined,
       panel: next ? `${next.mph} at ${Math.round(train.front + next.away)}` : '',
     });
     const top = Math.max(route.limitOver(train.rear, train.front) * share + over, 5) * MPH;
@@ -61,11 +61,12 @@ describe.each(REGIONS.flatMap(({ id, coaches }) => (['north', 'south'] as const)
   const route = new Route({ ...routeFor(routeFile(id), way).data, signals: CLEAR });
   it.each([
     [1, 0, false], [1, 4, false], [0.8, 0, false], [1, 0, true],
-  ])('the panel names the limit of the note and never goes back to one it left, at %f of the limit and %i mph more, braking fully: %s', (share, over, hard) => {
+  ])('the panel names the limit of the note, never the one in force, and never goes back to one it left, at %f of the limit and %i mph more, braking fully: %s', (share, over, hard) => {
     const seen = drive(route, coaches, share, over, hard);
     const notes = seen.filter((x) => x.note !== undefined);
     if (share === 1) expect(notes.length).toBeGreaterThan(20);
     expect(notes.filter((x) => x.names !== x.note).map((x) => `${Math.round(x.front)}: panel ${x.names}, note ${x.note}`)).toEqual([]);
+    expect(seen.filter((x) => x.names === x.force).map((x) => `${Math.round(x.front)}: panel ${x.names}, in force already`)).toEqual([]);
     const said = seen.map((x) => x.panel).filter((x, i, all) => x !== all[i - 1]);
     expect(said.filter((x, i) => said.indexOf(x) !== i)).toEqual([]);
   });

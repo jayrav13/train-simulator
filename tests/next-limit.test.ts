@@ -53,8 +53,8 @@ describe('what the panel says about the next limit', () => {
 
   it('lets a lower limit win that comes before the train is clear', () => {
     const at = along([0, 60], [1000, 90], [1015, 60]);
-    // The limit never rises to 90.
-    expect(at(1005)).toEqual({ mph: 60, away: 10, clearing: false });
+    // The limit never rises to 90, so nothing changes.
+    for (const front of [900, 1005]) expect(at(front)).toBeUndefined();
     expect(at(1015)).toBeUndefined();
     // Higher than now, but lower than where the front is: the train may never do 90.
     const between = along([0, 30], [1000, 90], [1100, 60]);
@@ -63,7 +63,7 @@ describe('what the panel says about the next limit', () => {
   });
 
   it('sees a lower limit behind a further rise', () => {
-    expect(along([0, 60], [1000, 80], [1100, 90], [1150, 60])(1050)).toEqual({ mph: 60, away: 100, clearing: false });
+    expect(along([0, 60], [1000, 80], [1100, 90], [1150, 50])(1050)).toEqual({ mph: 50, away: 100, clearing: false });
     expect(along([0, 60], [1000, 80], [1300, 90], [1400, 30])(1120)).toEqual({ mph: 30, away: 280, clearing: false });
   });
 
@@ -83,6 +83,15 @@ describe('what the panel says about the next limit', () => {
     expect(long(5100)).toEqual({ mph: 90, away: 100, clearing: true });
     expect(long(5200)).toEqual({ mph: 60, away: 800, clearing: false });
     expect(along([0, 60], [1000, 90], [1300, 70])(900)).toEqual({ mph: 90, away: 100, clearing: false });
+  });
+
+  it('never names the limit in force: it goes on to the next one that differs', () => {
+    // As on the way south in New Jersey
+    const at = along([0, 90], [1600, 110], [1615, 90], [10000, 110]);
+    for (const front of [300, 1599, 1605, 1700, 9000]) expect(at(front)).toEqual({ mph: 110, away: 10000 - front, clearing: false });
+    expect(along([0, 90], [1600, 110], [1615, 90], [10000, 50])(1605)).toEqual({ mph: 50, away: 8395, clearing: false });
+    // Two rises, both cut short by the same limit
+    for (const front of [900, 1050, 1120, 1300]) expect(along([0, 60], [1000, 80], [1100, 90], [1150, 60], [9000, 70])(front)).toEqual({ mph: 70, away: 9000 - front, clearing: false });
   });
 
   it('names the limit that one must brake for first, not the nearest', () => {

@@ -21,8 +21,8 @@ const WORTH = 5;
  *
  * A lower limit further on takes its place where that is what one must brake for. Which one that is depends only on the
  * place and the limit in force, not on the speed, so the panel does not change back and forth. A rise that would be of no
- * use is passed over from the start. While the safety system gives `advice` for a limit, that is the one, whatever the
- * speed: the two are read together.
+ * use is passed over from the start, and the limit in force is never named. While the safety system gives `advice` for a
+ * limit, that is the one, whatever the speed: the two are read together.
  */
 export function nextLimit(route: Route, rear: number, front: number, advice: Pick<Advice, 'at'> | null = null): NextLimit | undefined {
   const limits = route.data.speedLimits;
@@ -31,21 +31,26 @@ export function nextLimit(route: Route, rear: number, front: number, advice: Pic
   if (advised) return ahead(advised);
 
   const now = route.limitOver(rear, front);
-  // The end of the last stretch under the train that holds it back
-  const held = limits.findLastIndex((l, i) => l.s <= front && l.mph === now && (limits[i + 1]?.s ?? Infinity) > rear);
-  const end = limits[held + 1];
-  const clearing = end !== undefined && end.s <= front;
-  const next = clearing ? end : route.nextLimitChange(front);
-  if (!next) return undefined;
-
-  const mph = clearing ? route.limitOver(end.s, front) : next.mph;
   const brake = hardest(limits, front, now);
-  if (brake && mph <= now) return ahead(brake);
-  /** Where the limit rises, for the front of the train */
-  const from = next.s + front - rear;
-  if (brake && brake.s - from <= warningDistance(now * MPH, brake.mph * MPH) + WORTH * now * MPH) return ahead(brake);
-  // The limit never rises as far as that if a lower one comes before the train is clear.
-  const lower = limits.find((l) => l.s > front && l.s <= from && l.mph < mph);
-  if (lower) return ahead(lower);
-  return clearing ? { mph, away: from - front, clearing } : ahead(next);
+  // From the end of the last stretch under the train that holds it back
+  const held = limits.findLastIndex((l, i) => l.s <= front && l.mph === now && (limits[i + 1]?.s ?? Infinity) > rear);
+  for (let i = held + 1; i < limits.length; i++) {
+    const l = limits[i];
+    const clearing = l.s <= front;
+    const mph = clearing ? route.limitOver(l.s, front) : l.mph;
+    if (brake && mph < now) return ahead(brake);
+    /** Where the limit rises, for the front of the train */
+    const from = l.s + front - rear;
+    if (brake && brake.s - from <= warningDistance(now * MPH, brake.mph * MPH) + WORTH * now * MPH) return ahead(brake);
+    // The limit never rises as far as that if a lower one comes before the train is clear.
+    let least: Limit | undefined;
+    for (let k = i + 1; k < limits.length && limits[k].s <= from; k++) {
+      if (limits[k].s > front && limits[k].mph < (least?.mph ?? mph)) least = limits[k];
+    }
+    // Where it then does not rise at all, nothing changes for the driver, so the search goes on behind it.
+    if ((least?.mph ?? mph) <= now) continue;
+    if (least) return ahead(least);
+    return clearing ? { mph, away: from - front, clearing } : ahead(l);
+  }
+  return undefined;
 }

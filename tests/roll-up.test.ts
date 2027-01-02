@@ -11,14 +11,15 @@ import { straightRoute } from './helpers';
 
 const { data } = straightRoute();
 const station = (name: string, mark: number) => ({ id: name, name, s: mark, mark, platform: [mark - 280, mark + 20] as [number, number] });
-const MARKS = [1500, 5000, 9000, 13000];
-const route = new Route({ ...data, stations: [station('A', 1000), ...MARKS.map((m, i) => station('BCDE'[i], m))] });
+const MARKS = Array.from({ length: 14 }, (_, i) => 1500 + i * 4000);
+const NAMES = 'BCDEFGHIJKLMNO';
+const route = new Route({ ...data, stations: [station('A', 1000), ...MARKS.map((m, i) => station(NAMES[i], m))] });
 
 const run = (sim: Simulation, seconds: number, each = () => {}) => { for (let i = 0; i < seconds / DT; i++) { sim.step(); if (i % 24 === 0) each(); } };
 /** Stands `off` metres short of B with half the brake, after a run that left it `late` seconds behind the timetable, if more than 0. */
 function stand(off: number, { late = -60, stops = 1, open = false } = {}) {
   // It stands there after about 50 s.
-  const calls = MARKS.slice(0, stops).map((_, i) => ({ station: 'BCDE'[i], arrive: 50 - late + i * 1000, depart: 90 - late + i * 1000 }));
+  const calls = MARKS.slice(0, stops).map((_, i) => ({ station: NAMES[i], arrive: 50 - late + i * 1000, depart: 90 - late + i * 1000 }));
   const sim = new Simulation(route, { open, from: 'A', calls, coaches: 7, held: [], traffic: null });
   const { train } = sim;
   Object.assign(train.controls, { brake: 0, throttle: 0.6 });
@@ -60,6 +61,23 @@ describe('the note about rolling up', () => {
   it('says how far, and for how many points', () => {
     expect(hint(stand(9.2))).toBe('9 m short: roll up for up to 27 more points, or full brake to finish here');
     expect(hint(stand(34))).toBe('34 m short: roll up for up to 30 more points, or full brake to finish here');
+  });
+  it('goes by what this stop loses on a trip with many, and never promises 0 points', () => {
+    const notes = (off: number) => [-60, 0, 7, 8, 9].map((late) => hint(stand(off, { late, stops: 14 })));
+    for (const h of notes(5)) expect(h).toMatch(/^5 m short: roll up for (up to [12] more points?|a better stop), or full brake to open the doors$/);
+    for (const h of notes(1.5)) expect(h).toBe('Full brake to open the doors');
+    // It loses 7 of 30 points, which is less than half a point of the trip.
+    const sim = stand(3, { stops: 14 });
+    expect(sim.score!.gain).toBe(0);
+    expect(hint(sim)).toBe('3 m short: roll up for a better stop, or full brake to open the doors');
+  });
+  it('takes back what it promised as the train creeps up to the mark', () => {
+    const sim = stand(1.5, { stops: 3 });
+    expect(sim.score!.gain).toBe(1);
+    for (const u of sim.train.vehicles) u.s += 0.9;
+    run(sim, 1);
+    expect(sim.score!.near).toBe(true);
+    expect([sim.score!.gain, sim.score!.worth]).toEqual([0, 0]);
   });
   it('counts the time it takes, once the train is late', () => {
     const { gain } = stand(9.2, { late: 30 }).score!;

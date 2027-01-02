@@ -31,6 +31,33 @@ export function firstTrip(n: Network, pattern: Journey['pattern'] = 'express'): 
   return tidy(n, { region: n.id, from: from.id, to: to.id, pattern });
 }
 
+/** The trip picked in the menu, and whether it is only what the menu offers */
+export class Picked {
+  offered = true;
+  journey: Journey;
+
+  /** `newcomer`: whether the player has never driven, and so is offered a short trip first */
+  constructor(n: Network, private readonly newcomer: () => boolean) { this.journey = this.offer(n); }
+
+  offer(n: Network, pattern: Journey['pattern'] = 'express'): Journey {
+    this.offered = true;
+    return this.journey = (this.newcomer() ? firstTrip : endToEnd)(n, pattern);
+  }
+
+  take(journey: Journey): Journey {
+    this.offered = false;
+    return this.journey = journey;
+  }
+
+  /** Career or open. To look at the other one is not picking a trip, and open mode moves the destination to the end of the line. */
+  mode(n: Network, pattern: Journey['pattern']): Journey {
+    return this.offered ? this.offer(n, pattern) : this.take({ ...this.journey, pattern });
+  }
+
+  /** As it is now: who has just imported their scores is no newcomer. */
+  renew(n: Network, pattern: Journey['pattern']): Journey { return this.offered ? this.offer(n, pattern) : this.journey; }
+}
+
 /** The other end, if the train would start at the one it heads for. */
 export function headFor(n: Network, from: string, to: string): string {
   const [south, north] = endsOf(n).map((s) => s.id);
@@ -57,9 +84,7 @@ export class TripChooser {
   private readonly part = (name: string) => this.dialog.querySelector<HTMLElement>(`[data-trips=${name}]`)!;
   private readonly title = this.dialog.querySelector<HTMLElement>('h1')!;
   private readonly map = this.part('map');
-  private journey: Journey;
-  /** Whether that is only what the menu offers, and the player has not touched it */
-  private offered = true;
+  private readonly picked: Picked;
   /** Which way the player means to run, kept while they pick neighbouring stations */
   private pattern: Pattern = 'express';
   private free = false;
@@ -80,19 +105,18 @@ export class TripChooser {
     /** Told of a trip the player seems to be about to start, as they picked a station or a kind of trip or reached for Start, and null when that is over */
     private readonly soon: (j: Journey | null) => void = () => {},
     /** Whether the player has never driven, and so is offered a short trip first */
-    private readonly newcomer: () => boolean = () => false,
+    newcomer: () => boolean = () => false,
   ) {
     this.saved = look();
     this.part('career').addEventListener('click', () => career(this.journey));
-    this.journey = this.offer(regions[0]);
+    this.picked = new Picked(regions[0], newcomer);
     this.part('region').append(...regions.map((r) => {
       // The line, with the place in smaller type below it.
       const [line, place] = r.name.split(': ');
       const label = this.radio('region', r.id, '', () => {
         // Looking at a region is not wanting a trip there yet.
         this.soon(null);
-        this.offered = true;
-        this.show(this.offer(r));
+        this.show(this.picked.offer(r, this.kind));
       }, r.name);
       const text = make('span', '', line);
       if (place) text.append(make('small', '', place));
@@ -122,7 +146,8 @@ export class TripChooser {
     for (const input of this.part('mode').querySelectorAll('input')) {
       input.addEventListener('change', () => {
         this.free = input.value === 'open';
-        this.pick({ ...this.journey, pattern: this.kind });
+        this.show(this.picked.mode(this.region, this.kind));
+        this.soon(this.journey);
       });
     }
   }
@@ -131,7 +156,8 @@ export class TripChooser {
 
   private get kind() { return this.free ? 'open' as const : this.pattern; }
 
-  private offer(n: Network): Journey { return (this.newcomer() ? firstTrip : endToEnd)(n, this.kind); }
+  private get journey() { return this.picked.journey; }
+  private get region() { return this.regions.find((r) => r.id === this.journey.region)!; }
 
   private radio(group: string, value: string, name: string, pick: () => void, label = name) {
     const l = make('label');
@@ -163,14 +189,13 @@ export class TripChooser {
   }
 
   private pick(wanted: Journey) {
-    this.offered = false;
-    this.show(wanted);
+    this.show(this.picked.take(wanted));
     this.soon(this.journey);
   }
 
   private show(wanted: Journey) {
     const n = this.regions.find((r) => r.id === wanted.region)!;
-    const journey = this.journey = tidy(n, wanted);
+    const journey = this.picked.journey = tidy(n, wanted);
     const other = n !== this.listed;
     if (other) this.list(n);
     const picked: Record<string, string> = { region: n.id, from: journey.from, to: journey.to, pattern: journey.pattern, mode: this.free ? 'open' : 'career' };
@@ -225,8 +250,7 @@ export class TripChooser {
   /** Look again at the top scores. */
   renew() {
     this.saved = this.look();
-    // Who has just imported their scores is no newcomer.
-    this.show(this.offered ? this.offer(this.listed ?? this.regions[0]) : this.journey);
+    this.show(this.picked.renew(this.region, this.kind));
   }
 
   /** `note` explains why the player is here, such as an address that did not work. */
@@ -234,8 +258,7 @@ export class TripChooser {
   change() { this.ask('Main menu', 'Your trip is paused. Starting another one ends it.', true); }
   /** Offer the trip that follows on from a finished one. */
   next(done: Journey) {
-    this.offered = false;
-    this.journey = nextTrip(this.regions.find((r) => r.id === done.region)!, { ...done, pattern: this.kind });
+    this.picked.take(nextTrip(this.regions.find((r) => r.id === done.region)!, { ...done, pattern: this.kind }));
     this.ask('Choose your next trip', '', true);
   }
   /** Make way for a trip picked on another page. */
@@ -246,8 +269,7 @@ export class TripChooser {
   }
   /** Remember the trip being driven, however it was started. */
   driving(j: Journey) {
-    this.offered = false;
-    this.journey = j;
+    this.picked.take(j);
     this.free = j.pattern === 'open';
     if (j.pattern !== 'open' && between(this.regions.find((r) => r.id === j.region)!, j.from, j.to).length) this.pattern = j.pattern;
   }

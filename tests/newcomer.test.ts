@@ -3,7 +3,7 @@ import { possible } from '../src/network';
 import { REGIONS } from '../src/regions';
 import { Career } from '../src/ui/career';
 import { Newcomer } from '../src/ui/newcomer';
-import { endToEnd, firstTrip } from '../src/ui/trip-chooser';
+import { endToEnd, firstTrip, Picked } from '../src/ui/trip-chooser';
 
 const store = (kept: Record<string, string> = {}) => ({ kept, getItem: (k: string) => kept[k] ?? null, setItem: (k: string, v: string) => { kept[k] = v; } });
 const visit = (s: ReturnType<typeof store>) => new Newcomer(new Career(REGIONS, () => s), () => s);
@@ -25,6 +25,22 @@ it('knows who has never driven, until they pick a trip of their own', () => {
   first.starts(nj, endToEnd(nj));
   expect(first.here).toBe(false);
   expect(visit(s).here).toBe(false);
+});
+
+it('still offers the short trip after a look at open mode or another region, until the player picks something', () => {
+  let here = true;
+  const picked = new Picked(nj, () => here);
+  expect(picked.mode(nj, 'open')).toEqual({ region: 'new-jersey', from: 'trenton', to: 'new-york-penn', pattern: 'open' });
+  expect(picked.mode(nj, 'express')).toEqual(firstTrip(nj));
+  picked.offer(REGIONS[1]);
+  expect(picked.offer(nj)).toEqual(firstTrip(nj));
+  here = false;
+  expect(picked.renew(nj, 'express')).toEqual(endToEnd(nj));
+  here = true;
+  const own = { ...endToEnd(nj), from: 'edison' };
+  picked.take(own);
+  expect(picked.mode(nj, 'open')).toEqual({ ...own, pattern: 'open' });
+  expect(picked.renew(nj, 'open')).toEqual({ ...own, pattern: 'open' });
 });
 
 it('takes nobody with saved trips for a newcomer, and leaves those as they are', () => {

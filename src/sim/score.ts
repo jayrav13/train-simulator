@@ -46,14 +46,18 @@ export interface Result extends Points {
 
 export const total = (p: Points) => p.time + p.smooth + p.stop;
 
-export const timePoints = (late: number) =>
-  Math.round(clamp(SCORE.time - Math.max(late, 0) / SCORE.secondsPerPoint, 0, SCORE.time));
+/** Before rounding */
+const timeWorth = (late: number) => clamp(SCORE.time - Math.max(late, 0) / SCORE.secondsPerPoint, 0, SCORE.time);
+export const timePoints = (late: number) => Math.round(timeWorth(late));
 
-export const stopPoints = (off: number) =>
-  Math.round(SCORE.stop * clamp((SCORE.stopNone - Math.abs(off)) / (SCORE.stopNone - SCORE.stopFull), 0, 1));
+const stopWorth = (off: number) => SCORE.stop * clamp((SCORE.stopNone - Math.abs(off)) / (SCORE.stopNone - SCORE.stopFull), 0, 1);
+export const stopPoints = (off: number) => Math.round(stopWorth(off));
 
 /** A stop to be made: its mark, m, and when the timetable says to be there, s */
 export interface Due { station: string; mark: number; arrive: number }
+
+/** A train that has moved less than this has not moved, m */
+const STAYS = 0.02;
 
 const tenth = (x: number) => Math.round(x * 10) / 10;
 const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
@@ -68,8 +72,12 @@ export class Score {
   rough = false;
   /** Whether the train stands, or as good as stands, where the next stop counts. Then `points` has what stopping right here gives. */
   near = false;
-  /** While it is near and short of the mark: points that moving up to it would add at most, as that takes time too */
+  /** While it is near and short of the mark: points that moving up to it would add to the trip at most, as that takes time too. Can be 0 on a trip with many stops. */
   gain = 0;
+  /** The same for this stop alone, before rounding */
+  worth = 0;
+  /** Where the train stood when that was worked out, m */
+  private stood = 0;
   /** Stops made or missed so far */
   readonly stops: Stop[] = [];
 
@@ -154,10 +162,15 @@ export class Score {
   /** What moving up to the mark is worth at most. The stops after it may make up for the time, so that counts for this one only. */
   private rollUp(mark: number): number {
     const off = mark - this.train.front;
+    const { late, gain, stood } = this;
+    this.stood = this.train.front;
+    this.worth = 0;
     if (!this.near || off <= 0) return 0;
-    const most = total(this.expected(this.late + timeTo(this.train, mark), 0)) - total(this.expected(this.late, off));
-    // Time runs on, and rounding moves it to and fro by one: the higher of the two stays.
-    return most > this.gain || most < this.gain - 1 ? Math.max(most, 0) : this.gain;
+    const then = late + timeTo(this.train, mark);
+    this.worth = stopWorth(0) - stopWorth(off) - (timeWorth(late) - timeWorth(then));
+    const most = Math.max(total(this.expected(then, 0)) - total(this.expected(late, off)), 0);
+    // For a train that stays where it is, time runs on, and rounding moves this to and fro by one: the higher of the two stays.
+    return Math.abs(this.stood - stood) < STAYS && most === gain - 1 ? gain : most;
   }
 
   /** How the stretch since the stop before went. */
@@ -201,7 +214,7 @@ export class Score {
     const near = wait === null && Math.abs(train.speed) < CREEP && Math.abs(mark - train.front) <= SCORE.finishWithin;
     if (near !== this.near) {
       this.near = near;
-      this.gain = 0;
+      this.gain = this.worth = 0;
       this.sinceEstimate = Infinity;
     }
     if (this.sinceEstimate >= 0.5) {
@@ -218,7 +231,7 @@ export class Score {
     this.were.push(due);
     this.late = seconds - due;
     this.rough = this.near = false;
-    this.gain = 0;
+    this.gain = this.worth = 0;
     const off = mark - train.front;
     this.stops.push({ station, late: this.late, off, ...this.stretch(seconds, over) });
     this.sinceEstimate = Infinity;

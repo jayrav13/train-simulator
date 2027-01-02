@@ -26,18 +26,18 @@ export interface Heading { away: string; place: string; hint: string | null }
 type Seen = Pick<Simulation, 'next' | 'lastCall' | 'doors' | 'train' | 'canFinish'> & {
   trip: { open: boolean };
   /** None in open mode */
-  score?: Pick<Score, 'near' | 'gain'> | null;
-  calls?: unknown[];
+  score?: Pick<Score, 'near' | 'gain' | 'worth'> | null;
   signals?: Pick<Simulation['signals'], 'nextStop'>;
   safety?: Pick<Simulation['safety'], 'penalty'>;
 };
 
 /** What moving up to the mark would bring, for a train that stands short of it and is free to move */
-function rollUp({ next: { mark }, train, score, calls, signals, safety }: Seen): string {
-  // On a trip with many stops, each is worth a share of its points.
-  if (!score || score.gain * (calls?.length ?? 1) < WORTH) return '';
+function rollUp({ next: { mark }, train, score, signals, safety }: Seen): string {
+  if (!score || score.worth < WORTH) return '';
   if (train.controls.reverser === -1 || safety?.penalty || (signals?.nextStop(train.front)?.s ?? Infinity) < mark) return '';
-  return `${(mark - train.front).toFixed(0)} m short: roll up for up to ${score.gain} more point${score.gain === 1 ? '' : 's'}`;
+  // Each of many stops is worth a share of its points, which can be too little to show in the score of the trip.
+  const more = score.gain ? `up to ${score.gain} more point${score.gain === 1 ? '' : 's'}` : 'a better stop';
+  return `${(mark - train.front).toFixed(0)} m short: roll up for ${more}`;
 }
 
 /** Where the next stop is, and what to do if the train is standing near it or has passed it. */

@@ -127,21 +127,22 @@ export class Hud {
   }
 
   /** The score the trip is heading for, with whatever is costing points, and its parts for the menu. */
-  private score({ score, train, calls, assisted }: Simulation, rate: number) {
+  private score({ score, train, calls, assisted, lastCall }: Simulation, rate: number) {
     this.out.scoring.hidden = !score;
     this.out.scoreParts.hidden = !score || score.result !== null;
     if (!score) return;
     const { points, result, late } = score;
     this.out.scoring.classList.toggle('over', result !== null);
     this.set('score', result ? '' : String(total(points)));
-    this.set('scoreLabel', result ? 'Driving on' : assisted ? 'Not saved' : 'Heading for');
+    const what = !score.near ? 'Heading for' : lastCall ? 'Finishing here' : 'Stopping here';
+    this.set('scoreLabel', result ? 'Driving on' : assisted ? 'Not saved' : what);
     if (score.rough) this.roughUntil = train.time + rate;
     const rough = train.time < this.roughUntil;
     const slow = late > 0.5;
     this.set('scoreNote', result ? 'Not scored' : rough ? 'Too rough' : `${duration(late)} ${slow ? 'late' : 'in hand'}`);
     this.out.scoring.classList.toggle('losing', !result && (rough || slow));
     const stops = calls.length > 1 ? `, ${score.stops.length} of ${calls.length} made` : '';
-    this.set('scoreParts', `Heading for: time ${points.time}, ride ${points.smooth}, stop ${points.stop}${stops}`);
+    this.set('scoreParts', `${what}: time ${points.time}, ride ${points.smooth}, stop ${points.stop}${stops}`);
   }
 
   /** Stops made or missed when last looked at */
@@ -191,8 +192,9 @@ export class Hud {
     this.set('place', place);
     // What to do is the autopilot's business, except that the doors are open.
     const told = this.coach.next(sim, !!wait, rate);
-    this.set('hint', sim.score?.result || (sim.autopilot && sim.doors === null) ? '' : hint || told);
-    this.out.hint.classList.toggle('enough', !hint && told.startsWith('Enough'));
+    if (sim.score?.result || (sim.autopilot && sim.doors === null)) this.set('hint', '');
+    else if (hint !== null) this.set('hint', hint || told);
+    if (hint !== null) this.out.hint.classList.toggle('enough', !hint && told.startsWith('Enough'));
     this.out.hint.classList.toggle('aside', sim.doors !== null);
     if (sim.trip.open && call.id !== this.ahead) {
       const passed = this.ahead && route.data.stations.find((st) => st.id === this.ahead);

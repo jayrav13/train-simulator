@@ -6,6 +6,8 @@ import type { Square } from './world-file';
 
 /** How far a wall goes into the street, stands above the land behind it, and its thickness, m */
 const [DEEP, OVER, THICK] = [0.3, 0.15, 0.35];
+/** Each piece goes on so far past its ends, m: some end a centimetre beside the next one, as places are kept in whole ones, and light came through there as a thin line */
+const LAP = 0.02;
 /** Lower ones are only a step in the land, m. They close the gap there, in the colour of earth and without a top: as concrete they were pieces of wall alone in
  *  a bank, and a flat top lay on the ground as a thin white line (#306). */
 const LOWEST = 0.3;
@@ -27,7 +29,9 @@ export function walls(file: RouteFile): (square: Square) => Making {
         const [p, q] = [2, 6].map((k) => ({ x: x + n[k] / 100, y: y + n[k + 1] / 100, foot: n[k + 2] / 100, top: n[k + 3] / 100 }));
         const long = Math.hypot(q.x - p.x, q.y - p.y);
         if (long < 0.005) continue; // less than the files can tell
-        const [ox, oy] = [((q.y - p.y) / long) * THICK, (-(q.x - p.x) / long) * THICK];
+        const [dx, dy] = [(q.x - p.x) / long, (q.y - p.y) / long];
+        for (const [e, by] of [[p, -LAP], [q, LAP]] as const) { e.x += dx * by; e.y += dy * by; }
+        const [ox, oy] = [dy * THICK, -dx * THICK];
         const over = (e: typeof p) => (e.top - e.foot > LOWEST ? OVER : 0);
         const at = (e: typeof p, z: number, back = 0) => toScene(e.x + ox * back, e.y + oy * back, z);
         // Texture runs along whichever way the wall mostly does, so that it goes on from piece to piece.

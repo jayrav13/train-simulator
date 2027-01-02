@@ -45,7 +45,8 @@ DROP = (0.6, 1.0)  # how much higher it has to be for a wall to begin, and to st
 KERB = 11.0  # a sidewalk this close to the middle of a street belongs to it, m
 WALLED = 120.0  # further from a track no walls are made between streets, m
 EASED = (2.0, 3.0)  # between two streets kept high side by side no wall can stand: up to this step there is a slope, and from the second on none, m
-LOW = (0.15, 0.3)  # and the same between two streets that lie side by side, m
+LOW = (0.15, 0.3)  # and the same right beside a track, where a low wall would stop and begin again otherwise, m
+FALL = 0.3  # and for one to begin between two streets that lie side by side: if lower, streets that meet got bumps and torn walls, m
 UNDER = 0.25  # walls stand a little above the land behind them, but below a bridge that goes on from there they end this much lower, m
 EDGE = 0.3  # the land stays low this far beyond the edge of a platform, m
 APART = 50.0  # outlines are made simpler in squares of this size, each on its own, m
@@ -155,10 +156,13 @@ class Beside:
         self.anew = cKDTree(q[alone]).query(q)[0] < ROUND if alone.any() else alone
         self.q, self.way = q, np.vstack([np.gradient(t["q"], axis=0) for t in laid.values()])
         self.way /= np.hypot(*self.way.T)[:, None]
-        near = (self.off(q[j], i) <= CLOSE) | (self.anew[i] & (np.hypot(*(q[i] - q[j]).T) <= CLOSE_OWN))
-        i, j = i[near], j[near]
+        apart = self.off(q[j], i)
+        near = (apart <= CLOSE) | (self.anew[i] & (np.hypot(*(q[i] - q[j]).T) <= CLOSE_OWN))
+        i, j, apart = i[near], j[near], apart[near]
         i, j = np.where(z[i] < z[j], i, j), np.where(z[i] < z[j], j, i)
-        good = (z[j] - z[i] > 0.5) & (own[i] != own[j]) & ~inside[i] & ~inside[j] & ~bridge[i]
+        # Almost that far apart there is room for a slope: a low wall there came and went with every few centimetres (#306).
+        step = np.where(self.anew[i], 0.5, np.interp(apart, [CLOSE - 1.5, CLOSE], [0.5, 1]))
+        good = (z[j] - z[i] > step) & (own[i] != own[j]) & ~inside[i] & ~inside[j] & ~bridge[i]
         i, j = i[good], j[good]
         high = ~bridge[j]
         np.minimum.at(self.apart, i[high], np.hypot(*(q[i] - q[j])[high].T))
@@ -627,7 +631,7 @@ def steps(gap):
 
 def fall(gap):
     """The same between two streets this far from edge to edge: where a bank between them would be too steep."""
-    first = LOW[0] + 0.5 * np.maximum(gap - 2, 0)
+    first = FALL + 0.5 * np.maximum(gap - 2, 0)
     return first, first * 1.3 + 0.1
 
 
@@ -692,10 +696,14 @@ class Streets:
             self.parts = np.array([*self.parts, *self.stands])
             self.tree = STRtree(self.parts)
             return
-        # Two streets that meet have a point in common. Which one is found there must not depend on how many others there are: the lower one.
+        # Two streets that meet have a point in common. What is found there must not depend on how many others there are: it is
+        # the mean of both, as with the lower one streets became steeper beside Palo Alto station.
         places, level, walks = np.vstack(places), np.concatenate(heights), np.concatenate(walks)
         order = np.lexsort((walks, level, *np.round(places, 3).T))
-        order = order[np.concatenate([[True], (np.diff(np.round(places, 3)[order], axis=0) != 0).any(1)])]
+        new = np.concatenate([[True], (np.diff(np.round(places, 3)[order], axis=0) != 0).any(1)])
+        group = np.cumsum(new) - 1
+        level[order[new]] = np.bincount(group, level[order]) / np.bincount(group)
+        order = order[new]
         self.middle, self.level, walks = cKDTree(places[order]), level[order], walks[order]
         # A sidewalk is often on a ledge above the street where that goes below the line, with no room here for a bank between them.
         # It lies as low as the street, or the edge of the street would climb to it.

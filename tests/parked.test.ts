@@ -17,6 +17,7 @@ import { sees, Sight, trackside, type Place } from '../src/render/sight';
 import { beside, placeSignal, Tracks } from '../src/render/signal-place';
 import { wayOf, type Rails } from '../src/route-file';
 import { buriedIn } from '../src/render/tunnels';
+import type { Route } from '../src/sim/route';
 import { ACS64, AMFLEET } from '../src/sim/config';
 import { JOLT, ride } from './ride';
 import { readRegion } from './world';
@@ -29,6 +30,8 @@ const PLACES = [
   { id: 'bay-area', station: 'san-jose-diridon', tracks: ['5', '6', '7', '8', '9'] },
   { id: 'new-jersey', station: 'new-york-penn', tracks: ['5', '6', '7', '8', '9', '11', '13', '14', '16'] },
 ];
+/** Far more than a camera looks from a train within 800 m of the mark, m */
+const NEAR = 1500;
 /** Half the width of a train, m */
 const SIDE = 1.6;
 
@@ -38,16 +41,25 @@ const spot = (rails: Rails, at: [number, number]) => Math.min(...rails.x.slice(1
   return Math.hypot(rails.x[i] + dx * u - at[0], rails.y[i] + dy * u - at[1]);
 }));
 
+/** What the cameras look past at each station */
+const sights = new Map<string, Sight>();
 /** What is built of a region, once for all tests */
 const built = new Map<string, Promise<Awaited<ReturnType<typeof build>>>>();
 async function build(id: string) {
   const region = readRegion(id);
   const special = await landmarks({ region: id, ...region } as unknown as Parameters<typeof landmarks>[0]);
   const ceiling = (t: Parameters<NonNullable<(typeof special)[number]['ceiling']>>[0]) => special.reduce<number | undefined>((h, l) => h ?? l.ceiling?.(t), undefined);
-  const sight = new Sight();
-  for (const s of region.squares) sight.add({ ...without(s, special), tunnels: s.tunnels }, ceiling);
-  for (const l of special) if (l.sight) sight.add(l.sight);
-  return { ...region, sight, special: special.filter((l) => l.parked).map((l) => ({ how: l.parked!, berths: berths(region, l.parked!.stands) })) };
+  /** What stands within `NEAR` of a place: a camera looks no further, and each of its looks goes through all there is */
+  const sightAt = ([x, y]: [number, number]) => {
+    const sight = new Sight();
+    for (const s of region.squares) {
+      const some = [...s.buildings, ...s.platforms].flatMap((b) => b.p).concat(s.decks.flatMap((d) => d.sections.map(([a, b]): [number, number] => [a, b])), s.blocks.map(([a, b]): [number, number] => [a, b]), s.tunnels.flatMap((t) => t.sections.map(([a, b]): [number, number] => [a, b])), (s.steel ?? []).flatMap((t) => t.ends.map(([a, b]): [number, number] => [a, b])));
+      if (some.some(([a, b]) => Math.hypot(a - x, b - y) < NEAR)) sight.add({ ...without(s, special), tunnels: s.tunnels }, ceiling);
+    }
+    for (const l of special) if (l.sight) sight.add(l.sight);
+    return sight;
+  };
+  return { ...region, sightAt, special: special.filter((l) => l.parked).map((l) => ({ how: l.parked!, berths: berths(region, l.parked!.stands) })) };
 }
 const get = (id: string) => { if (!built.has(id)) built.set(id, build(id)); return built.get(id)!; };
 
@@ -61,7 +73,8 @@ describe.each(PLACES)('trains standing at $station', ({ id, station, tracks }) =
     const data = await get(id);
     const index = data.special.findIndex((s) => s.berths.some((b) => tracks.includes(b.track) && Math.hypot(b.to[0] - at(data)[0], b.to[1] - at(data)[1]) < 900));
     const place = data.special[index];
-    return { ...data, place, trips: journeys.map((journey) => {
+    if (!sights.has(station)) sights.set(station, data.sightAt(at(data)));
+    return { ...data, place, sight: sights.get(station)!, trips: journeys.map((journey) => {
       const { route, trip, direction } = prepare(data.file, journey);
       return { journey, route, direction, arrives: journey.to === station, trains: choose(place.how, place.berths, `${index} ${keyOf(trip)}`) };
     }) };
@@ -75,6 +88,15 @@ describe.each(PLACES)('trains standing at $station', ({ id, station, tracks }) =
   const name = ({ from, to, pattern }: Journey) => `${from} to ${to}, ${pattern}`;
   /** Both ends and the middle of each vehicle */
   const points = (t: Standing) => t.cars.flatMap(({ s, loco }) => [-0.5, 0, 0.5].map((k) => placeOn(t.berth, s + k * (loco ? ACS64 : AMFLEET).length)));
+
+  /** The way in or out, and the part of it near standing trains: camera 1 minds what comes in the next 150 m, and further from all of them it goes as without them */
+  const stretch = (route: Route, mark: number, arrives: boolean, trains: Standing[]) => {
+    const [from, to] = arrives ? [Math.max(mark - 500, 30), mark] : [mark, Math.min(mark + 500, route.length - 1)];
+    const all = trains.flatMap(points);
+    const beside = Array.from({ length: Math.ceil((to - from) / 5) + 1 }, (_, i) => Math.min(from + 5 * i, to))
+      .filter((s) => { const p = route.position(s); return all.some(([x, y]) => Math.hypot(x - p.x, y - p.y) < 200); });
+    return { from, to, beside };
+  };
 
   it('has rails for them that none of our trains uses, on any trip and either way', async () => {
     const { file, place } = await all();
@@ -222,33 +244,64 @@ describe.each(PLACES)('trains standing at $station', ({ id, station, tracks }) =
     const { sight, trips } = await all();
     const faults: string[] = [];
     const done = new Set<string>();
-    for (const { journey, route, arrives, trains } of trips) {
+    /** How much the speed of the camera beside the train changes at each picture of a ride, m/s */
+    const jolts = (p: { front: number; eye: readonly number[]; focus: readonly number[] }[]) => {
+      const out: { front: number; by: number }[] = [];
+      let last: number[] = [];
+      for (let i = 1; i < p.length; i++) {
+        const v = [0, 1, 2].map((k) => (p[i].eye[k] - p[i].focus[k] - p[i - 1].eye[k] + p[i - 1].focus[k]) * 60);
+        if (i > 1) out.push({ front: p[i].front, by: Math.hypot(...v.map((a, k) => a - last[k])) });
+        last = v;
+      }
+      return out;
+    };
+    /** Those without standing trains, once for each way and view */
+    const bare = new Map<string, ReturnType<typeof jolts>>();
+    for (const { journey, route, direction, arrives, trains } of trips) {
       const key = `${arrives} ${trains.map((t) => t.berth.track).sort().join()}`;
       if (done.has(key)) continue;
       done.add(key);
       if (done.size > 10) break;
       const { mark } = route.data.stations.find((s) => s.id === station)!;
-      const [from, to] = arrives ? [mark - 500, mark] : [mark, Math.min(mark + 500, route.length - 1)];
+      const { from, to, beside } = stretch(route, mark, arrives, trains);
+      if (!beside.length) continue;
       for (const look of [{}, { yaw: -0.35 }]) {
-        const run = () => [...ride(route, sight, Math.max(from, 30), to, 8, look)];
-        const bare = run();
+        const run = (a: number, b: number) => [...ride(route, sight, a, b, 8, look)];
+        const way = `${direction} ${arrives} ${JSON.stringify(look)}`;
+        if (!bare.has(way)) bare.set(way, jolts(run(from, to)));
         const own = solids(trains);
         sight.add(own);
-        const full = run();
+        const full = run(beside[0], beside.at(-1)!);
         for (const { eye, front } of full) if (sight.filled([...eye] as Place)) { faults.push(`in a train at ${(front - mark).toFixed(0)}, ${name(journey)}`); break; }
         sight.remove(own);
-        /** How much the speed of the camera beside the train changes at most from one picture to the next, m/s */
-        const jolt = (p: typeof full) => {
-          let [most, last] = [0, [0, 0, 0]];
-          for (let i = 1; i < p.length; i++) {
-            const v = [0, 1, 2].map((k) => (p[i].eye[k] - p[i].focus[k] - p[i - 1].eye[k] + p[i - 1].focus[k]) * 60);
-            if (i > 1) most = Math.max(most, Math.hypot(...v.map((a, k) => a - last[k])));
-            last = v;
-          }
-          return most;
-        };
-        if (jolt(full) > Math.max(jolt(bare), JOLT) + 0.01) faults.push(`jolt ${jolt(full).toFixed(2)}, without ${jolt(bare).toFixed(2)}, ${name(journey)} ${JSON.stringify(look)}`);
+        const most = (some: ReturnType<typeof jolts>) => Math.max(...some.map(({ by }) => by));
+        const [now, before] = [most(jolts(full)), most(bare.get(way)!)];
+        if (now > Math.max(before, JOLT) + 0.01) faults.push(`jolt ${now.toFixed(2)}, without ${before.toFixed(2)}, ${name(journey)} ${JSON.stringify(look)}`);
       }
+    }
+    expect(faults).toEqual([]);
+  });
+
+  // From the usual views camera 1 is above them. Low at the side it would ride along inside one, if it did not know of them.
+  it('does not let camera 1 stay in one from low at the side', async () => {
+    const { sight, trips } = await all();
+    const faults: string[] = [];
+    const done = new Set<string>();
+    for (const { journey, route, arrives, trains } of trips) {
+      const key = `${arrives} ${trains.map((t) => t.berth.track).sort().join()}`;
+      if (done.has(key)) continue;
+      done.add(key);
+      if (done.size > 6) break;
+      const { beside } = stretch(route, route.data.stations.find((s) => s.id === station)!.mark, arrives, trains);
+      if (!beside.length) continue;
+      const own = solids(trains);
+      sight.add(own);
+      for (const yaw of [1.2, -1.2]) {
+        const inside = [...ride(route, sight, beside[0], beside.at(-1)!, 8, { yaw, pitch: 0.06, distance: 20 })].filter(({ eye }) => sight.filled([...eye] as Place)).length;
+        // It may pass through one on its way round to the other side, for less than a second.
+        if (inside >= 60) faults.push(`${inside} pictures in a train, ${name(journey)}, ${yaw}`);
+      }
+      sight.remove(own);
     }
     expect(faults).toEqual([]);
   });

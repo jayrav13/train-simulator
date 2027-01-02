@@ -1,4 +1,4 @@
-import type { RouteFile, SquareFile, TrackFile } from '../route-file';
+import type { LineFile, RouteFile, SquareFile, TrackFile } from '../route-file';
 
 /** Reads the files that tools/route/pack.py writes. Both must agree. */
 
@@ -61,6 +61,22 @@ export function readRoute(bytes: Uint8Array): RouteFile {
   const file: RouteFile = { ...rest, tracks: all(tracks ?? {}), ...(paths && { paths: all(paths) }) };
   if (at !== data.length) throw new Error('The route is not as long as it says. Run: npm run route');
   return file;
+}
+
+/** What stands along a line. Points of side tracks and supports of wires come as differences of differences, in whole `steps`, the supports in columns: back to the
+ *  very numbers that the build rounded, as in `readRoute`. */
+export function readLine(bytes: Uint8Array): LineFile {
+  const { steps, ...line } = JSON.parse(new TextDecoder().decode(bytes)) as LineFile & { steps?: number };
+  if (!steps) return line; // of a build before #311
+  // In place, as nobody else has these lists
+  const plain = (list: number[]) => {
+    let [by, sum] = [0, 0];
+    for (let i = 0; i < list.length; i++) list[i] = (sum += by += list[i]) / steps;
+    return list;
+  };
+  for (const { x, y, z } of line.sides) for (const list of [x, y, z]) plain(list);
+  const columns = line.supports.map(plain);
+  return { ...line, supports: (columns[0] ?? []).map((_, i) => columns.map((c) => c[i])) };
 }
 
 /** The land out to the horizon. */

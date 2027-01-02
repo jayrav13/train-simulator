@@ -45,9 +45,10 @@ DROP = (0.6, 1.0)  # how much higher it has to be for a wall to begin, and to st
 KERB = 11.0  # a sidewalk this close to the middle of a street belongs to it, m
 WALLED = 120.0  # further from a track no walls are made between streets, m
 EASED = (2.0, 3.0)  # between two streets kept high side by side no wall can stand: up to this step there is a slope, and from the second on none, m
-LOW = (0.3, 0.5)  # and the same between two streets that lie side by side, m
+LOW = (0.15, 0.3)  # and the same between two streets that lie side by side, m
 UNDER = 0.25  # walls stand a little above the land behind them, but below a bridge that goes on from there they end this much lower, m
 EDGE = 0.3  # the land stays low this far beyond the edge of a platform, m
+APART = 50.0  # outlines are made simpler in squares of this size, each on its own, m
 SLOPE = 1.5  # the steepest that land is made to rise or fall beside a track
 
 
@@ -73,6 +74,69 @@ def yard(platforms, lines):
     return rise
 
 
+def eased(shape, *by):
+    """A shape grown or shrunk by each of these in turn. Its outlines begin at a fixed corner each and come in a fixed order before every step: `unary_union`
+    begins them anywhere, and `buffer` leaves out other corners then, so that a new track moved a few of them all along the line, and many heights (#305)."""
+    for v in by:
+        shape = shapely.normalize(shape).buffer(v)
+    return shapely.normalize(shape)
+
+
+def simpler(shape, by):
+    """A shape with fewer corners, which moves its outlines by no more than `by`. What lies within one square of `APART` is made simpler on its own, as the
+    outlines of all streets near the line run together: what is added at one end of them changed which corners were kept at the other (#305)."""
+    def ring(line):
+        p = shapely.get_coordinates(line)
+        cell = np.floor(p / APART)
+        points, ends = [p[:1]], []
+        at = 1
+        for k in np.flatnonzero((cell[1:] != cell[:-1]).any(1)):
+            a, b = p[k], p[k + 1]
+            points.append(p[at:k + 1])
+            at = k + 1
+            t = {(v * APART - a[n]) / (b[n] - a[n]) for n in (0, 1) for v in range(int(min(cell[k:k + 2, n])) + 1, int(max(cell[k:k + 2, n])) + 1)}
+            first = sum(map(len, points))
+            points.append(a + (b - a) * np.array(sorted(t))[:, None])
+            ends += range(first, first + len(t))
+        p = np.vstack([*points, p[at:]])
+        if not ends:
+            return shapely.get_coordinates(LineString(p).simplify(by))
+        p = np.vstack([p[ends[0]:-1], p[:ends[0] + 1]])
+        ends = [*(k - ends[0] for k in ends), len(p) - 1]
+        return np.vstack([p[:1], *[shapely.get_coordinates(LineString(p[a:b + 1]).simplify(by))[1:] for a, b in zip(ends, ends[1:])]])
+    out = []
+    for g in shapely.get_parts(shapely.normalize(shape)):
+        if g.geom_type == "Polygon" and not g.is_empty:
+            shell, *holes = [ring(r) for r in (g.exterior, *g.interiors)]
+            out.append(Polygon(shell, [h for h in holes if len(h) > 3]).buffer(0) if len(shell) > 3 else Polygon())
+    return shapely.normalize(unary_union(out))
+
+
+class Nearest:
+    """The nearest of some tracks to places. To the track itself and not its points, which are 5 m apart: beside one 5 m away those are up to 0.6 m further
+    off, and where the land may rise from there, a low wall went up and down with them, or came out of the ground in pieces (`torn`, #306)."""
+
+    def __init__(self, tracks, shown):
+        """`tracks` have points `q` and heights `z`, and `shown` tells which points of all of them count."""
+        q, z = (np.concatenate([t[k] for t in tracks]) for k in ("q", "z"))
+        way, rise = (np.concatenate([np.gradient(t[k], axis=0) for t in tracks]) for k in ("q", "z"))
+        long = np.hypot(*way.T)
+        first = np.zeros(len(q), bool)
+        first[np.cumsum([0, *(len(t["q"]) for t in tracks)])[:-1]] = True
+        # How far the track goes on to each side of a point, as far as that is the nearest one
+        self.back, self.ahead = (np.where(end, 0, long / 2 + 0.1)[shown] for end in (first, np.roll(first, -1)))
+        self.q, self.z, self.way, self.rise = q[shown], z[shown], (way / long[:, None])[shown], (rise / long)[shown]
+        self.tree = cKDTree(self.q)
+
+    def __call__(self, p):
+        """How far off it is, and the height of its rails there"""
+        i = self.tree.query(p)[1]
+        away = p - self.q[i]
+        along = (away * self.way[i]).sum(1)
+        on = np.clip(along, -self.back[i], self.ahead[i])
+        return np.hypot((away[:, ::-1] * self.way[i] * [1, -1]).sum(1), along - on), self.z[i] + self.rise[i] * on
+
+
 class Beside:
     """Tracks close beside or below higher ones, such as on the ramp to a tunnel or under a flyover. The land follows the nearest
     track, so it would lie over them: they get a trench as wide as themselves, or clear ground below a bridge."""
@@ -82,13 +146,13 @@ class Beside:
         own = np.concatenate([np.full(len(t["q"]), k) for k, t in enumerate(laid.values())])
         self.apart, under = np.full(len(q), np.inf), np.zeros(len(q), bool)
         alone = np.concatenate([t["own"] if "own" in t else np.zeros(len(t["q"]), bool) for t in laid.values()])
-        i, j = cKDTree(q).query_pairs(CLOSE_OWN if alone.any() else CLOSE, output_type="ndarray").T
-        # Beside one of those the walls are asked for anew, and by the lines of the tracks rather than their points, which are 5 m apart, or
-        # they would be in pieces wherever tracks are 6 to 7 m from each other (#212).
+        # How far tracks are from each other is asked by their lines rather than their points, which are 5 m apart, or the walls would be
+        # in pieces wherever tracks are 6 to 7 m from each other (#212, #306). Beside one of those on a level of its own they may be a little further.
+        i, j = cKDTree(q).query_pairs(max(CLOSE_OWN, np.hypot(CLOSE, PIECE)), output_type="ndarray").T
         self.anew = cKDTree(q[alone]).query(q)[0] < ROUND if alone.any() else alone
         self.q, self.way = q, np.vstack([np.gradient(t["q"], axis=0) for t in laid.values()])
         self.way /= np.hypot(*self.way.T)[:, None]
-        near = (np.hypot(*(q[i] - q[j]).T) <= CLOSE) | self.anew[i]
+        near = (self.off(q[j], i) <= CLOSE) | (self.anew[i] & (np.hypot(*(q[i] - q[j]).T) <= CLOSE_OWN))
         i, j = i[near], j[near]
         i, j = np.where(z[i] < z[j], i, j), np.where(z[i] < z[j], j, i)
         good = (z[j] - z[i] > 0.5) & (own[i] != own[j]) & ~inside[i] & ~inside[j] & ~bridge[i]
@@ -110,24 +174,22 @@ class Beside:
                     pieces.append(LineString(t["q"][k:k + 2]).buffer(wide, cap_style="flat"))
             start += len(t["q"])
         # The outer side of a bend would have notches.
-        # As this is made simpler as one, a new track anywhere moves a few corners all along the line, here and in the other outlines of this file (#305).
-        whole = unary_union(pieces).buffer(0.2).buffer(-0.2).simplify(0.05)
+        whole = simpler(eased(unary_union(pieces), 0.2, -0.2), 0.05)
         self.parts = [p for p in shapely.get_parts(whole) if p.geom_type == "Polygon" and p.area > 4]
         self.area = unary_union(self.parts).buffer(0.02)
         prepare(self.area)
+
+    def off(self, p, m):
+        """How far places are from the piece of track around a point of it each: past its end, and where the next points are in a trench, that is all there is of it."""
+        away, way = p - self.q[m], self.way[m]
+        return np.hypot((away[:, ::-1] * way * [1, -1]).sum(1), np.maximum(np.abs((away * way).sum(1)) - PIECE, 0))
 
     def nearest(self, p, d, i):
         """The track that the land at a place belongs to: the higher one, except on the open side of a lower one."""
         k = np.flatnonzero(self.low[i])
         if len(k):
-            far, j = self.others.query(p[k])
-            here, close = d[k], np.full(len(k), CLOSE)
-            if (new := self.anew[i[k]]).any():
-                def off(m):
-                    """To the piece of track around a point of it: past its end, and where the next points are in a trench, that is all there is of it."""
-                    away, way = p[k] - self.q[m], self.way[m]
-                    return np.hypot((away[:, ::-1] * way * [1, -1]).sum(1), np.maximum(np.abs((away * way).sum(1)) - PIECE, 0))
-                far, here, close = np.where(new, off(self.rest[j]), far), np.where(new, off(i[k]), here), np.where(new, CLOSE_OWN, close)
+            j = self.others.query(p[k])[1]
+            far, here, close = self.off(p[k], self.rest[j]), self.off(p[k], i[k]), np.where(self.anew[i[k]], CLOSE_OWN, CLOSE)
             # Only from a track that is itself close. Where the gap opens it is shared halfway again, step by step, or the bank would end at once.
             share = np.clip((close - far - here) / 2, 0, 1)
             on = (far < self.apart[i[k]] + 1) & (far - here < share * close)
@@ -197,7 +259,7 @@ class Abutments:
             for k, d in zip(near, crossed.query(t["q"][near])[0] if len(near) else ()):
                 along = unit(t["q"][min(k + 1, n - 1)] - t["q"][max(k - 1, 0)]) * HALF
                 high.append(LineString([t["q"][k] - along, t["q"][k] + along]).buffer(np.clip(d / 2, HALF, BANK), cap_style="flat"))
-        left = whole.difference(unary_union(high)).buffer(-0.2).buffer(0.2).simplify(0.05)
+        left = simpler(eased(whole.difference(unary_union(high)), -0.2, 0.2), 0.05)
         self.parts = [p for p in shapely.get_parts(left) if p.geom_type == "Polygon" and p.area > 4]
         self.ends, self.lines = np.array(ends), np.array(lines)
         self.near = cKDTree(self.ends[:, :2])
@@ -373,7 +435,7 @@ class Beds:
         if found:
             beside = unary_union([line.buffer(LEDGE + 2) for line in lines])
             keep = unary_union([line.buffer(ROOM) for line in lines] + [c.buffer(BANK) for c in crossed])
-            out.append(unary_union(found).buffer(1).buffer(-1).intersection(beside).difference(keep))
+            out.append(eased(unary_union(found), 1, -1).intersection(beside).difference(keep))
         outlines = shapely.buffer(self.pieces, self.half, cap_style="flat")
         seen = shapely.dwithin(tracks, self.pieces, WALLED)
         for i in np.flatnonzero(seen & shapely.dwithin(tracks, self.pieces, REACH)):
@@ -585,8 +647,9 @@ class Streets:
         None of them raises the land at `platforms`: where one would, it is cut along the edge of the platform, and a wall stands at its back."""
         self.beds, self.natural, self.high, self.skip = beds, natural, [], skip
         self.nearest, self.trenches, self.ends = nearest, trenches, ends
-        near = unary_union([line.buffer(REACH) for line in lines])
-        wider = near.buffer(HUMP)
+        # Streets are measured from where they come into this, every 2 m: where its outline moved a little, one was 3 m lower all at once (#305).
+        near = shapely.normalize(unary_union([line.buffer(REACH) for line in lines]))
+        wider = eased(near, HUMP)
         for g in (near, wider):
             prepare(g)
         areas, places, heights, walks = [], [], [], []
@@ -626,7 +689,11 @@ class Streets:
             self.parts = np.array([*self.parts, *self.stands])
             self.tree = STRtree(self.parts)
             return
-        self.middle, self.level, walks = cKDTree(np.vstack(places)), np.concatenate(heights), np.concatenate(walks)
+        # Two streets that meet have a point in common. Which one is found there must not depend on how many others there are: the lower one.
+        places, level, walks = np.vstack(places), np.concatenate(heights), np.concatenate(walks)
+        order = np.lexsort((walks, level, *np.round(places, 3).T))
+        order = order[np.concatenate([[True], (np.diff(np.round(places, 3)[order], axis=0) != 0).any(1)])]
+        self.middle, self.level, walks = cKDTree(places[order]), level[order], walks[order]
         # A sidewalk is often on a ledge above the street where that goes below the line, with no room here for a bank between them.
         # It lies as low as the street, or the edge of the street would climb to it.
         if walks.any() and not walks.all():
@@ -634,8 +701,8 @@ class Streets:
             self.level[walks] = np.where(d < KERB, np.minimum(self.level[walks], self.level[~walks][i]), self.level[walks])
         keep = unary_union([line.buffer(ROOM) for line in lines]).difference(self.carried)
         # Strips between a street and its sidewalk go with them. One is left beside a platform, or the two would be one cut without a wall between.
-        whole = unary_union(areas).buffer(1.5).buffer(-1.5).intersection(near).difference(unary_union([keep, *trenches.parts, *[g.buffer(EDGE) for g in self.stands]])).simplify(0.15)
-        whole = whole.difference(unary_union(self.high)).buffer(-0.05).buffer(0.05)
+        whole = simpler(eased(unary_union(areas), 1.5, -1.5).intersection(near).difference(unary_union([keep, *trenches.parts, *[g.buffer(EDGE) for g in self.stands]])), 0.15)
+        whole = eased(whole.difference(unary_union(self.high)), -0.05, 0.05)
         own = [p for p in shapely.get_parts(whole) if p.geom_type == "Polygon" and p.area > 4]
         self.parts = np.array([*trenches.parts, *own, *self.stands, *self.abut([*own, *self.stands])])
         self.tree = STRtree(self.parts)
@@ -648,7 +715,7 @@ class Streets:
         found = [g for g in self.beds.ledges(lines, crossed) if not g.is_empty]
         if found:
             # Nor does one kept high between two streets reach on to a track or a platform.
-            whole = unary_union(found).difference(unary_union([self.clear, *self.parts])).buffer(-0.2).buffer(0.2).simplify(0.1)
+            whole = simpler(eased(unary_union(found).difference(unary_union([self.clear, *self.parts])), -0.2, 0.2), 0.1)
             self.high = [p for p in shapely.get_parts(whole) if p.geom_type == "Polygon" and p.area > 4]
         self.ledge = STRtree(self.high)
 
@@ -668,7 +735,7 @@ class Streets:
             over = self.beds(p, z) - z > STEP
             if over.any():
                 found.append(unary_union(shapely.buffer(shapely.points(p[over]), 5).tolist()).intersection(g.buffer(EDGE)))
-        whole = unary_union(found).difference(unary_union(self.trenches.parts)).buffer(-0.05).buffer(0.05).simplify(0.05)
+        whole = simpler(eased(unary_union(found).difference(unary_union(self.trenches.parts)), -0.05, 0.05), 0.05)
         out = [p for p in shapely.get_parts(whole) if p.geom_type == "Polygon" and p.area > 1]
         self.stand = unary_union(out).buffer(0.02)
         prepare(self.stand)

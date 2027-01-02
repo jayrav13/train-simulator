@@ -1,6 +1,6 @@
 import { bytesOf, Early, jsonOf, learn, listed, type Bytes } from '../files';
-import type { LineFile, RouteFile } from '../route-file';
-import { readFar, readRoute, readSquare } from './world-file';
+import type { RouteFile } from '../route-file';
+import { readFar, readLine, readRoute, readSquare } from './world-file';
 
 const folder = (region: string) => `route/${region}`;
 export const squareAt = (region: string, kx: number, ky: number) => `${folder(region)}/world/${kx}_${ky}.bin`;
@@ -53,7 +53,7 @@ export async function loadWorld(file: RouteFile, base: Base, progress: (share: n
   // Worked out while those are on their way, as it takes a moment too.
   const early = new Early(next(), base.all);
   const [line, far] = await Promise.all([base.line, base.far]);
-  return { region, file, line: JSON.parse(new TextDecoder().decode(line)) as LineFile, far: readFar(file, far), photo, early: early as Early | undefined };
+  return { region, file, line: readLine(line), far: readFar(file, far), photo, early: early as Early | undefined };
 }
 export type WorldData = Omit<Awaited<ReturnType<typeof loadWorld>>, 'photo' | 'early'> & { photo?: Promise<Bytes>; early?: Early };
 

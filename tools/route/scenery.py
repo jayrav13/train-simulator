@@ -22,6 +22,7 @@ OVER_ROAD = 4.9  # from a road to the underside of a bridge over it
 BRIDGE_REACH = 300.0  # bridges further from the line than this are not drawn
 SPAN = 24.0  # longest road span wanted between supports
 RAMP = 0.07  # steepest approach added where a deck had to be raised
+LIFT, FREE = 0.6, 2.0  # a deck is lifted over land that comes through it by no more than this, further than that from its ends, m
 ROOM = 4.6  # from the middle of a track to where a wall can stand, as in land.py
 FOOT_RAMP = 0.28  # and the steepest on a footbridge that has its ramps on the map: some have turns that are not there
 RAMP_LONG = 130  # and the longest, m
@@ -211,7 +212,35 @@ def rest_on(xy, at, z, half, ground):
     rises to such a place as gently as any ramp."""
     n = left(unit(np.gradient(xy, axis=0)))
     high = np.max([ground(*(xy + n * half * u).T) for u in (-0.8, -0.4, 0, 0.4, 0.8)], axis=0) + 0.08
-    return np.maximum(z, (high[None] - RAMP * np.abs(at[:, None] - at[None])).max(1))
+    return clear_of_land(xy, at, np.maximum(z, (high[None] - RAMP * np.abs(at[:, None] - at[None])).max(1)), half, ground)
+
+
+def clear_of_land(xy, at, z, half, ground, fixed=()):
+    """Lift a deck where the land comes through it between its cross-sections, which are up to 6 m apart, or beside its middle: a strip of bare ground lay across
+    the road there (#306). Only a little, and not where it ends or meets another one, `fixed` along it: what stands out further is left of a bridge in the survey."""
+    n = left(unit(np.gradient(xy, axis=0)))
+    s = np.arange(FREE, at[-1] - FREE + 0.01, 1.5)
+    if len(s) < 2:
+        return z
+    i = np.clip(np.searchsorted(at, s, side="right") - 1, 0, len(at) - 2)
+    u = ((s - at[i]) / (at[i + 1] - at[i]))[:, None]
+    # Across as it is drawn: straight from cross-section to cross-section
+    p = [(xy[i] + n[i] * half * v) * (1 - u) + (xy[i + 1] + n[i + 1] * half * v) * u for v in (-0.95, -0.6, -0.3, 0, 0.3, 0.6, 0.95)]
+    land = ground(*np.vstack(p).T).reshape(len(p), -1)
+    top = np.interp(s, at, z)
+    need = np.where(land < top + LIFT, land, -np.inf).max(0) + 0.05
+    free = np.min([np.clip(np.abs(at - v) / 4, 0, 1) for v in (0, at[-1], *fixed)], axis=0)
+    z = z.copy()
+    for _ in range(4):
+        short = need - np.interp(s, at, z)
+        if short.max() < 0.01:
+            break
+        more = np.zeros(len(at))
+        np.maximum.at(more, i, short)
+        np.maximum.at(more, i + 1, short)
+        # Its neighbours rise with it, or there would be a bump in the road.
+        z += (more[None] * np.clip(1 - np.abs(at[:, None] - at[None]) / 25, 0, 1)).max(1) * free
+    return z
 
 
 def come_down(at, z, line, tracks, lands, low_streets, land):
@@ -486,6 +515,7 @@ def far_bridges(osm, ways, geometry, tracks, tree, dem, bored, crossing, taken, 
         for p in (xy - side, xy + side):
             drawn_there = ground(*p.T)
             z = np.maximum(z, np.where(drawn_there > dem(*p.T) + 0.3, drawn_there + 0.08, z))
+        z = clear_of_land(xy, at, z, width / 2, ground, [v for n, v in zip(w["nodes"], r["along"]) if n in fixed or uses[n] > 1])
         drawn.append((line, at, z, r["layer"]))
         decks.append(slab(xy, z, width / 2, "foot" if r["foot"] else "road", ROAD_DEPTH, lanes=r["lanes"], oneway=w["tags"].get("oneway") == "yes"))
         for k, o in ((0, 1), (-1, -2)):

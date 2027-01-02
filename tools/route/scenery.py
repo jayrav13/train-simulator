@@ -217,7 +217,8 @@ def rest_on(xy, at, z, half, ground):
 
 def clear_of_land(xy, at, z, half, ground, fixed=()):
     """Lift a deck where the land comes through it between its cross-sections, which are up to 6 m apart, or beside its middle: a strip of bare ground lay across
-    the road there (#306). Only a little, and not where it ends or meets another one, `fixed` along it: what stands out further is left of a bridge in the survey."""
+    the road there (#306). By `LIFT` at most: what stands out further is left of a bridge in the survey. Where it ends or meets another one, `fixed` along it, it stays,
+    and beside that it rises no steeper than a ramp: land that would need more stays bare, as a notch in the road looks worse."""
     n = left(unit(np.gradient(xy, axis=0)))
     s = np.arange(FREE, at[-1] - FREE + 0.01, 1.5)
     if len(s) < 2:
@@ -228,9 +229,10 @@ def clear_of_land(xy, at, z, half, ground, fixed=()):
     p = [(xy[i] + n[i] * half * v) * (1 - u) + (xy[i + 1] + n[i + 1] * half * v) * u for v in (-0.95, -0.6, -0.3, 0, 0.3, 0.6, 0.95)]
     land = ground(*np.vstack(p).T).reshape(len(p), -1)
     top = np.interp(s, at, z)
-    need = np.where(land < top + LIFT, land, -np.inf).max(0) + 0.05
-    free = np.min([np.clip(np.abs(at - v) / 4, 0, 1) for v in (0, at[-1], *fixed)], axis=0)
-    z = z.copy()
+    def most(v):
+        return np.minimum(LIFT, RAMP * np.abs(v[:, None] - np.array([0, at[-1], *fixed])).min(1))
+    need = np.where(land < top + most(s), land, -np.inf).max(0) + 0.05
+    first, z = z, z.copy()
     for _ in range(4):
         short = need - np.interp(s, at, z)
         if short.max() < 0.01:
@@ -239,7 +241,7 @@ def clear_of_land(xy, at, z, half, ground, fixed=()):
         np.maximum.at(more, i, short)
         np.maximum.at(more, i + 1, short)
         # Its neighbours rise with it, or there would be a bump in the road.
-        z += (more[None] * np.clip(1 - np.abs(at[:, None] - at[None]) / 25, 0, 1)).max(1) * free
+        z = np.minimum(z + (more[None] * np.clip(1 - np.abs(at[:, None] - at[None]) / 25, 0, 1)).max(1), first + most(at))
     return z
 
 

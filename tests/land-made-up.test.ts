@@ -36,18 +36,29 @@ def region(tracks, streets):
     bank = lambda p: np.where((d := near(p))[0] < 14, d[1] - land.BELOW, dem(*p.T))
     low = land.Streets(ways, at, lines, [], dem, near, land.Beside(laid, np.concatenate([t["z"] for t in laid.values()]), none, none),
                        land.Abutments(laid, none, dem, none), nobody, beds, lambda x, y: bank(np.column_stack([x, y])), [])
-    return low, lambda p: low(p, beds(p, bank(p)))
+    cuts = lambda chunk: low.cuts(chunk, 500, 2.5, lambda x, y: bank(np.column_stack([x, y])), shapely.Polygon())[:2]
+    return low, lambda p: low(p, beds(p, bank(p))), cuts
 
 # A street that winds along the line for 2 km, some of it below the line and some above, and ones that meet it
 wind = [(11 + np.sin(y / 31) * 3, y) for y in range(0, 2001, 7)]
 side = [[(11, y), (30, y + 9), (80, y + 4)] for y in range(100, 2000, 90)]
 here = np.stack(np.meshgrid(np.arange(-40, 60, 1.0), np.arange(0, 900, 1.0)), -1).reshape(-1, 2)
-few, one = region([(0, 0, 2000)], [wind, *side])
+few, one, cuts_one = region([(0, 0, 2000)], [wind, *side])
 # Another track and street at the far end, so that the outlines run together, and a line with a street of its own on the other side
-more, two = region([(0, 0, 2000), (-300, -300, 100), (20, 1700, 2400)], [wind, *side, [(-290, -300), (-289, 100)], [(-9, 1600), (-10, 2300)]])
+more, two, cuts_two = region([(0, 0, 2000), (-300, -300, 100), (20, 1700, 2400)], [wind, *side, [(-290, -300), (-289, 100)], [(-9, 1600), (-10, 2300)]])
 window = shapely.box(-60, 0, 60, 900)
 shape = lambda low: shapely.union_all([*low.parts, *low.high]).intersection(window)
 out["far away"] = [float(np.abs(one(here) - two(here)).max()), shape(few).symmetric_difference(shape(more)).area, shape(few).area > 1000]
+ones, twos = ([json.dumps(c(k)) for k in ((0, 0), (0, 1))] for c in (cuts_one, cuts_two))
+# The same pieces, each of which begins at another corner
+def turned(g):
+    ring = lambda r: np.roll(shapely.get_coordinates(r)[:-1], 3, axis=0)
+    return shapely.Polygon(ring(g.exterior), [ring(h) for h in g.interiors])
+few.parts = np.array([turned(g) for g in few.parts])
+few.high = [turned(g) for g in few.high]
+few.tree, few.ledge = shapely.STRtree(few.parts), shapely.STRtree(few.high)
+ones = ones if ones == [json.dumps(cuts_one(k)) for k in ((0, 0), (0, 1))] else "another order"
+out["the file of a square"] = [ones == twos, min(map(len, ones)) > 1000]
 
 t = {"q": np.column_stack([np.zeros(21), np.arange(21) * 5.0]), "z": np.arange(21) * 0.05}
 d, z = land.Nearest([t], np.ones(21, bool))(np.array([[5, 40], [5, 42.5], [-5, 44], [3, 104]], float))
@@ -55,6 +66,11 @@ out["beside a track"] = [d.round(3).tolist(), z.round(3).tolist()]
 
 g = LineString([(0, 0), (30, 0.02), (60, 0), (130, 0), (130, 40), (0, 40)]).buffer(3)
 less = land.simpler(g, 0.05)
+# Two tracks 4 m apart whose points are not side by side, and places 1.5 m from the lower one
+pair = [{"q": np.column_stack([np.full(21, x), np.arange(21) * 5.0 + y]), "z": np.full(21, h)} for x, y, h in ((0, 0, 10.0), (4, 2.5, 12.0))]
+d, z = land.Nearest(pair, np.ones(42, bool))(np.column_stack([np.full(80, 1.5), np.linspace(10, 50, 80)]))
+out["between two tracks"] = [float(np.ptp(d)) < 1e-9, round(float(d[0]), 6), sorted({*z.tolist()})]
+
 out["simpler"] = [less.is_valid, len(shapely.get_coordinates(less)) < len(shapely.get_coordinates(g)), less.hausdorff_distance(g) < 0.1]
 
 def bridge(land_at, fixed=()):
@@ -64,7 +80,8 @@ def bridge(land_at, fixed=()):
 out["a ridge between two cross-sections"] = bridge((27, 10.2))
 out["what is left of the bridge in the survey"] = bridge((27, 12))
 out["at its end"] = bridge((1, 10.2))
-out["where it meets another"] = bridge((24, 10.2), [24])
+out["where it meets another"] = [bridge((24 + off, 10 + up), [24]) for off in (0, 2, 4, -3) for up in (0.2, 0.5, 0.55)]
+out["close to its end"] = [bridge((off, 10 + up)) for off in (2, 2.8, 4) for up in (0.2, 0.55)]
 print(json.dumps(out))
 `;
 
@@ -84,6 +101,19 @@ describe.skipIf(!existsSync(PYTHON))('the land of a made-up region', () => {
     expect(made['beside a track']).toEqual([[5, 5, 5, 5], [0.4, 0.425, 0.44, 1]]);
   });
 
+  it('takes the nearer of two tracks all the way, wherever their points are', () => expect(made['between two tracks']).toEqual([true, 1.5, [10]]));
+
+  it('writes the same file for a square where nothing was added', () => expect(made['the file of a square']).toEqual([true, true]));
+
+  it('lifts a bridge no more than a little, and no steeper than a ramp beside its end or another bridge', () => {
+    for (const z of [...(made['where it meets another'] as number[][]), ...(made['close to its end'] as number[][])]) {
+      expect(Math.max(...z)).toBeLessThanOrEqual(10.6);
+      expect([z[0], z[10]]).toEqual([10, 10]);
+      for (let k = 1; k < z.length; k++) expect(Math.abs(z[k] - z[k - 1])).toBeLessThanOrEqual(0.07 * 6 + 0.011);
+    }
+    for (const z of made['where it meets another'] as number[][]) expect(z[4]).toBe(10);
+  });
+
   it('has outlines with fewer corners that are hardly moved', () => expect(made.simpler).toEqual([true, true, true]));
 
   it('never lies on a bridge, which rises over it a little', () => {
@@ -92,6 +122,5 @@ describe.skipIf(!existsSync(PYTHON))('the land of a made-up region', () => {
     expect([over[0], over[10]]).toEqual([10, 10]);
     expect(Math.max(...over)).toBeLessThan(10.3);
     for (const what of ['what is left of the bridge in the survey', 'at its end']) expect(made[what]).toEqual(Array(11).fill(10));
-    expect((made['where it meets another'] as number[])[4]).toBe(10);
   });
 });

@@ -130,11 +130,14 @@ class Nearest:
 
     def __call__(self, p):
         """How far off it is, and the height of its rails there"""
-        i = self.tree.query(p)[1]
-        away = p - self.q[i]
-        along = (away * self.way[i]).sum(1)
+        # Between two tracks the nearest point can be one of the further track, by turns every few metres.
+        i = self.tree.query(p, k=range(1, min(6, len(self.q)) + 1))[1]
+        away = p[:, None] - self.q[i]
+        along = (away * self.way[i]).sum(2)
         on = np.clip(along, -self.back[i], self.ahead[i])
-        return np.hypot((away[:, ::-1] * self.way[i] * [1, -1]).sum(1), along - on), self.z[i] + self.rise[i] * on
+        d = np.hypot((away[:, :, ::-1] * self.way[i] * [1, -1]).sum(2), along - on)
+        best = np.arange(len(p)), d.argmin(1)
+        return d[best], (self.z[i] + self.rise[i] * on)[best]
 
 
 class Beside:
@@ -813,8 +816,8 @@ class Streets:
         pieces, walls, walled = [], [], []
         x0, y0 = chunk[0] * size, chunk[1] * size
         here = box(x0, y0, x0 + size, y0 + size)
-        mine = self.parts[self.tree.query(here, predicate="intersects")] if len(self.parts) else np.array([])
-        high = np.array(self.high)[self.ledge.query(here, predicate="intersects")] if self.high else np.array([])
+        mine = self.parts[np.sort(self.tree.query(here, predicate="intersects"))] if len(self.parts) else np.array([])
+        high = np.array(self.high)[np.sort(self.ledge.query(here, predicate="intersects"))] if self.high else np.array([])
         both = np.concatenate([mine, high])
         if not len(both):
             return pieces, walls, walled
@@ -883,7 +886,8 @@ class Streets:
             outer = shapely.set_precision(solid(whole.difference(inner)).difference(upper), 0.01)
             rings = []
             for shape, side in ((inner, -1), (upper, 1), (outer, 0)):
-                for g in shapely.get_parts(shape):
+                # In a fixed order and each from a fixed corner, or a change far away gives the file other bytes (#305).
+                for g in shapely.get_parts(shapely.normalize(shape)):
                     if g.geom_type != "Polygon" or g.area < 1e-9:
                         continue
                     for h in shapely.get_parts(shapely.constrained_delaunay_triangles(g)) if len(g.interiors) else [g]:

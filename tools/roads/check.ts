@@ -4,7 +4,8 @@ import { middle, topOf, WIDE, type Point, type Region, type Span } from './regio
 
 /**
  * What can be wrong with a road or close beside the line, each with how large it has to be to count, and what its size is measured in. The limits
- * lie above what real streets do: a hit should look wrong to somebody who passes in a train.
+ * lie above what real streets do: a hit should look wrong to somebody who passes in a train. Land that rises over a platform or a rail is not among
+ * them: tests/terrain.test.ts looks for that.
  */
 export const KINDS = {
   steep: { limit: 0.2, unit: 'slope', says: 'the street climbs steeper than streets do' },

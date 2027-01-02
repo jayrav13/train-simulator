@@ -22,7 +22,7 @@ export async function lineOf(region) {
   return readRoute(readFileSync(`public/route/${region}/route.bin`));
 }
 
-/** Where a place is, x and y: "37947,40834", or as in `ride`, where a chainage counts in the direction that is named in it, north without one */
+/** Where a place is, x and y: "37947,40834", or as in `ride`. Miles count in the direction that is named in it, north without one, and a chainage is northbound. */
 export function spot(text, file) {
   const pair = /^\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*$/.exec(text);
   if (pair) return [Number(pair[1]), Number(pair[2])];

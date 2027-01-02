@@ -71,8 +71,8 @@ const force = (brake: number) => brake > 0
 
 const STEP = 0.2;
 
-/** How far the train runs until it stands, m, if the brake goes to this position after `react` seconds and stays there. Infinity if it does not stop it. */
-export function stopsIn(train: Train, brake: number, react: number): number {
+/** How far the train runs until it stands, m, if the brake goes to this position after `react` seconds and stays there. Infinity if it does not stop it, or not `within` this many metres. */
+export function stopsIn(train: Train, brake: number, react: number, within = Infinity): number {
   const { vehicles, brakes, route, front } = train;
   const mass = vehicles.reduce((m, u) => m + u.spec.mass * (1 + u.spec.rotating), 0);
   const full = vehicles.reduce((f, u) => f + u.spec.serviceBrake, 0) / mass;
@@ -87,12 +87,12 @@ export function stopsIn(train: Train, brake: number, react: number): number {
   let v = train.speed;
   let gone = 0;
   for (let t = 0; v > 0; t += STEP) {
-    if (t > 200) return Infinity;
+    if (t > 400 || gone > within) return Infinity;
     // Until then the brakes go on doing what the lever says now.
     const target = force(t >= wait + (wait ? ADVICE.lag : 0) ? brake : held);
     share = approach(share, target, (target > share ? AIR.reduceRate / travel : AIR.releaseRate / AIR.fullCylinder) * STEP);
     const grip = peakAdhesion(v, train.rail, false) * G;
-    const slowing = Math.min(share * full * (1 - (BRAKE_FADE * v) / (TRACTION.maxSpeed * MPH)), grip) 
+    const slowing = Math.min(share * full * (1 - (BRAKE_FADE * v) / (TRACTION.maxSpeed * MPH)), grip)
       + a + b * v + c * v * v + weight * (route.grade(middle + gone) + CURVE_DRAG * Math.abs(route.curvature(middle + gone)));
     const next = Math.max(v - slowing * STEP, 0);
     gone += ((v + next) / 2) * STEP;
@@ -101,10 +101,10 @@ export function stopsIn(train: Train, brake: number, react: number): number {
   return gone;
 }
 
-/** The lightest brake, in tenths, that stops the train within `distance`; 1 if nothing less will. For stations, which nothing enforces. */
-export function stationBrake(train: Train, distance: number, react: number = ADVICE.react): number {
+/** The lightest brake, in tenths, that stops the train within `distance`; 1 if nothing less will. For stations, which nothing enforces. `off`: how far from it this hand sets the lever. */
+export function stationBrake(train: Train, distance: number, react: number = ADVICE.react, off = 0): number {
   let tenths = 1;
-  while (tenths < 10 && stopsIn(train, tenths / 10, react) > distance) tenths++;
+  while (tenths < 10 && stopsIn(train, clamp(tenths / 10 + off, 0, 1), react, distance) > distance) tenths++;
   return tenths / 10;
 }
 

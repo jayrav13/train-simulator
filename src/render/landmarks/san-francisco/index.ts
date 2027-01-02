@@ -1,7 +1,7 @@
 import type { Landmark } from '..';
 import { stepwise, type Making } from '../../geometry';
 import type { WorldData } from '../../load';
-import type { Close } from '../../sight';
+import type { Close, Place } from '../../sight';
 import { house, SOLID } from './house';
 import { lookOf, type Look } from './look';
 import { HOUSE, LAMPS, PLATFORM, REPLACED, ROOF, TOP, WIRES } from './plan';
@@ -9,7 +9,7 @@ import { boards, columns, furniture, head, lamps, platforms, roofs } from './pla
 import { wireMaterial } from '../../wires';
 import { Site } from './site';
 import { block, tower, TOWN, tram } from './town';
-import { beams, ends, hung, over, pole, wires } from './wires';
+import { bar, beams, ends, hung, over, pole, wires } from './wires';
 
 /** Whether a place on the map lies within an outline */
 function inside(p: [number, number][], x: number, y: number) {
@@ -62,6 +62,12 @@ export function make({ file, line }: WorldData): Landmark {
       trains: [3, 5], coaches: [4, 5], ends: true, wire: (track) => over(site, line, Number(track)).contact,
     },
     roofs: hung(site, { file, line }),
+    poles: beams(site, line).flatMap((u) => six.map((k) => site.flat(u, pole(site, k, u)))),
+    bars: beams(site, line).flatMap((u) => {
+      const at = (v: number, h: number): Place => [...site.flat(u, v), rail(u, v) + h];
+      const [from, to] = bar(site, u);
+      return [{ from: at(from, WIRES.beam), to: at(to, WIRES.beam), half: 0.13 }, ...six.map((k) => ({ from: at(pole(site, k, u), TOP), to: at(pole(site, k, u), WIRES.pole), half: 0.14 }))];
+    }),
     resize: (height) => { wire.uniforms.height.value = height; },
     sight: {
       buildings: [

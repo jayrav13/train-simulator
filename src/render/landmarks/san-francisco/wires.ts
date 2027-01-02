@@ -33,6 +33,9 @@ export function hung(site: Site, { file, line }: Pick<WorldData, 'file' | 'line'
 /** Where beams cross the platforms: at the supports of the route that the station takes over, and at its own */
 export const beams = (site: Site, line: WorldData['line']) => [...supports(site, line).map(({ u }) => u).filter((u) => u > WIRES.from), ...WIRES.own].sort((a, b) => a - b);
 
+/** From where to where a beam reaches across */
+export const bar = (site: Site, u: number): [number, number] => [site.across(12, u) - 0.8, site.across(1, u) + 0.8];
+
 /** Where the pole of platform `k` stands at a beam: in the middle, or beside the roof where there is one */
 export const pole = (site: Site, k: number, u: number) => {
   const [m, half] = site.platform(k, u);
@@ -114,8 +117,7 @@ export function* wires(site: Site, look: Look, line: WorldData['line'], material
       kit.quad(look.paving, [u - 0.75, v - 0.6, TOP + 0.02], [u + 0.75, v - 0.6, TOP + 0.02], [u + 0.75, v + 0.6, TOP + 0.02], [u - 0.75, v + 0.6, TOP + 0.02], 0xffffff, [0.1, 0.1, 0.3, 0.3]);
       if ((k + i) % 2 === 0) kit.cross(look.sheet, u - 0.145, [v - 0.06, v + 0.06], [1.7, 2.18], -1, undefined, uv('plate'));
     });
-    const [low, high] = [site.across(12, u) - 0.8, site.across(1, u) + 0.8];
-    kit.box(look.plain, [u - 0.11, u + 0.11], [low, high], [WIRES.beam - 0.13, WIRES.beam + 0.13], HUE.zinc);
+    kit.box(look.plain, [u - 0.11, u + 0.11], bar(site, u), [WIRES.beam - 0.13, WIRES.beam + 0.13], HUE.zinc);
     for (let n = 1; n <= 12; n++) {
       const [o, p] = [site.across(n, u), poles[Math.floor((n - 1) / 2)]];
       const stagger = held.get(u)!;

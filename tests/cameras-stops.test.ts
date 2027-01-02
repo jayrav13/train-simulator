@@ -7,7 +7,7 @@ import { without } from '../src/render/landmarks';
 import { make } from '../src/render/landmarks/new-york-penn';
 import { make as makeMetropark } from '../src/render/landmarks/metropark';
 import { make as makeDiridon } from '../src/render/landmarks/san-jose-diridon';
-import { poleBefore, sees, Sight } from '../src/render/sight';
+import { poleBefore, sees, Sight, type Orbit } from '../src/render/sight';
 import { Tracks } from '../src/render/signal-place';
 import { at, type TrainView } from '../src/render/train-view';
 import { routeFor, type Direction } from '../src/route-file';
@@ -96,15 +96,15 @@ describe.each(REGIONS)('cameras at every stop of $name', ({ id }) => {
     const faults: string[] = [];
     for (const { name, mark } of routeFor(file, way).data.stations) {
       const { route, cameras, step } = beside(way);
-      const inner = cameras as unknown as { aside: number; low: number; target: object; wanted: object; shown: { yaw: number; pitch: number; distance: number } };
+      const inner = cameras as unknown as { aside: Orbit; low: number; target: object; wanted: object; shown: { yaw: number; pitch: number; distance: number } };
       for (let s = Math.max(mark - 60, 20); s < mark; s += 5 / 60) step(s, 5);
-      if (inner.aside !== 0) faults.push(`${name}: turned while moving`);
+      if (inner.aside.yaw || inner.aside.pitch || inner.aside.distance) faults.push(`${name}: turned while moving`);
       let last = 0;
       for (let i = 0; i < 480; i++) {
         step(mark, 0);
         // 0.1 rad a second at 38 m is a walking pace.
-        if (Math.abs(inner.aside - last) * 60 > 0.2) faults.push(`${name}: turned at ${(Math.abs(inner.aside - last) * 60).toFixed(2)} rad/s`);
-        last = inner.aside;
+        if (Math.abs(inner.aside.yaw - last) * 60 > 0.2) faults.push(`${name}: turned at ${(Math.abs(inner.aside.yaw - last) * 60).toFixed(2)} rad/s`);
+        last = inner.aside.yaw;
       }
       if (Math.abs(last) > 0.33) faults.push(`${name}: turned by ${last.toFixed(2)}`);
       if (inner.low > 0.6) continue;
@@ -115,14 +115,14 @@ describe.each(REGIONS)('cameras at every stop of $name', ({ id }) => {
       if (Math.abs(last) > 0.01) turned.push(name);
       if (poleBefore(poles, [p.x, p.y, p.z + 2.5], step(mark, 0))) left.push(name);
       for (let i = 0; i < 360; i++) step(Math.min(mark + i / 12, route.length), 5);
-      if (Math.abs(inner.aside) > 0.01) faults.push(`${name}: still turned as it leaves`);
+      if (Math.abs(inner.aside.yaw) > 0.01 || Math.abs(inner.aside.distance) > 0.5) faults.push(`${name}: still turned as it leaves`);
       if (!turned.includes(name)) continue;
 
       // At the start of a trip it is there at once. The player's own view stays, and starts from what is seen.
       const trip = beside(way);
       const mine = trip.cameras as unknown as typeof inner;
       for (let i = 0; i < 60; i++) trip.step(mark, 0);
-      if (Math.abs(mine.aside - last) > 0.01) faults.push(`${name}: ${mine.aside.toFixed(2)} at the start, not ${last.toFixed(2)}`);
+      if (Math.abs(mine.aside.yaw - last) > 0.01) faults.push(`${name}: ${mine.aside.yaw.toFixed(2)} at the start, not ${last.toFixed(2)}`);
       // Back from another camera it is there in the first picture.
       const there = trip.step(mark, 0);
       trip.cameras.mode = 'front';
@@ -131,14 +131,14 @@ describe.each(REGIONS)('cameras at every stop of $name', ({ id }) => {
       const jump = Math.hypot(...trip.step(mark, 0).map((v, i) => v - there[i]));
       if (jump > 0.3) faults.push(`${name}: ${jump.toFixed(1)} m off when coming back`);
       const own = mine.target === mine.wanted;
-      const seen = mine.shown.yaw + mine.aside;
+      const seen = mine.shown.yaw + mine.aside.yaw;
       trip.hands.get('pointermove')!({ buttons: 1, movementX: 2, movementY: 0 });
       const moved = Math.hypot(...trip.step(mark, 0).map((v, i) => v - there[i]));
       if (moved > 1) faults.push(`${name}: jumps ${moved.toFixed(1)} m under the player's hand`);
       // Where a building holds another view, the player's own is not the one seen.
       if (!own) continue;
       for (let i = 0; i < 120; i++) trip.step(mark, 0);
-      if (mine.aside !== 0 || Math.abs(mine.shown.yaw - seen) > 0.011) faults.push(`${name}: turned from the player's view`);
+      if (mine.aside.yaw !== 0 || Math.abs(mine.shown.yaw - seen) > 0.011) faults.push(`${name}: turned from the player's view`);
     }
     expect(faults).toEqual([]);
     // Going south in New Jersey the only pole was at Metuchen, where the roof now sends the view to the other side.

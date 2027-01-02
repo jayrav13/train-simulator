@@ -38,6 +38,9 @@ Build, take pictures from every place a player can be, look at them as someone w
 
 For pictures: the train ahead stands at the platform of a terminal, so take it away before a jump there (`sim.world.traffic = null`), or the camera is inside it. A camera placed by hand beyond the end of the route shows black. Saving a file reloads the page: change nothing while a run takes pictures.
 
+- The queue for browsers can take a quarter of an hour. Shapes can be looked at without one: run `make` in Node as `tests/station-clearance.test.ts` does, and draw its triangles with a depth buffer into a picture, which takes a second (#151). Keep the browser for surfaces, signs, light and the ways of the cameras
+- Serve a copy of the checkout for pictures, so that you can go on changing files while a run waits or works
+- `level(u0)` of New Brunswick's `Site` counts from `u0`, not from the station's point
 - Shapes for what is large and near, drawn pictures for what is flat or far
 - A way down to a subway can only go as deep as the land, about 0.8 m below a low platform: dark floor and walls towards its end make it look deep (`ways` in `san-jose-diridon/ground.ts`)
 - Nothing hangs or stands where a column is: ask for the middle between two columns (`free` in `san-jose-diridon/sheds.ts`), rather than write places down
@@ -67,6 +70,7 @@ Each of these reached the owner once, or came close:
 - [ ] No sky or sunlight where there should be none, above all where the station meets a tunnel: a wall facing the wrong way is not seen, and one that casts no shadow lets the sun in (#144)
 - [ ] No two surfaces in the same plane, or they flicker: 2 cm between them is enough. Patches and graffiti placed at random overlap each other: begin each past the end of the one before
 - [ ] A roof over a platform is in `sight.buildings`, or camera 1 looks down on it or is caught below it. A slot at the height of camera 3 keeps its view (`src/render/landmarks/new-brunswick`)
+- [ ] Camera 1 keeps one height all along: a wall with a wide gap below its roof in `sight.buildings` invites it down for a moment. Print where `ride` in `tests/ride.ts` has it, past the whole station, both ways (#151)
 - [ ] What `replaces` asks is asked for every building and platform of the region, several times: look at the distance first
 - [ ] What moves calls `updateMatrix()` and sets `matrixWorldNeedsUpdate`, as things in the world keep their place, and `update` returns `true` when it did, or it stands still while the trip is paused
 - [ ] Stopped at the platform, camera 1 shows the train: columns, girders, name boards and walls close to a track are in `sight.close`, and no name board fills the picture (#191)

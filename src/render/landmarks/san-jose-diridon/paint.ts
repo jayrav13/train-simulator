@@ -5,7 +5,7 @@ import { canvas, random } from '../../textures';
 type C = CanvasRenderingContext2D;
 
 /** Soft stains, drawn again across each edge so that the picture repeats without a seam */
-function stains(c: C, r: () => number, count: number, colour: string, most: number, small: number, large: number) {
+export function stains(c: C, r: () => number, count: number, colour: string, most: number, small: number, large: number) {
   const { width: w, height: h } = c.canvas;
   for (let i = 0; i < count; i++) {
     const [x, y, a, b] = [r() * w, r() * h, small + r() * large, small + r() * large];
@@ -19,7 +19,7 @@ function stains(c: C, r: () => number, count: number, colour: string, most: numb
   }
 }
 
-function specks(c: C, r: () => number, count: number, dark = 0.2, light = 0.16) {
+export function specks(c: C, r: () => number, count: number, dark = 0.2, light = 0.16) {
   const { width: w, height: h } = c.canvas;
   for (let i = 0; i < count; i++) {
     c.fillStyle = i % 2 ? `rgba(36,33,29,${(dark * r()).toFixed(2)})` : `rgba(240,236,226,${(light * r()).toFixed(2)})`;

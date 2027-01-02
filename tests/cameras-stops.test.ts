@@ -5,6 +5,7 @@ import { Cameras } from '../src/render/cameras';
 import { catenary } from '../src/render/catenary';
 import { without } from '../src/render/landmarks';
 import { make } from '../src/render/landmarks/new-york-penn';
+import { make as makeMetropark } from '../src/render/landmarks/metropark';
 import { make as makeDiridon } from '../src/render/landmarks/san-jose-diridon';
 import { poleBefore, sees, Sight } from '../src/render/sight';
 import { Tracks } from '../src/render/signal-place';
@@ -20,12 +21,15 @@ describe.each(REGIONS)('cameras at every stop of $name', ({ id }) => {
   const { file, line, squares } = readRegion(id);
   const york = id === 'new-jersey' ? make({ file, line } as Parameters<typeof make>[0]) : null;
   const diridon = id === 'bay-area' ? makeDiridon({ file, line } as Parameters<typeof makeDiridon>[0]) : null;
+  const metropark = york && makeMetropark({ file, line } as Parameters<typeof makeMetropark>[0]);
+  /** The one whose own poles and bridges stand in place of the map's */
+  const own = diridon ?? metropark;
   const sight = new Sight();
-  for (const s of squares) sight.add(diridon ? without(s, [diridon]) : s, york?.ceiling);
+  for (const s of squares) sight.add(own ? without(s, [own]) : s, york?.ceiling);
   if (york) sight.add(york.sight!);
-  if (diridon) sight.add(diridon.sight!);
+  if (own) sight.add(own.sight!);
   const tracks = new Tracks([...Object.values(file.tracks), ...line.sides]);
-  const poles = [...catenary({ file, line }, diridon?.roofs).poles, ...(diridon?.poles ?? [])];
+  const poles = [...catenary({ file, line }, own?.roofs).poles, ...(own?.poles ?? [])];
 
   /** A camera beside a train, and a step to the next picture with the train somewhere at some speed */
   function beside(way: Direction) {

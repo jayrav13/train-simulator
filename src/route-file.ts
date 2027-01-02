@@ -232,6 +232,29 @@ export function polesOf({ supports, hung, tilted, apart }: Pick<LineFile, 'suppo
 /** The rails a train follows one way: a track, or a path that changes from one to another. */
 export const wayOf = (f: RouteFile, direction: Direction) => f.paths?.[direction] ?? f.tracks[f.directions[direction].track];
 
+/** Distance from a point to a track, m */
+function away({ x, y }: Rails, [px, py]: [number, number]): number {
+  let best = Infinity;
+  for (let i = 1; i < x.length; i++) {
+    const [dx, dy] = [x[i] - x[i - 1], y[i] - y[i - 1]];
+    const u = Math.min(Math.max(((px - x[i - 1]) * dx + (py - y[i - 1]) * dy) / (dx * dx + dy * dy || 1), 0), 1);
+    best = Math.min(best, (x[i - 1] + dx * u - px) ** 2 + (y[i - 1] + dy * u - py) ** 2);
+  }
+  return Math.sqrt(best);
+}
+
+/** Number of the track a train uses from one place to another, or of both where it changes on the way. A direction's `track` has those of the whole line. */
+export function trackBetween(f: RouteFile, direction: Direction, route: Route, from: number, to: number): string {
+  const { track } = f.directions[direction];
+  const numbers = track.split(', then ');
+  if (numbers.length < 2) return track;
+  const on = [from, to].map((s) => {
+    const { x, y } = route.position(s);
+    return numbers.reduce((a, b) => (away(f.tracks[b], [x, y]) < away(f.tracks[a], [x, y]) ? b : a));
+  });
+  return [...new Set(on)].join(', then ');
+}
+
 /** The line as seen by a train running one way. */
 export function routeFor(f: RouteFile, direction: Direction): Route {
   const { track, reversed, ...rest } = f.directions[direction];

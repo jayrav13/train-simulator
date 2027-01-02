@@ -1,6 +1,6 @@
 import type { Simulation } from '../sim/simulation';
 import { farOff, stationBrake, stopsIn } from '../sim/advice';
-import { ADVICE, PLAN, SCORE } from '../sim/config';
+import { ADVICE, CREEP, PLAN, SCORE } from '../sim/config';
 import { MPH } from '../sim/units';
 
 /** Below this speed, m/s, the last metres begin: a little brake is worth asking for, and a lot is not */
@@ -10,8 +10,6 @@ const LEAST = 0.2;
 export const MOST = 0.5;
 /** What it asks for at the very end, where 10% would stop the train a little short */
 export const LIGHTEST = 0.05;
-/** Slower than this, m/s, the train is as good as standing */
-const CREEP = 0.25;
 /** Holding on is good enough if the train then stands at most this far from the mark, m, or this share of the way left */
 const SPARE = { metres: 1, share: 0.05 };
 /** Standing this far past the mark is near enough not to speak of it, m */

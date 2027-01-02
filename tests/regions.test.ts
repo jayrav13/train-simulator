@@ -28,6 +28,21 @@ it('has sound ids, and lines and signals that exist', () => {
   }
 });
 
+it('names the track that a trip runs on, and both only where it changes', () => {
+  const [nj, maryland, bay] = ['new-jersey', 'maryland', 'bay-area'].map((id) => routeFile(id));
+  const on = (file: typeof nj, region: string, from: string, to: string) => prepare(file, { region, from, to, pattern: 'express' }).route.data.track;
+  expect(on(nj, 'new-jersey', 'trenton', 'hamilton')).toBe('1');
+  expect(on(nj, 'new-jersey', 'hamilton', 'trenton')).toBe('4');
+  expect(on(nj, 'new-jersey', 'trenton', 'new-york-penn')).toBe('1, then 2');
+  expect(on(nj, 'new-jersey', 'secaucus', 'new-york-penn')).toBe('2');
+  expect(on(nj, 'new-jersey', 'new-york-penn', 'trenton')).toBe('3, then 4');
+  expect(on(maryland, 'maryland', 'new-carrollton', 'odenton')).toBe('2, then 1');
+  expect(on(maryland, 'maryland', 'seabrook', 'odenton')).toBe('1');
+  expect(on(maryland, 'maryland', 'odenton', 'new-carrollton')).toBe('3');
+  expect(on(bay, 'bay-area', 'lawrence', 'sunnyvale')).toBe('1');
+  expect(on(bay, 'bay-area', 'tamien', 'lawrence')).toBe('2, then 1');
+});
+
 it('has Info text in every field', () => {
   // `invented` is empty where nothing differs from the real railway.
   for (const region of REGIONS) {

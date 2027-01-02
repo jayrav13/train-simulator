@@ -23,7 +23,7 @@ export interface Limit { s: number; mph: number }
 export interface RouteData {
   name: string;
   attribution: string;
-  /** Number of the track the train runs on */
+  /** Number of the track, or of those that a trip uses in turn */
   track: string;
   /** Sample spacing, m */
   step: number;

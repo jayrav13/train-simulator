@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { toothed } from '../tools/roads/beside';
-import { carries } from '../tools/roads/check';
+import { carries, wedges } from '../tools/roads/check';
 import { joined, type Wall } from '../tools/roads/region';
 
 it('tells the street that a ramp carries from one that runs into it', () => {
@@ -30,4 +30,20 @@ it('puts the pieces of a wall together, in whichever order they come', () => {
   for (const order of [[0, 1, 2, 3], [3, 2, 1, 0], [1, 3, 0, 2], [2, 1, 3, 0]]) expect(joined(order.map((i) => wall[i]))).toHaveLength(1);
   const round = [[at(0), at(5)], [at(5), at(9)], [at(9), at(0)]] as [Wall, Wall][];
   expect(joined(round).map((l) => l.length)).toEqual([4]);
+});
+
+it('finds land that lies on the roadway of a bridge, and not where its ends lie in the ground', () => {
+  // 30 m long and 8 m wide, along x, at a height of 5 m
+  const bridge = { sections: [[0, 4, 0, -4, 5], [15, 4, 15, -4, 5], [30, 4, 30, -4, 5]] } as Parameters<typeof wedges>[0];
+  const strip = (from: number, to: number, high: number) => (x: number) => (x > from && x < to ? 5 + high : 2);
+  const none = () => false;
+  const found = wedges(bridge, strip(13, 16, 0.05), none);
+  expect(found).toHaveLength(24);
+  expect(Math.max(...found.map((f) => f.size))).toBeCloseTo(24, 0);
+  expect(wedges(bridge, strip(13, 16, 0.01), none)).toEqual([]);
+  expect(wedges(bridge, strip(0, 1.9, 0.3), none)).toEqual([]);
+  // Over the whole width, and no further
+  expect(wedges(bridge, strip(0, 4, 0.3), none)).toHaveLength(16);
+  // A street that goes on over it
+  expect(wedges(bridge, strip(13, 16, 0.05), () => true)).toEqual([]);
 });

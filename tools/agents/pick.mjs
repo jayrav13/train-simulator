@@ -1,5 +1,5 @@
 // npm run pick -- <picture.jpg> 640,400 [700,380,6 …]
-// Says where points of a picture are that `ride` took, from the camera saved beside it (<picture>.json): no browser and no server.
+// Says where points of a picture are that `ride` or `camera --at` took, from the camera saved beside it (<picture>.json): no browser and no server.
 // A point is given in pixels of the picture itself, not of a sheet. First what the line of sight meets in the built map, then where the point is if it
 // lies at the height of the rails, or so many metres above. Needs the map that the picture shows.
 import { existsSync, readFileSync } from 'node:fs';
@@ -33,7 +33,7 @@ export function within([px, py], size) {
 /** All there is to say about points of one picture, a line for each */
 export async function pick(picture, points) {
   const file = picture.replace(/\.jpg$/, '.json');
-  if (!existsSync(file)) throw new Error(`${file} is not there: only pictures of \`ride\` have their camera beside them`);
+  if (!existsSync(file)) throw new Error(`${file} is not there: only pictures of \`ride\` and \`camera --at\` have their camera beside them, and a copy needs it too`);
   const { size, after } = JSON.parse(readFileSync(file, 'utf8'));
   const shot = { ...after, size };
   for (const p of points) within(p, size);

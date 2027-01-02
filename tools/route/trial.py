@@ -5,7 +5,10 @@
 The squares come out with the same bytes as in a full build, as the whole line is still laid out and only streets, bridges and
 buildings far from the places are left out. They go into .cache/trial/<region>, beside the files of the last full build for all other
 squares, and never into public/route. What a trial leaves out: photos (also the gravel below moved tracks), the far land, the map
-beside the train (map.json), and whatever a change does further away than `AROUND`. So a full build stays the last step."""
+beside the train (map.json), and whatever a change does further away than `AROUND`. So a full build stays the last step.
+
+After work on this file, build a changed rule both ways and compare. That no change gives the same bytes proves little: a trial once kept every old
+wire support, and that looked perfect (#276)."""
 
 import hashlib
 import json

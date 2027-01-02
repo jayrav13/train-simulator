@@ -83,7 +83,8 @@ class Beside:
         self.apart, under = np.full(len(q), np.inf), np.zeros(len(q), bool)
         alone = np.concatenate([t["own"] if "own" in t else np.zeros(len(t["q"]), bool) for t in laid.values()])
         i, j = cKDTree(q).query_pairs(CLOSE_OWN if alone.any() else CLOSE, output_type="ndarray").T
-        # Beside one of those the walls are asked for anew, and by the lines of the tracks rather than their points, or they would be in pieces.
+        # Beside one of those the walls are asked for anew, and by the lines of the tracks rather than their points, which are 5 m apart, or
+        # they would be in pieces wherever tracks are 6 to 7 m from each other (#212).
         self.anew = cKDTree(q[alone]).query(q)[0] < ROUND if alone.any() else alone
         self.q, self.way = q, np.vstack([np.gradient(t["q"], axis=0) for t in laid.values()])
         self.way /= np.hypot(*self.way.T)[:, None]
@@ -350,7 +351,8 @@ class Beds:
     def ledges(self, lines, crossed):
         """Streets that lie right beside something much lower, a track or another street, with no room for a bank between them:
         their outlines there, for the land to be cut along, and a wall to stand. Which street keeps which land high is remembered for
-        its height: seen from a place alone it could as well be one that only ends above it, as at a bridge."""
+        its height: seen from a place alone it could as well be one that only ends above it, as at a bridge. The highest one near took the
+        end of a bridge over that street for it, which made humps of 2 to 6 m (#253)."""
         if self.pieces is None:
             return []
         out = []

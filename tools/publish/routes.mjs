@@ -7,9 +7,9 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const TAG = 'route-data';
@@ -19,14 +19,16 @@ const ROUTES = 'public/route';
 export const regions = () => readdirSync('data', { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
 export const published = () => (existsSync(LIST) ? JSON.parse(readFileSync(LIST, 'utf8')) : {});
 
-/** Depends on the names and contents of a region's files, not on dates or the archive format. */
-export function version(region) {
-  const root = join(ROUTES, region);
-  const files = readdirSync(root, { recursive: true, withFileTypes: true })
-    .filter((f) => f.isFile() && !f.name.startsWith('.'))
-    .map((f) => join(f.parentPath, f.name)).sort();
+/** The files of a region's build in `folder`, as they are called in it, in order */
+export const filesOf = (region, folder = ROUTES) => readdirSync(join(folder, region), { recursive: true, withFileTypes: true })
+  .filter((f) => f.isFile() && !f.name.startsWith('.'))
+  .map((f) => relative(join(folder, region), join(f.parentPath, f.name))).sort();
+
+/** Depends on the names and contents of a region's files, not on dates or the archive format. `folder` is where its build lies, if not in public/route. */
+export function version(region, folder = ROUTES) {
   const all = createHash('sha256');
-  for (const f of files) all.update(`${f} ${createHash('sha256').update(readFileSync(f)).digest('hex')}\n`);
+  // By the place where a build belongs, wherever this one lies
+  for (const f of filesOf(region, folder)) all.update(`${join(ROUTES, region, f)} ${createHash('sha256').update(readFileSync(join(folder, region, f))).digest('hex')}\n`);
   return all.digest('hex').slice(0, 16);
 }
 
@@ -57,21 +59,34 @@ function upload() {
   writeFileSync(LIST, `${JSON.stringify(list, null, 2)}\n`);
 }
 
+const release = (name, dir) => gh('release', 'download', TAG, '--pattern', name, '--dir', dir);
+
+/** Puts one uploaded build of a region into `folder`, which then has a folder of its name: only when all of it is there and is what it should be. `get` puts an archive into a folder. */
+export function fetchBuild(region, v, folder, get = release) {
+  const name = archive(region, v);
+  withFolder((dir) => {
+    get(name, dir);
+    // Beside it, on the same disk, so that it can be moved there at once
+    const part = `${folder}.part-${process.pid}`;
+    mkdirSync(part, { recursive: true });
+    try {
+      execFileSync('tar', ['-xf', join(dir, name), '-C', part]);
+      if (version(region, part) !== v) throw new Error(`${name} does not hold what its name says`);
+      mkdirSync(folder, { recursive: true });
+      rmSync(join(folder, region), { recursive: true, force: true });
+      renameSync(join(part, region), join(folder, region));
+    } finally { rmSync(part, { recursive: true, force: true }); }
+  });
+  return name;
+}
+
 function download() {
   const list = published();
-  withFolder((dir) => {
-    for (const region of regions()) {
-      if (!list[region]) throw new Error(`${region} is not in ${LIST}. Run: npm run route:upload`);
-      if (existsSync(join(ROUTES, region)) && version(region) === list[region]) { console.log(`already here: ${region}`); continue; }
-      const name = archive(region, list[region]);
-      gh('release', 'download', TAG, '--pattern', name, '--dir', dir);
-      rmSync(join(ROUTES, region), { recursive: true, force: true });
-      execFileSync('mkdir', ['-p', ROUTES]);
-      execFileSync('tar', ['-xf', join(dir, name), '-C', ROUTES]);
-      if (version(region) !== list[region]) throw new Error(`${name} does not hold what its name says`);
-      console.log(`downloaded: ${name}`);
-    }
-  });
+  for (const region of regions()) {
+    if (!list[region]) throw new Error(`${region} is not in ${LIST}. Run: npm run route:upload`);
+    if (existsSync(join(ROUTES, region)) && version(region) === list[region]) { console.log(`already here: ${region}`); continue; }
+    console.log(`downloaded: ${fetchBuild(region, list[region], ROUTES)}`);
+  }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

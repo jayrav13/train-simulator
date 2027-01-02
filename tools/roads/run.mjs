@@ -1,7 +1,7 @@
-// npm run roads [-- <region> …] [--from <place> --to <place>] [--top <n>] [--json <file>] [--known]
+// npm run roads [-- <region> …] [--from <place> --to <place>] [--top <n>] [--json <file>] [--spots <file>] [--known]
 // Lists what is malformed about the roads, and some other things beside the line, in the built route data, the worst place first. Repairs nothing.
 // --from and --to take only a stretch of one region, as `npm run ride` writes places, and all that it passes either way; s=… is northbound. After each direction is the chainage there, for its `--near`.
-// --json writes all of it to a file, and --known what tests/roads-*.test.ts compares with, after a repair.
+// --json writes all of it to a file, --spots how many spots of each kind there are in each region, and --known what tests/roads-*.test.ts compares with, after a repair.
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,6 +11,7 @@ import { bundled } from './bundle.mjs';
 const args = process.argv.slice(2);
 const option = (name) => { const i = args.indexOf(name); return i < 0 ? undefined : args.splice(i, 2)[1]; };
 const json = option('--json');
+const spots = option('--spots');
 const known = args.includes('--known') && !!args.splice(args.indexOf('--known'), 1);
 const [from, to] = [option('--from'), option('--to')];
 const top = Number(option('--top') ?? 30);
@@ -27,6 +28,7 @@ if ((from || to) && !(from && to && regions.length === 1)) { console.error('Say 
 const [low, high] = from ? stretch(from, to, found[0]) : [-Infinity, Infinity];
 const places = found.flatMap((f) => f.places).filter(({ faults: [f] }) => f.s >= low && f.s <= high).sort((a, b) => b.score - a.score);
 if (json) writeFileSync(json, JSON.stringify(places));
+if (spots) writeFileSync(spots, JSON.stringify(Object.fromEntries(found.map((f, i) => [regions[i], f.spots]))));
 if (known) {
   const list = 'tests/roads-known.json';
   const before = existsSync(list) ? JSON.parse(readFileSync(list, 'utf8')) : {};

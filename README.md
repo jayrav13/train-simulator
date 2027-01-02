@@ -31,6 +31,8 @@ npm run route:try -- bay-area --near "22nd Street"   # or "0.5 mi before Palo Al
 TRIAL=bay-area npx vite                              # the same in the game
 ```
 
+Quicker still, and for the land only, `npm run route:probe -- bay-area "22nd Street"` draws its heights by the last commit's rules and by yours. After a full build, `npm run route:compare` says what changed since the one that is published.
+
 - `/` is the simulator. Choose a region, where to start and where to go. The address then names the trip, such as `/?region=new-jersey&from=hamilton&to=trenton&pattern=express`, and opening it skips the choice; adding `&auto` starts it with the autopilot (`L`) driving. Older addresses with station names still work.
 - `/profile.html` shows the route map, grade, curvature and speed limits. Add `?region=bay-area` for Caltrain or `?region=maryland`.
 

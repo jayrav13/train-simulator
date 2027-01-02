@@ -15,7 +15,8 @@
     "through": 155,
     "tilt": 159,
     "torn": 228,
-    "track": 11
+    "track": 11,
+    "wedge": 84
   },
   "maryland": {
     "bank": 1,
@@ -24,7 +25,8 @@
     "jagged": 101,
     "pier": 6,
     "tilt": 3,
-    "torn": 237
+    "torn": 237,
+    "wedge": 38
   },
   "new-jersey": {
     "bank": 43,
@@ -42,6 +44,7 @@
     "through": 76,
     "tilt": 60,
     "torn": 277,
-    "track": 8
+    "track": 8,
+    "wedge": 406
   }
 }

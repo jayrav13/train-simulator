@@ -183,17 +183,22 @@ describe.each(REGIONS)('$name', ({ id }) => {
   });
 
   it('has no gaps between neighbouring chunks', () => {
-    let worst = 0;
+    const gaps: string[] = [];
     for (const [kx, ky] of keys) {
       for (const [dx, dy] of [[1, 0], [0, 1]]) {
         if (!slot.has(`${kx + dx}_${ky + dy}`)) continue;
+        let [worst, where] = [0, ''];
         for (let w = 0.5; w < chunk; w += 2.5) {
           const [x, y] = dx ? [(kx + 1) * chunk, ky * chunk + w] : [kx * chunk + w, (ky + 1) * chunk];
-          worst = Math.max(worst, Math.abs(ground(x, y) - ground(x - dx * 1e-6, y - dy * 1e-6)));
+          const gap = Math.abs(ground(x, y) - ground(x - dx * 1e-6, y - dy * 1e-6));
+          // A height that is missing is the worst, and stays it.
+          if (!Number.isNaN(worst) && !(gap <= worst)) [worst, where] = [gap, `${x.toFixed(0)}, ${y.toFixed(0)}`];
         }
+        // `npm run route:try` reads this, to tell gaps at the edge of a trial from others.
+        if (!(worst < 0.001)) gaps.push(`between ${kx}_${ky} and ${kx + dx}_${ky + dy} at ${where}: ${worst.toFixed(2)} m`);
       }
     }
-    expect(worst).toBeLessThan(0.001);
+    expect(gaps).toEqual([]);
   });
 
   it('stores every chunk once', () => {

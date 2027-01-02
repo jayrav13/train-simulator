@@ -53,6 +53,8 @@ EASED = (2.0, 3.0)  # between two streets kept high side by side no wall can sta
 LOW = (0.15, 0.3)  # and the same right beside a track, where a low wall would stop and begin again otherwise, m
 FALL = 0.3  # and for one to begin between two streets that lie side by side: if lower, streets that meet got bumps and torn walls, m
 TIPPED = 60.0  # so close to a track, m
+SLACK = 0.3  # the outline that the wall stands on is made simpler, so a place below it can lie this far behind, m: as high as the street, it was the tip of a cone
+AHEAD = 5.0  # its foot is as low as the land so far on, m
 SHEER_END = 2.5  # a street that ends at a bridge so far above the land below that has a wall across its end, m
 UNDER = 0.25  # walls stand a little above the land behind them, but below a bridge that goes on from there they end this much lower, m
 EDGE = 0.3  # the land stays low this far beyond the edge of a platform, m
@@ -541,7 +543,7 @@ class Beds:
     def abrupt(self, natural, tracks):
         """The last metres of streets that go on as a bridge, where the land below that is much lower. The bed of the street would run out below the bridge
         as a cone of land behind its piers (#318): it ends there instead, with a wall across."""
-        out = []
+        out, self.natural = [], natural
         for i in list(self.tips):
             kept = []
             for a, way, z in self.tips[i]:
@@ -558,6 +560,20 @@ class Beds:
         self.tips = {i: some for i, some in self.tips.items() if some}
         return out
 
+    def foot(self, p, z):
+        """Right before such a wall the land is as low as a few metres further on: the survey has a slope there, of which the grid made a cone."""
+        for k, tips in self.tips.items():
+            for a, way in tips:
+                away = p - a
+                ahead, across = away @ way, np.abs(away @ np.array([-way[1], way[0]]))
+                m = np.flatnonzero((ahead > -SLACK) & (ahead < AHEAD * 2) & (across < self.half[k] + 4))
+                if len(m):
+                    q = p[m] + way * np.minimum(AHEAD - ahead[m] / 2, AHEAD)[:, None]
+                    low = np.minimum(z[m], self.natural(*q.T))
+                    z = z.copy()
+                    z[m] += (low - z[m]) * np.clip((self.half[k] + 4 - across[m]) / 3, 0, 1)
+        return z
+
     def past(self, p, i, j, beyond):
         """Distances from streets, more where a place lies past the end of one at such a wall. Beside that the slope of its bank still runs round as a cone."""
         for k, tips in self.tips.items():
@@ -565,7 +581,7 @@ class Beds:
             for a, way in tips if len(m) else ():
                 away = p[i[m]] - a
                 ahead, across = away @ way, np.abs(away @ np.array([-way[1], way[0]]))
-                beyond[m] += np.where(ahead > 0.02, np.clip(1 - (across - self.half[k] - VERGE) / 3, 0, 1) * 4 * FOOT, 0)
+                beyond[m] += np.where(ahead > -SLACK, np.clip(1 - (across - self.half[k] - VERGE) / 3, 0, 1) * 4 * FOOT, 0)
         return beyond
 
     def ledges(self, lines, crossed, natural=None):
@@ -674,7 +690,7 @@ class Beds:
         scale = np.where(self.fine(p), 1.0, 2.0)[i]
         beyond = np.maximum(shapely.distance(self.pieces[j], points[i]) - self.half[j], 0)
         if not upper:
-            beyond = self.past(p, i, j, beyond)
+            z, beyond = self.foot(p, z), self.past(p, i, j, beyond)
         good = beyond / scale < FOOT
         if not good.any():
             return z
@@ -969,8 +985,9 @@ class Streets:
         # Streets are painted with round ends. At a wall across the end of one the rest of that would lie on the land below.
         for k, tips in self.beds.tips.items():
             for a, way in tips:
-                wide, reach = self.beds.half[k], min(self.beds.half[k] / 2, 2.5)
-                side = np.array([-way[1], way[0]]) * max(wide - reach, 0.5)
+                # Round at its ends too, so it is wider than the street.
+                reach = min(self.beds.half[k] / 2, 2.5)
+                side = np.array([-way[1], way[0]]) * self.beds.half[k]
                 out.append((streets.BARE, 2 * reach, LineString([a + way * (reach + 0.3) - side, a + way * (reach + 0.3) + side])))
         # The picture of the streets is blurred by a metre, which the wall hides. A street above the line is often wider than the land for it there, and
         # the rest of it lay at the foot of the wall with its kerb (#318).

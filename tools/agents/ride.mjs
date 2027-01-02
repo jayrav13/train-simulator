@@ -10,12 +10,12 @@ import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { rolldown } from 'rolldown';
 import { addressOf, shoot, tidy } from './camera.mjs';
-import { pick, pointOf } from './pick.mjs';
+import { pick, pointOf, within } from './pick.mjs';
 import { CAMERAS, camerasOf, chainage, every, listed, NEAR, say, SHEET, trips } from './places.mjs';
 import { turn } from './queue.mjs';
 
-/** After so long with the browser a ride lets others go first, if any wait, before its next part, ms */
-const TURN = 8 * 60_000;
+/** After so long with the browser a ride lets others go first, if any wait, before its next part, which takes about 2 minutes and 4 at most, ms */
+const TURN = 6 * 60_000;
 const usage = (why) => { console.error(`${why}\nUsage: npm run ride -- <region> north|south|both <folder> --near "0.5 mi before Trenton" … | --from <place> --to <place> --every <metres> [--camera ${CAMERAS.join(',')}]\n       npm run ride -- <region> <folder> --list <file>\n       both with [--port 5199] [--desk] [--size 1200x750] [--pick x,y[,height]] [--first]`); process.exit(1); };
 
 const args = process.argv.slice(2);
@@ -145,6 +145,7 @@ tidy();
 try {
   const all = wanted();
   const points = picks.map(pointOf);
+  for (const p of points) within(p, size);
   const file = await route();
   const address = options.port ?? '5199';
   await fetch(addressOf(address), { signal: AbortSignal.timeout(20_000) }).catch(() => { throw new Error(`no development server answers on ${address}: npx vite --port ${address} --strictPort`); });
@@ -152,20 +153,26 @@ try {
     const { stations } = file.directions[direction];
     const plan = trips(all.filter((w) => w.ways.includes(direction)).flatMap((w) => w.places(stations).map((s) => ({ s, cameras: w.cameras }))), stations);
     for (const s of plan.beyond) { console.log(`${direction}: FAILED: s ${s.toFixed(0)} lies outside the line, which begins at ${stations[0].name} and ends at ${stations.at(-1).name}`); process.exitCode = 1; }
-    return plan.trips.map((trip) => ({ direction, stations, trip }));
+    return plan.trips.map((trip) => {
+      const own = trip.places.map((p) => p.s);
+      return { direction, trip, taken: [], shots: trip.places.flatMap(({ s, cameras }) => cameras.map((mode) => ({
+        name: `${direction}-${nameOf(s, own)}-${mode}`,
+        label: say(s, stations),
+        js: `const said = await ride(${s}, '${mode}'); return ${JSON.stringify(`${say(s, stations)}, `)} + said;`,
+        wait: 100,
+      }))) };
+    });
   });
-  let pictures = 0;
-  for (const [i, { direction, stations, trip }] of parts.entries()) {
-    await hold();
+  /** The places of some parts of which there is no picture */
+  const unseen = (some) => some.flatMap(({ shots, taken }) => shots.filter((t) => !taken.some((o) => o.name === t.name))).map((t) => `${t.label} (${t.name})`).join(', ');
+  for (const [i, part] of parts.entries()) {
+    const { direction, trip, shots, taken } = part;
+    try { await hold(); } catch (e) {
+      console.log(`FAILED: ${e.message}. Not seen: ${unseen(parts.slice(i))}`);
+      process.exitCode = 1;
+      break;
+    }
     console.log(`\n${i + 1} of ${parts.length}: ${direction}, from ${trip.from} to ${trip.to}`);
-    const every = trip.places.map((p) => p.s);
-    const shots = trip.places.flatMap(({ s, cameras }) => cameras.map((mode) => ({
-      name: `${direction}-${nameOf(s, every)}-${mode}`,
-      label: say(s, stations),
-      js: `const said = await ride(${s}, '${mode}'); return ${JSON.stringify(`${say(s, stations)}, `)} + said;`,
-      wait: 100,
-    })));
-    const taken = [];
     try {
       await shoot({
         address, out, taken, held: true,
@@ -173,12 +180,14 @@ try {
       });
     } catch (e) {
       // The other parts can still be seen.
-      console.log(`FAILED: ${e.message}. Not seen: ${shots.filter((t) => !taken.some((o) => o.name === t.name)).map((t) => `${t.label} (${t.name})`).join(', ') || 'nothing, but there is no sheet'}`);
+      console.log(`FAILED: ${e.message}. Not seen: ${unseen([part]) || 'nothing, but there is no sheet'}`);
       process.exitCode = 1;
     }
-    pictures += taken.length;
-    for (const { name } of points.length ? taken : []) console.log(`${name}\n${(await pick(join(out, `${name}.jpg`), points)).join('\n')}`);
+    for (const { name } of points.length ? taken : []) {
+      try { console.log(`${name}\n${(await pick(join(out, `${name}.jpg`), points)).join('\n')}`); } catch (e) { console.log(`${name}: FAILED: ${e.message}`); process.exitCode = 1; }
+    }
   }
+  const pictures = parts.reduce((sum, p) => sum + p.taken.length, 0);
   give();
   console.log(`\n${pictures} pictures in ${(worked / 60_000).toFixed(1)} min, after waiting ${(waited / 60_000).toFixed(1)} min for the browser. ${process.exitCode ? 'Not every picture could be taken: what FAILED above was not looked at.' : `All are in ${join(out)}`}`);
 } catch (e) { console.error(`failed: ${e.message}`); process.exitCode = 1; }

@@ -1,6 +1,8 @@
 import { KINDS, type Kind, type Raw } from './check';
 import { Near, type Region } from './region';
 
+type Spot = Pick<Raw, 'x' | 'y' | 'z'>;
+
 /** One fault, after what belongs together was joined */
 export interface Fault extends Raw {
   /** From one end to the other, m */
@@ -91,13 +93,13 @@ const inTunnel = (r: Region, x: number, y: number, z: number) => {
   return !r.open(s) && z < r.main.z[Math.round(s / r.file.step)] + 11;
 };
 
-/** From how many of the places within 200 m along the line a fault can be seen: no land, tunnels, buildings, platforms, bridges or trees are in between. */
-function view(r: Region, h: Raw): number {
+/** From how many of the places within 200 m along the line a fault can be seen: no land, tunnels, buildings, platforms, bridges or trees are in between. Only places between `from` and `to` count. */
+function view(r: Region, h: Spot, [from, to] = [-Infinity, Infinity]): number {
   const { s } = r.along(h.x, h.y);
   let [all, free] = [0, 0];
   for (let at = s - 200; at <= s + 200; at += 25) {
     const i = Math.round(at / r.file.step);
-    if (i < 0 || i >= r.main.x.length) continue;
+    if (i < 0 || i >= r.main.x.length || at < from || at > to) continue;
     all++;
     if (!r.open(at)) continue;
     // The eye of camera 1, a little above the train
@@ -121,15 +123,12 @@ function view(r: Region, h: Raw): number {
 
 /**
  * The chainages at which trains of either direction pass a place. `beyond` is how far it lies past the stop where all trips begin or end, m, and 0
- * where one passes: from there it is seen from afar at most.
+ * where one passes, or where a train at that stop or close to it still has the place in view.
  */
-export function passed(r: Region, x: number, y: number): { north: number; south: number; beyond: number } {
-  const at = { north: r.chainage(x, y, 'north'), south: r.chainage(x, y, 'south') };
-  const over = (['north', 'south'] as const).map((way) => {
-    const marks = r.file.directions[way].stations.map((t) => t.mark);
-    return Math.max(Math.min(...marks) - at[way], at[way] - Math.max(...marks), 0);
-  });
-  return { ...at, beyond: Math.round(Math.min(...over)) };
+export function passed(r: Region, { x, y, z }: Spot): { north: number; south: number; beyond: number } {
+  const { s } = r.along(x, y);
+  const over = Math.max(r.reach[0] - s, s - r.reach[1], 0);
+  return { north: r.chainage(x, y, 'north'), south: r.chainage(x, y, 'south'), beyond: over && !view(r, { x, y, z }, r.reach) ? Math.round(over) : 0 };
 }
 
 /** Where a player says it is: miles before the next station, and the side of the train. */

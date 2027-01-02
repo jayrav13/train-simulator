@@ -21,21 +21,33 @@ export function level(shot, point, high = 0) {
   return k > 0 && Number.isFinite(k) ? [0, 1, 2].map((i) => shot.eye[i] + (to[i] - shot.eye[i]) * k) : null;
 }
 
+/** The code and each region are loaded once, as a ride asks for many pictures. */
+let code;
+const regions = new Map();
+
+/** Whether a point is in a picture of this size */
+export function within([px, py], size) {
+  if (!(px >= 0 && py >= 0 && px <= size[0] && py <= size[1])) throw new Error(`${px},${py} is outside the picture, which is ${size.join(' x ')}`);
+}
+
 /** All there is to say about points of one picture, a line for each */
 export async function pick(picture, points) {
   const file = picture.replace(/\.jpg$/, '.json');
   if (!existsSync(file)) throw new Error(`${file} is not there: only pictures of \`ride\` have their camera beside them`);
-  const shot = JSON.parse(readFileSync(file, 'utf8'));
-  const { region, passed, meets } = await import((await bundled('tools/roads/ray.ts')).file);
-  const r = region(shot.region);
+  const { size, after } = JSON.parse(readFileSync(file, 'utf8'));
+  const shot = { ...after, size };
+  for (const p of points) within(p, size);
+  code ??= bundled('tools/roads/ray.ts').then((b) => import(b.file));
+  const { region, meets } = await code;
+  if (!regions.has(shot.region)) regions.set(shot.region, region(shot.region));
+  const r = regions.get(shot.region);
   const tell = ([x, y, z], flat) => {
-    const { north, south } = passed(r, x, y);
+    const [north, south] = ['north', 'south'].map((way) => r.chainage(x, y, way));
     const side = r.along(x, y).left === (shot.direction === 'north') ? 'left' : 'right';
     const away = r.away(x, y);
     return `${x.toFixed(1)}, ${y.toFixed(1)}, ${flat ? '' : `${Math.abs(z - shot.rail).toFixed(1)} m ${z < shot.rail ? 'below' : 'above'} the rails, `}${Math.hypot(x - shot.eye[0], y - shot.eye[1]).toFixed(0)} m from the camera, ${Number.isFinite(away) ? `${away.toFixed(0)} m ${side} of the nearest main track` : `far off, ${side}`}, north s=${north} south s=${south}`;
   };
   return points.map(([px, py, high]) => {
-    if (!(px >= 0 && py >= 0 && px <= shot.size[0] && py <= shot.size[1])) throw new Error(`${px},${py} is outside the picture, which is ${shot.size.join(' x ')}`);
     const [met, flat] = [high === undefined ? meets(r, shot.eye, through(shot, [px, py])) : null, level(shot, [px, py], high)];
     return [`${px},${py}:`, ...(high === undefined ? [`  meets ${met ? `${met.what} at ${tell(met.at)}` : 'nothing that the map has'}`] : []),
       `  ${high ? `if ${high} m above the rails` : 'if level with the rails'}: ${flat ? tell(flat, true) : 'never, it is above the horizon'}`].join('\n');

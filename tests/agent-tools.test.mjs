@@ -1,13 +1,15 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PerspectiveCamera } from 'three';
 import { expect, it } from 'vitest';
 import { Lost } from '../tools/agents/browser.mjs';
-import { addressOf, again, sheetOf } from '../tools/agents/camera.mjs';
+import { addressOf, again, loaded, sheetOf, shots } from '../tools/agents/camera.mjs';
 import { pick } from '../tools/agents/games.mjs';
 import { folderOf, read } from '../tools/agents/health.mjs';
 import { published, verdict } from '../tools/agents/merge.mjs';
-import { level, pointOf } from '../tools/agents/pick.mjs';
-import { chainage, every, listed, MILE, MOST, say, trips } from '../tools/agents/places.mjs';
+import { level, pointOf, within } from '../tools/agents/pick.mjs';
+import { chainage, every, listed, MILE, MOST, say, stretch, trips } from '../tools/agents/places.mjs';
 import { order } from '../tools/agents/queue.mjs';
 import { lines, reviewOf } from '../tools/agents/review.mjs';
 import { keyOf, miles, steps } from '../tools/agents/steps.mjs';
@@ -78,6 +80,35 @@ it('reads a list of places, each with its directions and cameras', () => {
   expect([c.ways, c.cameras, c.places(stations)]).toEqual([['north'], ['chase'], [12_345]]);
   expect(() => listed('north | Middle\nwest | Middle')).toThrow('line 2');
   expect(() => listed('north | Middle | roof')).toThrow('Cameras are');
+  // Names and distances are only looked at when the stations are known.
+  expect(() => listed('# one\nnorth | Nowhere')[0].places(stations)).toThrow('line 2 of the list, "north | Nowhere": "Nowhere" is no station');
+  expect(() => listed('north | Middle to Middle Park every 0')[0].places(stations)).toThrow('line 1');
+  expect(() => listed('# nothing\n\n')).toThrow('no places');
+});
+
+it('takes a stretch from where trains of either direction stop', () => {
+  // 50 km long; southbound they stop 200 m further south.
+  const line = { stations: { north: stations, south: stations.map((t) => ({ ...t, mark: 50_000 - (t.mark - 200) })) }, south: Array.from({ length: 501 }, (_, i) => 50_000 - i * 100) };
+  expect(stretch('Middle', 'Middle Park', line)).toEqual([9800, 20_000]);
+  expect(stretch('Middle Park', 'Middle', line)).toEqual([9800, 20_000]);
+  expect(stretch('s=12000', 's=13000', line)).toEqual([12_000, 13_000]);
+});
+
+it('tells a lost browser from a game that fails, also while it loads', async () => {
+  await expect(loaded(async () => { throw new Lost('Chrome ended'); })).rejects.toBeInstanceOf(Lost);
+  const out = mkdtempSync(join(tmpdir(), 'shots-'));
+  try {
+    const all = { plan: { strict: true, after: 'after', shots: ['a', 'b', 'c'].map((name) => ({ name, js: name, wait: 0 })) }, out, say: () => {}, taken: [], failed: new Set(), signal: new AbortController().signal };
+    const browser = (answers) => ({ run: async (js) => { const v = answers[js]; if (v instanceof Error) throw v; return v; }, picture: async () => Buffer.from('x') });
+    await expect(shots(browser({ a: new Error('NOT REACHED'), b: 'there', after: 7, c: new Lost('Chrome ended') }), all)).rejects.toBeInstanceOf(Lost);
+    expect([all.taken.map((t) => t.name), [...all.failed]]).toEqual([['b'], ['a']]);
+    expect(JSON.parse(readFileSync(join(out, 'b.json'), 'utf8'))).toEqual({ size: [1200, 750], after: 7 });
+    // The second time only what is missing. An error of `after` costs no picture.
+    all.failed.clear();
+    await shots(browser({ b: new Error('not again'), after: new Error('no camera') }), all);
+    expect([all.taken.map((t) => t.name), [...all.failed]]).toEqual([['b', 'a', 'c'], ['a', 'c']]);
+    expect(readFileSync(join(out, 'c.jpg'), 'utf8')).toBe('x');
+  } finally { rmSync(out, { recursive: true }); }
 });
 
 it('begins again once when the browser is lost, and only then', async () => {
@@ -107,6 +138,7 @@ it('finds points of a picture with the camera saved beside it', () => {
   expect(near([500, 100])).toBeUndefined();
   expect(pointOf('640,400,6')).toEqual([640, 400, 6]);
   expect(() => pointOf('640')).toThrow('a point is');
+  expect(() => within([1100, 400], [1000, 600])).toThrow('outside the picture');
 });
 
 it('lets the oldest living one use the browser', () => {

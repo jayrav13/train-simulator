@@ -1,7 +1,6 @@
 import { topOf, type Region } from './region';
 
 export { region } from './region';
-export { passed } from './rank';
 export type Place = [x: number, y: number, z: number];
 
 /** Nothing is looked for further away, m */
@@ -13,6 +12,8 @@ function thing(r: Region, [x, y, z]: Place): string | null {
   if (span) return { road: 'a road bridge', foot: 'a footbridge', ramp: 'a ramp', rail: 'a railway bridge' }[span.deck.kind];
   const building = r.buildingAt(x, y) ?? r.roofAt(x, y);
   if (building && z < building.top && z > building.z) return building.kind === 'roof' ? 'a roof' : 'a building';
+  const hall = r.hallAt(x, y);
+  if (hall && z < hall.top && z > hall.z) return 'a building over the line';
   const ground = r.ground(x, y);
   const platform = r.platformAt(x, y);
   if (platform && z < platform.top && z > ground) return 'a platform';

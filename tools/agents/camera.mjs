@@ -4,7 +4,7 @@
 //     "size": [1200, 750], "page": "profile.html",                             both can be left out
 //     "before": "JavaScript, run once after loading",
 //     "shots": [{ "name": "start", "js": "JavaScript, may wait and return something", "wait": 1500 }],
-//     "after": "JavaScript, run after each picture",                           what it returns goes into a file beside the picture: <name>.json
+//     "after": "JavaScript, run after each picture",                           what it returns goes into a file beside the picture, as `after` in <name>.json
 //     "strict": true,                                                          each shot stands for itself: no picture if its js fails, and after a lost browser only the rest is taken
 //     "sheet": 3 }                                                             also all of them on one picture, so many beside each other
 // If the browser is lost, it begins again once by itself, and says so.
@@ -38,7 +38,7 @@ export const LOADED = `const on = (s) => !!document.querySelector(s)?.checkVisib
 export async function loaded(run, page) {
   const js = page ? `return document.readyState === 'complete' ? '' : null` : LOADED;
   for (const until = Date.now() + 90_000; Date.now() < until; await sleep(400)) {
-    const said = await run(js).catch(() => null);
+    const said = await run(js).catch((e) => { if (e instanceof Lost) throw e; return null; });
     if (said === '') return;
     if (said) throw new Error(`the game did not load: ${said.replace(/\s+/g, ' ')}`);
   }
@@ -50,7 +50,35 @@ const escaped = (t) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 export const sheetOf = (pictures, across) => `<!doctype html><style>body{margin:0;display:grid;grid-template-columns:repeat(${across},1fr);gap:4px;background:#111;color:#fff;font:600 13px system-ui}img{width:100%;display:block}p{margin:2px 4px}</style>${
   pictures.map(({ name, said, data }) => `<div><p>${escaped(said ? `${name}: ${said}` : name)}</p><img src="data:image/jpeg;base64,${data.toString('base64')}"></div>`).join('')}`;
 
-async function inChrome({ url, plan, out, say, taken, signal }) {
+/** Takes those pictures of a plan that are not in `taken` yet. The names of what went wrong go into `failed`. */
+export async function shots({ run, picture }, { plan, out, say, taken, failed, signal }) {
+  const wrong = (name, why) => { say(`${name}: FAILED: ${why}`); failed.add(name); };
+  const line = (e) => { if (e instanceof Lost) throw e; return e.message.split('\n')[0]; };
+  for (const { name, js, wait = 1500, label } of plan.shots.filter((t) => !taken.some((o) => o.name === t.name))) {
+    signal.throwIfAborted();
+    let said = '';
+    try { said = js ? await run(js) ?? '' : ''; } catch (e) {
+      wrong(name, line(e));
+      if (plan.strict) continue;
+    }
+    await sleep(wait);
+    const data = await picture().catch((e) => { line(e); return null; });
+    if (!data) {
+      // Is it the page, or only the browser's camera?
+      const alive = await run(`let n = 0; const on = () => { n++; requestAnimationFrame(on); }; requestAnimationFrame(on); await new Promise((r) => setTimeout(r, 2000)); return n`, 8000).catch((e) => { line(e); return null; });
+      wrong(name, `no picture within 15 s, and the page ${alive === null ? 'does not answer' : `drew ${alive} frames in 2 s`}`);
+      continue;
+    }
+    writeFileSync(join(out, `${name}.jpg`), data);
+    try {
+      if (plan.after) writeFileSync(join(out, `${name}.json`), JSON.stringify({ size: plan.size ?? [1200, 750], after: await run(plan.after) }));
+    } catch (e) { wrong(name, `the picture is there, but not what \`after\` says: ${line(e)}`); }
+    taken.push({ name, said: label ?? '', data });
+    say(`${name}:`, said);
+  }
+}
+
+async function inChrome({ url, plan, out, say, taken, failed, signal }) {
   const size = plan.size ?? [1200, 750];
   const browser = await open({ size, says: (e) => say(`error: ${e}`) });
   const { run, send } = browser;
@@ -61,30 +89,7 @@ async function inChrome({ url, plan, out, say, taken, signal }) {
     await loaded(run, plan.page);
     await sleep(plan.page ? 1000 : 3000);
     if (plan.before) { const said = await run(plan.before); if (said !== undefined) say('before:', said); }
-    for (const { name, js, wait = 1500, label } of plan.shots.filter((t) => !taken.some((o) => o.name === t.name))) {
-      signal.throwIfAborted();
-      let said = '';
-      try { said = js ? await run(js) ?? '' : ''; } catch (e) {
-        if (e instanceof Lost) throw e;
-        say(`${name}: FAILED: ${e.message.split('\n')[0]}`);
-        process.exitCode = 1;
-        if (plan.strict) continue;
-      }
-      await sleep(wait);
-      const data = await browser.picture().catch((e) => { if (e instanceof Lost) throw e; return null; });
-      if (!data) {
-        // Is it the page, or only the browser's camera?
-        const alive = await run(`let n = 0; const on = () => { n++; requestAnimationFrame(on); }; requestAnimationFrame(on); await new Promise((r) => setTimeout(r, 2000)); return n`, 8000).catch(() => null);
-        say(`${name}: FAILED: no picture within 15 s, and the page ${alive === null ? 'does not answer' : `drew ${alive} frames in 2 s`}`);
-        process.exitCode = 1;
-        continue;
-      }
-      const kept = plan.after && await run(plan.after);
-      writeFileSync(join(out, `${name}.jpg`), data);
-      if (kept) writeFileSync(join(out, `${name}.json`), JSON.stringify({ ...kept, size }));
-      taken.push({ name, said: label ?? '', data });
-      say(`${name}:`, said);
-    }
+    await shots(browser, { plan, out, say, taken, failed, signal });
     const most = plan.most ?? taken.length;
     for (let i = 0; plan.sheet && i < taken.length; i += most) {
       const own = taken.slice(i, i + most);
@@ -103,7 +108,7 @@ async function inChrome({ url, plan, out, say, taken, signal }) {
 }
 
 /** The same in Safari's engine, by a small program of our own (webkit.swift). */
-async function inSafari({ url, plan, out, say, signal }) {
+async function inSafari({ url, plan, out, say, failed, signal }) {
   const [width, height] = plan.size ?? [1200, 750];
   const file = join(out, '.plan.json');
   writeFileSync(file, JSON.stringify({ ...plan, url, width, height, out, loaded: plan.page ? `return document.readyState === 'complete' ? '' : null` : LOADED }));
@@ -114,7 +119,7 @@ async function inSafari({ url, plan, out, say, signal }) {
   child.stdout.setEncoding('utf8').on('data', (t) => say(t.trimEnd()));
   const code = await new Promise((r) => child.on('close', r));
   process.off('exit', kill);
-  if (code) process.exitCode = 1;
+  if (code) failed.add('safari');
 }
 
 /** Does `work` with a limit of time. What was given up says nothing more. */
@@ -145,8 +150,9 @@ export async function shoot({ address, plan, out, safari = false, first = false,
   const url = `${addressOf(address, plan.page)}${plan.query ? `?${plan.query}` : ''}`;
   const leave = held ? () => {} : await turn({ first });
   // Shots that build on each other are all taken again.
-  const anew = () => { if (!plan.strict) taken.length = 0; };
-  try { await again(() => once((limits) => (safari ? inSafari : inChrome)({ url, plan, out, taken, ...limits }), say), say, anew); } finally { leave(); }
+  const failed = new Set();
+  const anew = () => { failed.clear(); if (!plan.strict) taken.length = 0; };
+  try { await again(() => once((limits) => (safari ? inSafari : inChrome)({ url, plan, out, taken, failed, ...limits }), say), say, anew); } finally { leave(); if (failed.size) process.exitCode = 1; }
 }
 
 /** A run that is cut off, as by a time limit, still takes its browser with it and gives back its ticket. */

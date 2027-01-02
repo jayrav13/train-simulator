@@ -15,7 +15,7 @@
 // With up to 12 shots it is a short run, which goes before rides and games.
 // --at needs no plan: it looks at places beside the line from the nearest main track, as a train going that way sees them, and from above (spots.mjs).
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Lost, open } from './browser.mjs';
@@ -58,6 +58,9 @@ const escaped = (t) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 export const sheetOf = (pictures, across) => `<!doctype html><style>body{margin:0;display:grid;grid-template-columns:repeat(${across},1fr);gap:4px;background:#111;color:#fff;font:600 13px system-ui}img{width:100%;display:block}p{margin:2px 4px}</style>${
   pictures.map(({ name, said, data }) => `<div><p>${escaped(said ? `${name}: ${said}` : name)}</p><img src="data:image/jpeg;base64,${data.toString('base64')}"></div>`).join('')}`;
 
+/** The camera of an earlier picture of this name, which would say wrong places for a new one */
+const forget = (out, name) => rmSync(join(out, `${name}.json`), { force: true });
+
 /** Takes those pictures of a plan that are not in `taken` yet. The names of what went wrong go into `failed`. */
 export async function shots({ run, picture }, { plan, out, say, taken, failed, signal }) {
   const wrong = (name, why) => { say(`${name}: FAILED: ${why}`); failed.add(name); };
@@ -77,6 +80,7 @@ export async function shots({ run, picture }, { plan, out, say, taken, failed, s
       wrong(name, `no picture within 15 s, and the page ${alive === null ? 'does not answer' : `drew ${alive} frames in 2 s`}`);
       continue;
     }
+    forget(out, name);
     writeFileSync(join(out, `${name}.jpg`), data);
     try {
       const after = await run(plan.after ?? CAMERA);
@@ -120,6 +124,7 @@ async function inChrome({ url, plan, out, say, taken, failed, signal }) {
 /** The same in Safari's engine, by a small program of our own (webkit.swift). */
 async function inSafari({ url, plan, out, say, failed, signal }) {
   const [width, height] = plan.size ?? [1200, 750];
+  for (const { name } of plan.shots) forget(out, name);
   const file = join(out, '.plan.json');
   writeFileSync(file, JSON.stringify({ ...plan, url, width, height, out, loaded: plan.page ? `return document.readyState === 'complete' ? '' : null` : LOADED }));
   const child = spawn('/usr/bin/nice', ['-n', '15', await program(), file], { stdio: ['ignore', 'pipe', 'inherit'] });

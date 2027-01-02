@@ -57,7 +57,7 @@ About 10 miles are one run. Of more, do the first 10 and say where you stopped.
 
 **Read what the ride says for each picture.** `NOT REACHED` or `FAILED`: you did not see that place. `NOT ALL LOADED`: go there again before you call something missing. Errors of the page belong in the report.
 
-**Pictures are dear:** at most 25 sheets and 25 full pictures for 10 miles, 7 and 8 for 3. If that is too few, look at `chase` first. Many enlarged parts fit on one sheet: `npm run pick -- --sheet parts.jpg a.jpg 640,400 700,380 b.jpg 300,200`. Before the limit, stop and say what you did not see.
+**Pictures are dear:** at most 25 sheets and 25 full pictures for 10 miles, 7 and 8 for 3. If that is too few, look at `chase` first. Many enlarged parts fit on one sheet: `npm run pick -- --sheet <folder>/parts.jpg <folder>/a.jpg 640,400 700,380 <folder>/b.jpg 300,200`. Before the limit, stop and say what you did not see.
 
 ## Grades
 

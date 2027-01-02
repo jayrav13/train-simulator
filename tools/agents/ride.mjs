@@ -65,7 +65,7 @@ const BEFORE = (bare) => `
   };
   const load = async (most) => { for (const end = performance.now() + most; performance.now() < end; await rest(100)) if (sim.whole) return true; return false; };
   const over = () => !!sim.world.score?.result || sim.world.atEnd;
-  window.ride = async (s, mode, stop) => {
+  window.ride = async (s, mode, stop, named) => {
     const { train } = sim;
     const side = { left: 1, right: -1 }[mode];
     delete sim.cameras.update;
@@ -122,7 +122,7 @@ const BEFORE = (bare) => `
     const fact = 's ' + train.front.toFixed(1) + ', ' + Math.round(train.speed * 2.23694) + ' mph where ' + train.route.limitAt(train.front) + ' is allowed, train at ' + x.toFixed(0) + ', ' + y.toFixed(0);
     // Where the trip begins, the autopilot may have let go of the brakes already.
     const starts = stop && sim.world.origin.mark === s;
-    if (stop && !starts && !(stands() && sim.world.doors !== null)) throw new Error('NOT REACHED: it does not stand at its mark with the doors open (' + fact + ')');
+    if (stop && !starts && !(stands() && sim.world.doors !== null)) throw new Error('NOT REACHED: ' + named + ', it does not stand at its mark with the doors open (' + fact + ')');
     if (Math.abs(off) > ${NEAR}) throw new Error('NOT REACHED: the train is ' + Math.abs(off).toFixed(0) + ' m ' + (off < 0 ? 'before' : 'past') + ' it (' + fact + ')');
     return (starts ? 'where the trip begins, doors SHUT, ' : stop ? 'stands ' + Math.abs(off).toFixed(1) + ' m ' + (off < 0 ? 'before' : 'past') + ' its mark, doors open, ' : '') + fact + (whole ? '' : ', NOT ALL LOADED') + (same ? ', THE SAME SPOT as for the place before' : '');
   };`;
@@ -161,10 +161,11 @@ try {
     for (const s of plan.beyond) { console.log(`${direction}: FAILED: s ${s.toFixed(0)} lies outside the line, which begins at ${stations[0].name} and ends at ${stations.at(-1).name}`); process.exitCode = 1; }
     return plan.trips.map((trip) => {
       const own = trip.places.map((p) => p.s);
+      const named = (s) => (trip.stop ? `at ${stations.find((t) => t.mark === s).name}` : say(s, stations));
       return { direction, trip, taken: [], shots: trip.places.flatMap(({ s, cameras }) => cameras.map((mode) => ({
         name: `${direction}-${trip.stop ? 'stop-' : ''}${nameOf(s, own)}-${mode}`,
-        label: trip.stop ? `at ${stations.find((t) => t.mark === s).name}` : say(s, stations),
-        js: `const said = await ride(${s}, '${mode}', ${!!trip.stop}); return ${JSON.stringify(trip.stop ? '' : `${say(s, stations)}, `)} + said;`,
+        label: named(s),
+        js: `return ${JSON.stringify(`${named(s)}, `)} + await ride(${s}, '${mode}', ${!!trip.stop}, ${JSON.stringify(named(s))});`,
         wait: 100,
       }))) };
     });

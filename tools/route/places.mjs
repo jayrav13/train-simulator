@@ -53,6 +53,12 @@ export function elsewhere(test, region, networks) {
   return !about(region) && Object.keys(networks).some((id) => id !== region && about(id));
 }
 
+/** A pattern for the names of tests (`-t`) that leaves out those of other regions, of which a trial built nothing. A test that names no region runs. */
+export function ownTests(region, networks) {
+  const names = (ids) => ids.flatMap((id) => [id, networks[id].name]).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  return `^(?:(?=.*(?:${names([region])}))|(?!.*(?:${names(Object.keys(networks).filter((id) => id !== region))})))`;
+}
+
 /** One of those places in two lines */
 export const tell = (p) => `  ${p.from.toFixed(0).padStart(3)} -> ${p.to.toFixed(0).padStart(3)}  ${p.what.join(', ')}\n              north ${p.north}; south ${p.south} (${p.x}, ${p.y}), ${p.away} m away${p.seen ? '' : ', not seen from a train'}`;
 

@@ -1,6 +1,15 @@
-import { topOf, type Region, type Span } from './region';
+import { landmarks, without } from '../../src/render/landmarks';
+import type { WorldData } from '../../src/render/load';
+import { readRegion } from '../../tests/world';
+import { region, topOf, type Region, type Span } from './region';
 
-export { region } from './region';
+/** A region without what stations made by hand take the place of: nobody sees that */
+export async function drawn(id: string): Promise<Region> {
+  const built = readRegion(id);
+  const special = await landmarks({ region: id, file: built.file, line: built.line } as WorldData);
+  return region(id, { ...built, squares: built.squares.map((s) => without(s, special)) });
+}
+
 export type Place = [x: number, y: number, z: number];
 
 /** Nothing is looked for further away, m */

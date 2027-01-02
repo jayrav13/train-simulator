@@ -9,7 +9,7 @@ import { pick } from '../tools/agents/games.mjs';
 import { folderOf, read } from '../tools/agents/health.mjs';
 import { published, verdict } from '../tools/agents/merge.mjs';
 import { level, partsOf, pointOf, within } from '../tools/agents/pick.mjs';
-import { chainage, every, listed, MILE, MOST, say, STOPS, stretch, trips } from '../tools/agents/places.mjs';
+import { CAMERA, chainage, every, listed, MILE, MOST, say, STOPS, stretch, trips } from '../tools/agents/places.mjs';
 import { longest, order, SOONER, ticketOf } from '../tools/agents/queue.mjs';
 import { lines, reviewOf } from '../tools/agents/review.mjs';
 import { spot, spotPlan, stand } from '../tools/agents/spots.mjs';
@@ -115,6 +115,9 @@ it('tells a lost browser from a game that fails, also while it loads', async () 
     await expect(shots(browser({ a: new Error('NOT REACHED'), b: 'there', after: 7, c: new Lost('Chrome ended') }), all)).rejects.toBeInstanceOf(Lost);
     expect([all.taken.map((t) => t.name), [...all.failed]]).toEqual([['b'], ['a']]);
     expect(JSON.parse(readFileSync(join(out, 'b.json'), 'utf8'))).toEqual({ size: [1200, 750], after: 7 });
+    // No camera of an earlier picture stays beside a new one.
+    await shots(browser({ b: 'there', [CAMERA]: null }), { ...all, plan: { shots: [{ name: 'b', js: 'b', wait: 0 }] }, taken: [], failed: new Set() });
+    expect(readdirSync(out)).toEqual(['b.jpg']);
     // The second time only what is missing. An error of `after` costs no picture.
     all.failed.clear();
     await shots(browser({ b: new Error('not again'), after: new Error('no camera') }), all);
@@ -151,7 +154,7 @@ it('finds points of a picture with the camera saved beside it', () => {
   expect(pointOf('640,400,6')).toEqual([640, 400, 6]);
   expect(() => pointOf('640')).toThrow('a point is');
   expect(() => within([1100, 400], [1000, 600])).toThrow('outside the picture');
-  expect(partsOf(['a.jpg', '1,2', '3,4,200', 'b.jpg', '5,6'])).toEqual([{ picture: 'a.jpg', x: 1, y: 2, wide: 350 }, { picture: 'a.jpg', x: 3, y: 4, wide: 200 }, { picture: 'b.jpg', x: 5, y: 6, wide: 350 }]);
+  expect(partsOf(['a.jpg', '1,2', '3,4,200', 'b.png', '5,6'])).toEqual([{ picture: 'a.jpg', x: 1, y: 2, wide: 350 }, { picture: 'a.jpg', x: 3, y: 4, wide: 200 }, { picture: 'b.png', x: 5, y: 6, wide: 350 }]);
   expect(() => partsOf(['1,2', 'a.jpg'])).toThrow('Say a picture');
 });
 

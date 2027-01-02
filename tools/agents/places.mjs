@@ -61,12 +61,14 @@ export const camerasOf = (text) => {
   return own;
 };
 
-/** In the page: where its camera is, for `npm run pick`, with heights and places as in the route's files. Null where there is no trip, as on the published site. */
+/** In the page: where its camera is, for `npm run pick`, with heights and places as in the route's files. Null where there is no trip, as on the published site, or while the next one is chosen, when the address has no region. */
 export const CAMERA = `
   try {
     const { camera: c, train } = sim, { route, front } = train, { x, y, z } = route.position(front), b = route.position(front - 50);
+    const region = new URLSearchParams(location.search).get('region');
+    if (!region) return null;
     c.updateMatrixWorld();
-    return { region: new URLSearchParams(location.search).get('region'), s: front, x, y, rail: z, behind: [b.x, b.y], eye: [c.position.x, -c.position.z, c.position.y], back: c.matrixWorld.clone().multiply(c.projectionMatrixInverse).elements.slice() };
+    return { region, s: front, x, y, rail: z, behind: [b.x, b.y], eye: [c.position.x, -c.position.z, c.position.y], back: c.matrixWorld.clone().multiply(c.projectionMatrixInverse).elements.slice() };
   } catch { return null; }`;
 
 /**

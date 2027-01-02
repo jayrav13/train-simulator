@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { check, KINDS, type Kind, type Raw } from '../tools/roads/check';
 import { passed } from '../tools/roads/rank';
-import { meets } from '../tools/roads/ray';
+import { drawn, meets } from '../tools/roads/ray';
 import { count } from '../tools/roads/known';
 import { region } from '../tools/roads/region';
 import known from './roads-known.json';
@@ -61,6 +61,13 @@ export function roads(id: keyof typeof known) {
       });
       // A platform, tree or other track can stand between
       if (tall.length) expect(met).toContain('a girder of a railway bridge');
+    });
+
+    it('are looked at without the roofs that stations made by hand replace', async () => {
+      const own = await drawn(id);
+      const gone = r.roofed.filter(([x, y]) => !own.canopyAt(x, y));
+      expect(gone.length > 0).toBe(id !== 'maryland');
+      for (const [x, y, top] of gone) expect(meets(own, [x, y, top + 20], [x, y, top])?.what).not.toBe('a roof over a platform');
     });
 
     it('have no more faults than before (npm run roads lists them)', () => {

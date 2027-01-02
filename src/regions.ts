@@ -5,8 +5,9 @@ import maryland from '../data/maryland/network.json';
 import newJerseyAbout from '../data/new-jersey/about.json';
 import newJersey from '../data/new-jersey/network.json';
 import { callsOf, stationOf, type Journey, type Network } from './network';
-import { directionOf, routeFor, type RouteFile } from './route-file';
+import { directionOf, routeFor, trackBetween, type RouteFile } from './route-file';
 import { planTrip } from './sim/plan';
+import { Route } from './sim/route';
 
 /** A stretch of railway with its own world. Only one is in memory at a time. */
 export interface Region extends Network {
@@ -41,7 +42,9 @@ export function regionOf(id: string): Region {
 export function prepare(file: RouteFile, journey: Journey) {
   const region = regionOf(journey.region);
   const direction = directionOf(file, journey);
-  const route = routeFor(file, direction);
+  const line = routeFor(file, direction);
+  const mark = (id: string) => line.data.stations.find((s) => s.id === id)!.mark;
+  const route = new Route({ ...line.data, track: trackBetween(file, direction, line, mark(journey.from), mark(journey.to)) });
   const open = journey.pattern === 'open';
   const holds = open ? undefined : stationOf(region, journey.from)?.holds;
   const trip = planTrip(route, {

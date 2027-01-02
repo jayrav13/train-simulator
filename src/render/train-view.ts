@@ -17,6 +17,8 @@ const LAMPS = {
   head: { at: [[-0.128, 3.37, 8.64], [0.128, 3.37, 8.64], [-0.947, 1.672, 9.4], [0.947, 1.672, 9.4]], disc: new THREE.CircleGeometry(0.06, 16), material: new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.93, 0.8).multiplyScalar(60) }) },
   tail: { at: [[-1.043, 2.857, -12.55], [1.043, 2.857, -12.55]], disc: new THREE.CircleGeometry(0.055, 16).rotateY(Math.PI), material: new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.03, 0.015).multiplyScalar(9) }) },
 };
+/** The red lamps at the end of a train, also of one that only stands there */
+export const TAIL = LAMPS.tail;
 
 function addLamps(body: THREE.Object3D, { at, disc, material }: (typeof LAMPS)['head']) {
   for (const [x, y, z] of at) {

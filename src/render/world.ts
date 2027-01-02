@@ -7,11 +7,14 @@ import { Card } from './card';
 import { catenary } from './catenary';
 import { free, freeMaterial, freeShapes, isShared, keepOnCard } from './free';
 import type { RouteFile } from '../route-file';
+import type { Trip } from '../sim/plan';
 import type { Simulation } from '../sim/simulation';
 import type { Making } from './geometry';
 import { AT_ONCE as PHOTOS_AT_ONCE, Ground, photosNear } from './ground';
 import { landmarks, without, type Landmark } from './landmarks';
 import { loadSquare, photoAt, squareAt, type WorldData } from './load';
+import type { TrainModels } from './models';
+import { berths, choose, keyOf, ParkedView, solids, type Parked, type Berth, type Standing } from './parked';
 import { platforms } from './platforms';
 import { AT_ONCE, Sections, WAIT, type Part } from './sections';
 import { Sight } from './sight';
@@ -96,6 +99,10 @@ export class World {
   /** How deep in a tunnel a place is, from 0 to 1 */
   readonly depth: (eye: THREE.Vector3) => number;
 
+  /** Where trains can stand at the stations made by hand, and for the trip under way what they hide */
+  private readonly parked: { how: Parked; berths: Berth[] }[];
+  private standing: ReturnType<typeof solids> | null = null;
+
   private constructor(data: WorldData, private readonly ground: Ground, private readonly trees: Trees, private readonly special: Landmark[], private readonly compile: Compile) {
     const { region, file, line, early } = data;
     this.early = early;
@@ -110,6 +117,7 @@ export class World {
     this.depth = (eye) => special.reduce<number | undefined>((d, l) => d ?? l.depth?.(eye), undefined) ?? deep(eye);
     const ceiling = (t: Square['tunnels'][number]) => special.reduce<number | undefined>((h, l) => h ?? l.ceiling?.(t), undefined);
     for (const l of special) if (l.sight) this.sight.add(l.sight);
+    this.parked = special.flatMap(({ parked: how }) => (how ? [{ how, berths: berths(data, how.stands) }] : []));
 
     const { square: size, squares } = file.world;
     const [stops, houses, bores] = [platforms(file), buildings(ground), tunnels(line.tunnels)];
@@ -251,6 +259,14 @@ export class World {
     }
     await this.ground.whole;
     this.settling = false;
+  }
+
+  /** The trains that stand at stations during a trip, one group for each. They belong to the trip: the world only tells the cameras where they are. */
+  park(trip: Trip, models: TrainModels): ParkedView[] {
+    if (this.standing) this.sight.remove(this.standing);
+    const all: Standing[][] = this.parked.map(({ how, berths: some }, i) => choose(how, some, `${i} ${keyOf(trip)}`)).filter((some) => some.length);
+    this.sight.add(this.standing = solids(all.flat()));
+    return all.map((some) => new ParkedView(some, models));
   }
 
   /** Free all memory. The world cannot be used again. */

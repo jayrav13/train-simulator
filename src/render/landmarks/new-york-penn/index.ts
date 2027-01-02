@@ -5,9 +5,9 @@ import type { WorldData } from '../../load';
 import { columns, lights, platforms } from './furniture';
 import { depthAt, kit, type Kit } from './kit';
 import { Layout, room } from './layout';
-import { EAST, FAN, H, LOW } from './plan';
+import { EAST, FAN, H, LOW, PLATFORMS } from './plan';
 import { box, hall, yard } from './shell';
-import { Site, toStation } from './site';
+import { Site, toRoute, toStation } from './site';
 import { names, ways } from './ways';
 
 /** The low ceiling is this high above the rails for the cameras: the underside of its beams, less the lamps that hang from them */
@@ -39,6 +39,14 @@ export function make({ file, line }: WorldData): Landmark {
       return v > south - 3 && v < north + 3 && h > -2 && h < H.deck + 1 ? depthAt(site, u) : undefined;
     },
     sight: { buildings: [], decks: [], blocks: [], close: layout.close() },
+    // At Amtrak's platforms, as its coaches are all we have: ours use tracks 10 and 12. Under the low ceiling there are no wires over the others.
+    parked: {
+      stands: PLATFORMS.flatMap((p, platform) => (p.owner === 'amtrak' ? ([0, 1] as const) : []).flatMap((side) => {
+        const at = layout.beside(p, side);
+        return at ? [{ track: p.tracks[side], platform, from: toRoute(...at.from), to: toRoute(...at.to) }] : [];
+      })),
+      trains: [3, 5], coaches: [6, 8], ends: false,
+    },
     parts: [
       part((site.start + FAN) / 2, box), part((FAN + LOW) / 2, yard), part(-250, hall),
       part(-250, platforms), part(-250, columns), part(-300, lights), part(-200, ways), part(-200, names),

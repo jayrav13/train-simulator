@@ -958,8 +958,8 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
         gap = max(a[0] - b[1], b[0] - a[1])
         if gap < SPLIT:
             return [(all_of, reach, reach)]
-        right = b[1] < a[0]
-        return [(rest, gap / 2 if right else reach, reach if right else gap / 2), (own, reach if right else gap / 2, gap / 2 if right else reach)]
+        right, most = b[1] < a[0], gap - 4.6  # a pole beside the other track still has room
+        return [(rest, most if right else reach, reach if right else most), (own, reach if right else most, most if right else reach)]
     low = np.array([[(a + c) / 2, (b + d) / 2, top - road["depth"]] for road in roads for a, b, c, d, top in road["sections"]])
     q, z = ref["q"], ref["z"]
     d = unit(np.gradient(q, axis=0))
@@ -1021,6 +1021,9 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
                 continue
             if len(around) > 1:
                 second, poles = [around[1][0], *poles[2:]], poles[:2]
+                # Side tracks between them can push both poles there into each other's place.
+                if max(second[1] - poles[1], poles[0] - second[2]) < 1:
+                    continue
             span = LineString([q[i] + n * o for o in poles]).buffer(3)
             if span.intersects(structures) or (not through and len(rows_of.query(LineString([q[i] + n * o for o in poles]).buffer(0.5), "intersects"))):
                 continue

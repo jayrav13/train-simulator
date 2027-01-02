@@ -817,26 +817,30 @@ def profile(q, away, dem):
 
 def own_heights(tracks, paths, dem):
     """Main tracks that lie on a level of their own for a while, such as on a flyover (`ownHeight`): there they get a profile from the
-    survey, and so does a path that runs on them. Everywhere else they keep the one that all of them share, to the last digit."""
+    survey, and so does a path that runs on them. A path can be named too, for where it runs on a track that is no main one. Everywhere
+    else they keep the one that all of them share, to the last digit."""
     for name, ends in CONF.get("ownHeight", {}).items():
-        t = tracks[name]
+        t = {**tracks, **paths}[name]
         s = np.arange(len(t["q"])) * STEP
         a, b = sorted(nearest_s(t["q"], project(*zip(*ends)))[:, 0])
+        on = (s > a) & (s < b)
+        if name in paths and min(nearest_s(m["q"], t["q"][on])[:, 1].min() for m in tracks.values()) < 1:
+            raise SystemExit(f"ROUTE INVALID\n`ownHeight` of path {name} reaches on to a main track: name that one, or both would not be at one height")
         rails, slope, _ = profile(t["q"], t["bridge"] | t["tunnel"], dem)
         u = np.clip(np.minimum(s - a, b - s) / EASE_OWN, 0, 1)
         w, turn = u * u * (3 - 2 * u), 6 * u * (1 - u) / EASE_OWN * np.where(s - a < b - s, 1, -1)
         off = rails - t["z"]
-        t["own"], t["rise"] = w > 0, w * off
+        t["own"], t["rise"] = t.get("own", False) | on, np.where(on, w * off, t.get("rise", 0))
         t["z"], t["grade"] = t["z"] + w * off, t["grade"] + w * (slope - t["grade"]) + turn * off
-        print(f"track {name}: a height of its own from {a:.0f} to {b:.0f} m along it, up to {np.abs(w * off).max():.1f} m from the others, "
-              f"grade {t['grade'][t['own']].min():.2%} to {t['grade'][t['own']].max():.2%}")
-        for p in paths.values():
+        print(f"{'path' if name in paths else 'track'} {name}: a height of its own from {a:.0f} to {b:.0f} m along it, up to {np.abs(w * off).max():.1f} m from the others, "
+              f"grade {t['grade'][on].min():.2%} to {t['grade'][on].max():.2%}")
+        for p in paths.values() if name in tracks else []:
             at, far = nearest_s(t["q"], p["q"]).T
-            on = (at > a) & (at < b) & (far < 1)
-            p["own"] = p.get("own", np.zeros(len(on), bool)) | on
-            p["rise"] = np.where(on, np.interp(at, s, t["rise"]), p.get("rise", 0))
+            here = (at > a) & (at < b) & (far < 1)
+            p["own"] = p.get("own", False) | here
+            p["rise"] = np.where(here, np.interp(at, s, t["rise"]), p.get("rise", 0))
             for k in ("z", "grade"):
-                p[k] = np.where(on, np.interp(at, s, t[k]), p[k])
+                p[k] = np.where(here, np.interp(at, s, t[k]), p[k])
 
 
 def place_of(tags):
@@ -1313,7 +1317,8 @@ def main():
             alone = np.min([nearest_s(m["q"], t["q"])[:, 1] for m in tracks.values()], axis=0) > 0.05
             for a, b in np.flatnonzero(np.diff(np.concatenate([[0], alone, [0]]))).reshape(-1, 2):
                 a, b = max(a - 3, 0), min(b + 3, len(off))
-                sides.append({"q": t["q"][a:b], "z": t["z"][a:b] - 0.03, "bridge": t["bridge"][a:b], "spans": [], "tunnel": t["tunnel"][a:b]})
+                sides.append({"q": t["q"][a:b], "z": t["z"][a:b] - 0.03, "bridge": t["bridge"][a:b], "spans": [], "tunnel": t["tunnel"][a:b],
+                              **({"own": t["own"][a:b]} if "own" in t else {})})
         sides += run_ins(tracks)
         for t in sides:
             if not hall.any():

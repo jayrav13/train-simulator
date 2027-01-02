@@ -31,7 +31,7 @@ export function addressOf(where, page = '') {
   // A development server has its other pages at the root. In a folder it shows the game, whatever is asked for.
   if (/^\d+$/.test(where)) return `http://localhost:${where}/${page || 'train-simulator/'}`;
   if (where !== 'live') return where + page;
-  return execFileSync('gh', ['api', 'repos/{owner}/{repo}/pages', '-q', '.html_url'], { encoding: 'utf8', timeout: 30_000 }).trim().replace(/^http:/, 'https:') + page;
+  return execFileSync('gh', ['api', 'repos/{owner}/{repo}/pages', '-q', '.html_url'], { encoding: 'utf8', timeout: 30_000, cwd: fileURLToPath(new URL('.', import.meta.url)) }).trim().replace(/^http:/, 'https:') + page;
 }
 
 /** In the page: null while it loads, '' when a trip or the main menu is there, or what went wrong */
@@ -157,7 +157,7 @@ export async function shoot({ address, plan, out, safari = false, first = false,
   mkdirSync(out, { recursive: true });
   for (const { name } of plan.shots) if (!/^[\w.-]+$/.test(name)) throw new Error(`${name}: letters, digits, dots and dashes only, as it names a file`);
   const url = `${addressOf(address, plan.page)}${plan.query ? `?${plan.query}` : ''}`;
-  const leave = held ? () => {} : await turn({ first, short: isShort(plan) });
+  const leave = held ? () => {} : await turn({ first, short: isShort(plan), beside: !safari });
   // Shots that build on each other are all taken again.
   const failed = new Set();
   const anew = () => { failed.clear(); if (!plan.strict) taken.length = 0; };

@@ -1,29 +1,40 @@
 // A silent game to play by hand, without a window. For the player agent, and for anybody who wants to try something with real keys.
-//   npm run play -- start <port, "live" or an address> [--size 1200x750] [--query "region=…"]
+//   npm run play -- start <port, "live" or an address> [--wait [minutes]] [--size 1200x750] [--query "region=…"]
+//                                                              with --wait it keeps its place when the minutes are over, and the same again waits on
 //   npm run play -- do 'hold A 2; until speed > 40; look'      what can be done is in steps.mjs, and is said when something is not understood
 //   npm run play -- text                                       the words on the screen
 //   npm run play -- stop                                       also one that still waits for its turn
-// A game belongs to the checkout it was started in, and `do`, `text` and `stop` mean that one. --game <number> names another.
+// It can be called from any folder by its full path. A game belongs to the checkout the tool is in, and `do`, `text` and `stop` mean that one. --game <number> names another.
 // Time stands still in the game between two calls, as thinking takes longer for an agent than for a player. During a call it runs as always, and a new
-// alarm ends the call, as a player would look up. It holds the turn of the browser, for 30 minutes at most, and for 6 without a call.
+// alarm ends the call, as a player would look up. It holds the turn of the browser, for 30 minutes at most, and for 6 without a call. While it stands
+// still, another run may work beside it, and the next call waits for that (queue.mjs).
+// If the browser is lost, the trip is gone too, so a game does not begin again by itself. Whatever ends it is said to the next call.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { open } from './browser.mjs';
+import { Lost, open } from './browser.mjs';
 import { addressOf, loaded, started, tidy } from './camera.mjs';
-import { clear, end, enter, games, leave, pick, PLAYED, socketOf } from './games.mjs';
-import { turn } from './queue.mjs';
-import { miles, steps } from './steps.mjs';
+import { anew, clear, end, ended, enter, farewell, games, HOME, leave, pick, PLAYED, socketOf } from './games.mjs';
+import { before, stand, turn, wake } from './queue.mjs';
+import { Heard, keyOf, reading, steps } from './steps.mjs';
 
 const [LONGEST, IDLE] = [30 * 60_000, 6 * 60_000];
 /** One call lasts no longer than this, s */
 const CALL = 100;
+/** To wait for a place ends when the train has stood for so long, s */
+const STANDS = 10;
+/** A call may wait so long for another run, s: a part of a ride, or a camera */
+const OTHERS = 5 * 60;
+/** So much longer a game may last for having waited, ms: nobody else waits longer than 40 minutes */
+const MORE = 8 * 60_000;
+/** `start --wait` is back after so many minutes, as an agent's command may take 10 */
+const WAIT = 9;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** In the page, before its own code: its clock and its frames can be held, and go on as if nothing had been. */
-const AHEAD = `{ const clock = performance.now.bind(performance), frame = requestAnimationFrame.bind(window), drop = new Set();
+export const AHEAD = `{ const clock = performance.now.bind(performance), frame = requestAnimationFrame.bind(window), drop = new Set();
   let held = false, since = 0, lost = 0, n = 0, kept = [];
   performance.now = () => (held ? since : clock()) - lost;
   const ask = (id, f) => frame(() => { if (drop.delete(id)) return; if (held) kept.push([id, f]); else f(performance.now()); });
@@ -37,7 +48,7 @@ const LOOK = `const one = (q) => { const e = document.querySelector(q); return e
   const alarm = document.querySelector('#alarm');
   const urgent = (alarm?.checkVisibility() && alarm.innerText.trim() && alarm.dataset.kind !== 'info' ? alarm.innerText.trim() : '') || (document.querySelector('.countdown[role=alert], .countdown [role=alert]')?.checkVisibility() ? one('.countdown') : '');
   const page = [...document.querySelectorAll('dialog[open]')].at(-1);
-  return { speed: one('[data-hud=speed]'), away: one('[data-hud=away]'), power: one('[data-hud=throttleValue]'), brake: one('[data-hud=brakeValue]'), loco: one('[data-hud=independentValue]'), messages: [...new Set(messages)], urgent, page: page?.querySelector('h1')?.textContent ?? '' };`;
+  return { speed: one('[data-hud=speed]'), away: one('[data-hud=away]'), place: one('[data-hud=place]'), score: one('[data-hud=scoring]'), power: one('[data-hud=throttleValue]'), brake: one('[data-hud=brakeValue]'), loco: one('[data-hud=independentValue]'), messages: [...new Set(messages)].filter((m, i, all) => !all.some((o) => o !== m && o.includes(m))), urgent, page: page?.querySelector('h1')?.textContent ?? '' };`;
 
 const TEXT = `const page = [...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body;
   const lines = new Map();
@@ -56,32 +67,69 @@ const TEXT = `const page = [...document.querySelectorAll('dialog[open]')].at(-1)
   }
   return [...lines.values()].map((l) => l.join(' ').replace(/\\s+/g, ' ')).join('\\n');`;
 
-/** In the page: the middle of what has this text and can be clicked, or why not */
-const FIND = (text) => `const want = ${JSON.stringify(text.toLowerCase())};
+/** In the page: the middle of what has this text and can be clicked, or why not. With `near` a list is moved to it first. */
+const FIND = (text, near) => `const want = ${JSON.stringify(text.toLowerCase())};
   const page = [...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body;
   const all = [...page.querySelectorAll('button, label, a, summary, input:not([type=hidden]), select, [role=button], [role=switch]')].filter((e) => e.checkVisibility());
   const names = (e) => [e.innerText, e.getAttribute('aria-label'), e.title].filter(Boolean).map((t) => t.replace(/\\s+/g, ' ').trim().toLowerCase());
   const exact = all.filter((e) => names(e).includes(want));
-  const found = exact.length ? exact : all.filter((e) => names(e).some((t) => t.startsWith(want)));
-  if (found.length !== 1) return { no: found.length ? found.length + ' things are called that: click one by its place' : 'nothing that can be clicked is called that. There are: ' + [...new Set(all.map((e) => names(e)[0]).filter(Boolean))].slice(0, 40).join(' | ') };
-  const r = found[0].getBoundingClientRect(), [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+  const fits = exact.length ? exact : all.filter((e) => names(e).some((t) => t.startsWith(want)));
+  // A label and the button in it are one thing.
+  const found = fits.filter((e) => !fits.includes(e.control));
+  const middle = (e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+  if (found.length > 1) return { no: found.length + ' things are called that. Click one by its place: ' + found.slice(0, 12).map((e) => '"' + names(e).at(-1).slice(0, 50) + '" at ' + middle(e).map(Math.round).join(',')).join(' | ') };
+  if (!found.length) return { no: 'nothing that can be clicked is called that. There are: ' + [...new Set(all.map((e) => names(e)[0]).filter(Boolean))].slice(0, 40).join(' | ') };
+  if (${!!near}) found[0].scrollIntoView({ block: 'nearest' });
+  const [x, y] = middle(found[0]);
   if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return { no: 'it is outside the window: scroll to it' };
   const top = document.elementFromPoint(x, y);
   if (!top || !(found[0].contains(top) || top.contains(found[0]) || found[0].control === top)) return { no: 'it is COVERED by ' + (top?.id || top?.className || top?.tagName) };
   return { at: [x, y] };`;
 
+/** In the page: pictures of one screen in several sizes, side by side in rows, each at three quarters and with its size above it */
+const SHEET = (shots) => `const all = await Promise.all(${JSON.stringify(shots)}.map(async ({ size, data }) => { const i = new Image(); i.src = 'data:image/jpeg;base64,' + data; await i.decode(); return { size, i, w: size[0] * 0.75, h: size[1] * 0.75 }; }));
+  let [x, y, row, wide] = [0, 0, 0, 0];
+  for (const a of all) { if (x && x + a.w > 1600) { y += row + 26; x = row = 0; } Object.assign(a, { x, y }); x += a.w + 8; row = Math.max(row, a.h); wide = Math.max(wide, x - 8); }
+  const c = Object.assign(document.createElement('canvas'), { width: wide, height: y + row + 26 }), g = c.getContext('2d');
+  g.fillStyle = '#111'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#fff'; g.font = '600 15px system-ui';
+  for (const { size, i, x, y, w, h } of all) { g.fillText(size.join(' x '), x + 4, y + 18); g.drawImage(i, x, y + 26, w, h); }
+  return c.toDataURL('image/jpeg', 0.9).split(',')[1];`;
+
 /** One game with its browser, and what is done to it */
 class Game {
-  constructor(browser, out) { Object.assign(this, { browser, out, errors: [], pictures: 0 }); }
+  constructor(browser, { out, size }) { Object.assign(this, { browser, out, size, errors: [], pictures: 0, played: 0, answers: false, last: null }); }
 
   hold(on) { return this.browser.run(`__hold(${on})`, 5000); }
   key(type, key) { return this.browser.send('Input.dispatchKeyEvent', { type, ...key, ...(type === 'keyUp' && { text: undefined }) }); }
   mouse(type, [x, y], more = {}) { return this.browser.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, ...more }); }
 
-  async look(name) {
+  /** Where the train was when last looked at, for when there is no more to see */
+  get where() {
+    const { last } = this;
+    return `${this.played.toFixed(0)} s were played${last ? `, and last it was ${last.page ? `at "${last.page}"` : `at ${last.speed} mph, ${last.away} ${last.place}, score ${last.score}`}` : ''}`;
+  }
+
+  save(name, data) {
     const file = join(this.out, `${String(++this.pictures).padStart(3, '0')}${name ? `-${name}` : ''}.jpg`);
-    writeFileSync(file, await this.browser.picture());
+    writeFileSync(file, data);
     return file;
+  }
+
+  resize([width, height]) { return this.browser.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }); }
+
+  /** The screen as it is in several sizes, on one picture, and then again in its own */
+  async sheet({ name = 'sheet', sizes }) {
+    const shots = [];
+    try {
+      for (const size of sizes) {
+        await this.resize(size);
+        const how = await this.watch(0.5);
+        if (how !== 'over') return how;
+        shots.push({ size, data: (await this.browser.picture()).toString('base64') });
+      }
+    } finally { await this.resize(this.size); }
+    this.said.push(`picture: ${this.save(name, Buffer.from(await this.browser.run(SHEET(shots)), 'base64'))}`);
+    return this.watch(0.3);
   }
 
   /** Whether an alarm is there that was not there before. The same one counting down is one alarm. */
@@ -91,17 +139,23 @@ class Game {
     return !!is && is !== was;
   }
 
+  /** Seconds since the call began */
+  get time() { return (Date.now() - this.began) / 1000; }
+  hear() { const { messages, page, away, place } = this.last; this.heard.note(messages, this.time, page || `${away} ${place}`.trim()); }
+  async tap(key) { await this.key(key.text ? 'keyDown' : 'rawKeyDown', key); await sleep(80); await this.key('keyUp', key); }
+
   /** Waits, and watches what the game says meanwhile. Ends early with the reason if a new alarm comes up. */
   async watch(seconds, done = () => false) {
     for (const end = Date.now() + seconds * 1000; ;) {
       const now = await this.browser.run(LOOK, 10_000);
-      for (const m of now.messages) {
-        const plain = m.replace(/[\d.:]+/g, '#');
-        if (!this.heard.has(plain)) this.heard.set(plain, m);
-      }
       this.last = now;
+      this.hear();
       if (done(now)) return 'done';
-      if (this.alarmed(now)) return 'alarm';
+      if (this.alarmed(now)) {
+        if (!this.answers || !/alerter|move a lever/i.test(now.urgent)) return 'alarm';
+        await this.tap(keyOf('Z'));
+        this.said.push(`The alerter came at ${this.time.toFixed(1)} s, and Z answered it.`);
+      }
       if (Date.now() >= end) return 'over';
       if (Date.now() > this.end) return 'long';
       await sleep(Math.min(100, Math.max(end - Date.now(), 0)));
@@ -118,15 +172,22 @@ class Game {
     if (s.do === 'until') {
       const words = s.text && s.text.toLowerCase();
       // Its own text last, as reading the whole screen takes longer.
+      let moved = this.time;
       for (;;) {
-        const how = await this.watch(0.25, (now) => (s.what ? (({ sign, value }) => { const is = s.what === 'away' ? miles(now.away) : parseFloat(now[s.what]); return sign === '>' ? is > value : is < value; })(s) : false));
+        if (s.what && this.last?.page) return `"${this.last.page}" is open, where nothing moves`;
+        // A train that stands comes no nearer.
+        if (!/^(away|metres)$/.test(s.what) || this.last?.speed !== '0') moved = this.time;
+        if (this.time - moved > STANDS) return `the train has been standing for ${STANDS} s`;
+        const how = await this.watch(0.25, (now) => (s.what ? (({ sign, value }) => { const is = reading(now, s.what); return sign === '>' ? is > value : is < value; })(s) : false));
         if (how !== 'over') return how;
         if (words && (await browser.run(TEXT)).toLowerCase().includes(words) !== s.gone) return 'done';
       }
     }
-    if (s.do === 'look') { this.said.push(`picture: ${await this.look(s.name)}`); return 'done'; }
+    if (s.do === 'look') { this.said.push(`picture: ${this.save(s.name, await browser.picture())}`); return 'done'; }
+    if (s.do === 'sheet') return this.sheet(s);
+    if (s.do === 'answer') { this.answers = true; return 'done'; }
     if (s.do === 'text') { this.said.push((await browser.run(TEXT)).replaceAll('\n', ' / ')); return 'done'; }
-    if (s.do === 'size') { await browser.send('Emulation.setDeviceMetricsOverride', { width: s.size[0], height: s.size[1], deviceScaleFactor: 1, mobile: false }); return this.watch(0.5); }
+    if (s.do === 'size') { await this.resize(this.size = s.size); return this.watch(0.5); }
     if (s.do === 'scroll') { await this.mouse('mouseWheel', s.at, { button: 'none', buttons: 0, deltaX: 0, deltaY: s.by }); return this.watch(0.4); }
     if (s.do === 'drag') {
       await this.mouse('mousePressed', s.from);
@@ -134,7 +195,7 @@ class Game {
       await this.mouse('mouseReleased', s.to);
       return this.watch(0.2);
     }
-    const found = s.at ? { at: s.at } : await browser.run(FIND(s.text));
+    const found = s.at ? { at: s.at } : await browser.run(FIND(s.text, s.near));
     if (found.no) return `"${s.text}": ${found.no}`;
     await this.mouse('mouseMoved', found.at, { button: 'none', buttons: 0 });
     await this.mouse('mousePressed', found.at);
@@ -148,8 +209,12 @@ class Game {
   /** Does all steps, or as many as go well, and says what came of it. */
   async act(text) {
     const all = steps(text);
-    Object.assign(this, { said: [], heard: new Map(), end: Date.now() + CALL * 1000, last: null });
-    const began = Date.now();
+    const asked = Date.now();
+    // Another run may work beside the game while that stands still.
+    await wake();
+    Object.assign(this, { said: [], heard: new Heard(), began: Date.now(), end: Date.now() + CALL * 1000 });
+    const waited = this.began - asked;
+    if (waited > 1000) this.waits(waited);
     await this.hold(false);
     let left = all.length, why = '';
     try {
@@ -162,51 +227,73 @@ class Game {
         left--;
       }
       this.last = await this.browser.run(LOOK, 10_000);
+      this.hear();
       // It is told now, so it does not stop the next call, which may answer it.
       if (this.alarmed(this.last) && !why) why = `An alarm came up at the end: ${this.last.urgent.replace(/\s+/g, ' ')}`;
-    } finally { await this.hold(true); }
-    const { page, speed, away, power, brake, loco, messages } = this.last;
-    const lines = [`${((Date.now() - began) / 1000).toFixed(1)} s went by. ${page ? `Open: ${page}.` : `${speed} mph, ${away} to the next stop, power ${power}, brake ${brake}, loco brake ${loco}.`}`, ...this.said];
-    const gone = [...this.heard.values()].filter((m) => !messages.includes(m));
-    if (gone.length) lines.push(`Said meanwhile: ${gone.join(' | ')}`);
-    if (messages.length) lines.push(`Says now: ${messages.join(' | ')}`);
+    } finally {
+      this.played += this.time;
+      await this.hold(true);
+      stand();
+    }
+    const { page, speed, away, place, power, brake, loco, score } = this.last;
+    const lines = [`${this.time.toFixed(1)} s went by${waited > 1000 ? `, after ${(waited / 1000).toFixed(0)} s of waiting for another run, in which the game stood still` : ''}. ${page ? `Open: ${page}.` : `${speed} mph, ${away} ${place}, power ${power}, brake ${brake}, loco brake ${loco}, score ${score}.`}`, ...this.said];
+    const heard = this.heard.lines();
+    if (heard.length) lines.push('The screen said:', ...heard);
     if (why) lines.push(`${why}.${left ? ` ${left} of ${all.length} steps not finished` : ''}`);
     if (this.errors.length) lines.push(...this.errors.splice(0).map((e) => `error of the page: ${e.slice(0, 400)}`));
     return lines.join('\n');
   }
 }
 
+/** What is said of a game whose browser is gone. It cannot go on, as its trip was only there. */
+const lostWords = (e, where) => `THE BROWSER WAS LOST (${e.message}). That is not the game, so it is no finding. ${where}. This trip is gone: begin anew with npm run play -- start, in a fresh browser with an empty Career`;
+
 /**
  * The process that keeps one game, and its only owner: the turn, the browser and the file about it all go when it ends, however that is.
  * It ends when it is told to, when anything goes wrong, when its time is over or nobody calls any more, and, until the game is open, with the
- * `start` that waits for it.
+ * `start` that waits for it, unless that said `patient`.
  */
-async function serve({ url, size, out }) {
+async function serve({ url, size, out, patient }) {
   const tell = (m) => new Promise((r) => { if (process.connected) process.send(m, () => r()); else r(); });
-  const fail = async (e) => { await tell({ failed: e.message }); process.exit(1); };
+  let game;
+  const finish = (why) => { farewell(why); process.exit(); };
+  const fail = async (e) => {
+    const why = e instanceof Lost ? lostWords(e, game?.where ?? 'It was not open yet') : `the game ended: ${e.message}`;
+    farewell(why);
+    await tell({ failed: why });
+    process.exit(1);
+  };
   process.on('uncaughtException', fail);
   process.on('unhandledRejection', fail);
   tidy();
   process.on('exit', leave);
   let ready = false;
-  const alone = () => { if (!ready) process.exit(1); };
+  const alone = () => { if (!ready && !patient) process.exit(1); };
   process.on('disconnect', alone);
   if (!process.connected) alone();
   enter(false, out);
   await turn({ say: (says) => void tell({ says }) });
-  setTimeout(() => process.exit(), LONGEST);
+  let most, until = Date.now() + LONGEST;
+  const last = until + MORE;
+  const limit = (more) => {
+    until = Math.min(until + more, last);
+    clearTimeout(most);
+    most = setTimeout(() => finish(`the game ended by itself, as its ${LONGEST / 60_000} minutes were over. ${game?.where ?? ''}. Begin anew with npm run play -- start`), until - Date.now());
+  };
+  limit(0);
   const errors = [];
   const browser = await open({ size, says: (e) => errors.push(e), ahead: AHEAD, lost: fail });
-  const game = new Game(browser, out);
-  game.errors = errors;
+  game = new Game(browser, { out, size });
+  Object.assign(game, { errors, waits: limit });
   await browser.go(url);
   await loaded(browser.run);
   await sleep(1500);
   await game.hold(true);
+  stand();
 
   let idle, calls = 0, busy = Promise.resolve();
   /** The time without a call counts only while there is none, and from the end of the last. */
-  const rest = (change) => { calls += change; clearTimeout(idle); if (!calls) idle = setTimeout(() => process.exit(), IDLE); };
+  const rest = (change) => { calls += change; clearTimeout(idle); if (!calls) idle = setTimeout(() => finish(`the game ended by itself, as nobody had called it for ${IDLE / 60_000} minutes. ${game.where}. Begin anew with npm run play -- start`), IDLE); };
   const server = createServer((req, res) => {
     rest(1);
     // Also if whoever called is gone before the answer
@@ -229,29 +316,40 @@ async function serve({ url, size, out }) {
   await tell({ open: true });
 }
 
-/** Starts the process of a game, and waits until that says itself that it is open. */
-function begin(what) {
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'serve', JSON.stringify(what)], { detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+/** Starts the process of a game, and waits until that says itself that it is open. After so many `minutes` it is back with nothing, and the process keeps its place. */
+function begin(what, minutes) {
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'serve', JSON.stringify({ ...what, patient: !!minutes })], { detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
   return new Promise((yes, no) => {
+    const leave = (game) => { child.removeAllListeners(); if (child.connected) child.disconnect(); child.unref(); yes(game); };
+    if (minutes) setTimeout(leave, minutes * 60_000);
     child.on('message', ({ says, failed, open: there }) => {
       if (says) console.error(says);
       if (failed) no(new Error(`the game did not open: ${failed}`));
-      if (there) { child.disconnect(); child.unref(); yes(child.pid); }
+      if (there) leave({ pid: child.pid, out: what.out });
     });
     child.on('error', no);
     child.on('exit', () => no(new Error('the game ended before it was open')));
   });
 }
 
+/** Goes on waiting for a game of this checkout that is not open yet. */
+async function wait(pid, minutes) {
+  for (const until = Date.now() + minutes * 60_000; Date.now() < until; await sleep(500)) {
+    const game = games().find((g) => g.pid === pid);
+    if (!game) throw new Error(ended() || 'the game ended before it was open');
+    if (game.open) return game;
+  }
+}
+
 /** Asks the process that keeps a game. */
-const call = ({ pid, open: there }, ask, text) => new Promise((yes, no) => {
-  if (!there) throw new Error(`game ${pid} is not open yet: it waits for its turn, or loads`);
-  const req = request({ socketPath: socketOf(pid), method: 'POST', timeout: (CALL + 120) * 1000 }, (res) => {
+const call = ({ pid, open: there, folder }, ask, text) => new Promise((yes, no) => {
+  if (!there) throw new Error(`game ${pid} is not open yet: ${before(pid)}`);
+  const req = request({ socketPath: socketOf(pid), method: 'POST', timeout: (CALL + OTHERS + 120) * 1000 }, (res) => {
     let said = '';
-    res.setEncoding('utf8').on('data', (d) => { said += d; }).on('end', () => (res.statusCode === 200 ? yes(said) : no(new Error(said))));
+    res.setEncoding('utf8').on('data', (d) => { said += d; }).on('end', () => (res.statusCode === 200 ? yes(said) : no(new Error(ended(folder) || said))));
   });
-  req.on('timeout', () => req.destroy(new Error('the game does not answer')));
-  req.on('error', (e) => no(new Error(`the game ended or does not answer: ${e.message}`)));
+  req.on('timeout', () => req.destroy(new Error('no answer')));
+  req.on('error', (e) => no(new Error(ended(folder) || `the game ended or does not answer: ${e.message}`)));
   req.end(JSON.stringify({ ask, text }));
 });
 
@@ -259,21 +357,33 @@ if (started(import.meta.url)) {
   const args = process.argv.slice(2);
   const option = (name) => { const i = args.indexOf(name); return i < 0 ? undefined : args.splice(i, 2)[1]; };
   const [size, query, folder, number] = [option('--size') ?? '1200x750', option('--query'), option('--out'), option('--game')];
+  /** The minutes after --wait, or as many as an agent can wait in one command */
+  let minutes = 0;
+  const w = args.indexOf('--wait');
+  if (w > 0) minutes = Number(args.splice(w, Number(args[w + 1]) > 0 ? 2 : 1)[1] ?? WAIT);
   const [what, ...rest] = args;
   if (what === 'serve') await serve(JSON.parse(rest[0]));
   else {
     try {
       if (what === 'start' && rest[0]) {
-        const own = games().find((g) => g.folder === process.cwd());
-        if (own) throw new Error(`this checkout has a game already, ${own.pid}, ${own.open ? 'which is open' : 'which is not open yet'}. If it is yours: npm run play -- stop`);
-        clear();
-        const out = resolve(folder ?? join(PLAYED, new Date().toISOString().slice(0, 19).replace(/\D/g, '')));
-        mkdirSync(out, { recursive: true });
-        const pid = await begin({ url: `${addressOf(rest[0])}${query ? `?${query}` : ''}`, size: size.split('x').map(Number), out });
-        console.log(`Game ${pid} is open, ${size}, and time stands still until the first step. Pictures go to ${out}`);
-      } else if (what === 'do' || what === 'text') console.log(await call(pick(games(), process.cwd(), number), what, rest.join('; ')));
-      else if (what === 'stop') { await end(pick(games(), process.cwd(), number)); console.log('stopped'); }
-      else throw new Error('Usage: npm run play -- start <port, "live" or an address> [--size 1200x750] [--query …] [--out <folder>] | do \'<steps>\' | text | stop, each also with --game <number>');
+        const own = games().find((g) => g.folder === HOME);
+        if (own && (own.open || !minutes)) throw new Error(`this checkout has a game already, ${own.pid}, ${own.open ? 'which is open' : 'which is not open yet'}. If it is yours: npm run play -- stop`);
+        let game;
+        if (own) {
+          console.error(before(own.pid));
+          game = await wait(own.pid, minutes);
+        } else {
+          clear();
+          anew();
+          const out = resolve(folder ?? join(PLAYED, new Date().toISOString().slice(0, 19).replace(/\D/g, '')));
+          mkdirSync(out, { recursive: true });
+          game = await begin({ url: `${addressOf(rest[0])}${query ? `?${query}` : ''}`, size: size.split('x').map(Number), out }, minutes);
+        }
+        console.log(game ? `Game ${game.pid} is open, and time stands still until the first step. It is a fresh browser with an empty Career. Pictures go to ${game.out}`
+          : `NOT OPEN YET, but it keeps its place (${before(games().find((g) => g.folder === HOME)?.pid)}). Say the same again to wait on, or stop`);
+      } else if (what === 'do' || what === 'text') console.log(await call(pick(games(), HOME, number, ended()), what, rest.join('; ')));
+      else if (what === 'stop') { await end(pick(games(), HOME, number, ended())); console.log('stopped'); }
+      else throw new Error('Usage: npm run play -- start <port, "live" or an address> [--wait [minutes]] [--size 1200x750] [--query …] [--out <folder>] | do \'<steps>\' | text | stop, each also with --game <number>');
     } catch (e) { console.error(e.message); process.exitCode = 1; }
     process.exit();
   }

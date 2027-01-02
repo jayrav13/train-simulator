@@ -3,6 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { alive, FOLDER } from './queue.mjs';
 
 const GAMES = join(FOLDER, 'games');
@@ -12,6 +13,10 @@ export const PLAYED = join(FOLDER, 'played');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export const socketOf = (pid) => join(GAMES, `${pid}.sock`);
+/** A game belongs to the checkout that its tool is in, from whichever folder that is called */
+export const HOME = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '');
+/** Why the last game of a checkout ended, if not by `stop`. Kept until its next one. */
+const lastWords = (folder) => join(GAMES, `ended-${folder.replace(/[^\w]/g, '-')}.txt`);
 const fileOf = (pid) => join(GAMES, `${pid}.json`);
 const forget = (pid) => { for (const f of [fileOf(pid), socketOf(pid)]) rmSync(f, { force: true }); };
 /** Numbers of processes are given out again, so a living one must also be a game. */
@@ -20,9 +25,14 @@ const plays = (pid) => { try { return alive(pid) && /play\.mjs serve/.test(execF
 /** Written by the process of a game about itself. `open` is false while it waits or loads. */
 export function enter(open, out) {
   mkdirSync(GAMES, { recursive: true });
-  writeFileSync(fileOf(process.pid), JSON.stringify({ pid: process.pid, folder: process.cwd(), open, out }));
+  writeFileSync(fileOf(process.pid), JSON.stringify({ pid: process.pid, folder: HOME, open, out }));
 }
 export const leave = () => forget(process.pid);
+
+/** Said by a game that ends, for whoever calls it next */
+export const farewell = (why) => writeFileSync(lastWords(HOME), why);
+export const ended = (folder = HOME) => { try { return readFileSync(lastWords(folder), 'utf8'); } catch { return ''; } };
+export const anew = () => rmSync(lastWords(HOME), { force: true });
 
 /** All games there are. What is left of ended ones is cleared away. */
 export function games() {
@@ -34,15 +44,15 @@ export function games() {
   });
 }
 
-/** Of all games the one that is meant: by its number, or else the only one of this checkout. Never somebody else's by accident. */
-export function pick(all, folder, number) {
+/** Of all games the one that is meant: by its number, or else the only one of this checkout. If there is none, `why` is what it said last. Never somebody else's by accident. */
+export function pick(all, folder, number, why = '') {
   if (number !== undefined) {
     const game = all.find((g) => g.pid === Number(number));
     if (!game) throw new Error(`there is no game ${number}. It may have ended by itself: begin again with npm run play -- start`);
     return game;
   }
   const own = all.filter((g) => g.folder === folder);
-  if (!own.length) throw new Error('this checkout has no game. It may have ended by itself: begin with npm run play -- start <port or "live">');
+  if (!own.length) throw new Error(why || 'this checkout has no game: begin with npm run play -- start <port or "live">');
   if (own.length > 1) throw new Error(`this checkout has more than one game. Say which with --game: ${own.map((g) => g.pid).join(', ')}`);
   return own[0];
 }

@@ -42,10 +42,13 @@ export async function open({ size: [width, height], says, ahead, lost = () => {}
     if (m.id) {
       const { yes, no } = asked.get(m.id) ?? {};
       asked.delete(m.id);
-      if (m.error) no?.(new Error(m.error.message)); else yes?.(m.result);
+      if (/^Session with given id not found/.test(m.error?.message)) end('Chrome let go of the page');
+      if (m.error) no?.(ended ?? new Error(m.error.message)); else yes?.(m.result);
     } else if (m.method === 'Runtime.exceptionThrown') says(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
     else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') says(m.params.args.map((a) => a.value ?? a.description).join(' '));
     else if (m.method === 'Inspector.targetCrashed') end('the page crashed');
+    // Seen when the computer was moved (#282): Chrome goes on, but the page is gone.
+    else if (m.method === 'Target.detachedFromTarget' && m.params.sessionId === session) end('Chrome let go of the page');
   };
   from.on('data', (part) => {
     rest = Buffer.concat([rest, part]);

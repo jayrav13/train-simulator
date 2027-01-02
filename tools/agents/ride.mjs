@@ -120,13 +120,13 @@ const AFTER = (direction) => `
   const { x, y, z } = train.route.position(train.front);
   return { region: '${region}', direction: '${direction}', s: train.front, x, y, rail: z, eye: [c.position.x, -c.position.z, c.position.y], back: c.matrixWorld.clone().multiply(c.projectionMatrixInverse).elements.slice() };`;
 
-/** The browser for all parts of this ride: asked for once, and given back for a moment when others have waited for long */
+/** The browser for all parts of this ride: asked for once, and given back for a moment when others have waited for long, or when the game beside which it works wants to go on */
 let leave = null, since = 0, waited = 0, worked = 0;
 async function hold() {
-  if (leave && Date.now() - since < TURN) return;
+  if (leave && !leave.wanted() && Date.now() - since < TURN) return;
   give();
   const asked = Date.now();
-  leave = await turn({ first: options.first });
+  leave = await turn({ first: options.first, beside: true });
   since = Date.now();
   waited += since - asked;
 }

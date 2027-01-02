@@ -306,11 +306,12 @@ def roofs(mouths, ground):
         for v in np.arange(0, 250, 5.0):
             p = first + way * v
             edges = np.array([p + across * a, p + across * b])
-            beside = np.array([p + across * (a + 3), p + across * (b - 3)])
+            beside = np.vstack([[p + across * (a + 3), p + across * (b - 3)], *[[p + across * o] for o in np.arange(b, a, 2.5)]])
             top, land = rail - SLOPE * v + ROOF, ground(*beside.T)
-            sections.append([*edges.ravel().round(2).tolist(), round(float(top), 2), round(float(min(land.min(), top) - 1.5), 2)])
+            # It ends before it dips into the land: where that is uneven, the edge between the two was ragged (#318).
             if v >= INSIDE and top < land.max() + 0.05:
                 break
+            sections.append([*edges.ravel().round(2).tolist(), round(float(top), 2), round(float(min(land.min(), top) - 1.5), 2)])
         out.append(sections)
         print(f"roof of a tunnel: {len(sections) * 5 - 5} m, {sections[0][4] - rail:.1f} m above the rails at its mouth, {a - b:.0f} m wide")
     return out

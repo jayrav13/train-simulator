@@ -1162,8 +1162,12 @@ def bare(masts, wired, tracks, ended, until):
     return out
 
 
-def fences(lines, solid, bridges, painted, ground):
-    """Fences along both edges of the railway. Where a street comes closer than that, they stand between it and the track."""
+OPENING, LED = 0.5, 40.0  # a gap in a fence is this much wider than the path on either side, and up to so far from a platform a path leads there, m; estimated
+
+
+def fences(lines, solid, bridges, painted, ground, platforms=()):
+    """Fences along both edges of the railway. Where a street comes closer than that, they stand between it and the track. A path
+    that reaches a fence near a platform leads to it, so there is a gap (Bowie State, #322)."""
     edge = unary_union([x.buffer(FENCE) for x in lines])
     ends = unary_union([Point(x.coords[i]).buffer(30) for x in lines for i in (0, -1)])
     rails = unary_union(lines)
@@ -1185,7 +1189,9 @@ def fences(lines, solid, bridges, painted, ground):
         free = room >= FENCE_CLOSEST
         rows += [LineString(p) for p in np.split(xy, np.flatnonzero(np.diff(free)) + 1)[0 if free[0] else 1::2] if len(p) > 1]
     line = unary_union(rows)
-    path = line.difference(unary_union([*[s.buffer(1.5) for s in solid if s.distance(line) < 2],
+    near = STRtree(list(platforms))
+    gates = [p.buffer(w / 2 + OPENING) for k, w, p in painted if k == streets.PATH and p.intersects(line) and len(near) and near.query(p.intersection(line), predicate="dwithin", distance=LED).size]
+    path = line.difference(unary_union([*gates, *[s.buffer(1.5) for s in solid if s.distance(line) < 2],
                                         *[b.buffer(3) for b in bridges], *[p for p in paved if p.intersects(line)],
                                         rails.buffer(FENCE_CLOSEST - 0.1), ends]))
     path = shapely.line_merge(path)

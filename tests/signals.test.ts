@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Route, type SignalSite } from '../src/sim/route';
 import { SAFETY } from '../src/sim/config';
-import { Safety } from '../src/sim/safety';
+import { patienceAt, Safety } from '../src/sim/safety';
 import { CAB, Signals } from '../src/sim/signals';
 import { DT, Train } from '../src/sim/train';
 import { alarmText } from '../src/ui/hud';
@@ -247,8 +247,24 @@ describe('enforcement', () => {
     const s = setup(2000, 60);
     run(s, 45);
     expect(s.safety.alarm).toBe('alerter');
-    expect(s.safety.pending?.left).toBeCloseTo(5, 0);
-    run(s, 7);
+    // A little more than 5 s, as the train loses speed and the alerter waits longer for a slow one.
+    expect(s.safety.pending?.left).toBeGreaterThan(4.9);
+    expect(s.safety.pending?.left).toBeLessThan(7);
+    run(s, 8);
     expect(s.safety.penalty).toBe('alerter');
+  });
+
+  it('gives a slow train more time before the alerter, and none back once it sounds', () => {
+    expect([125, 60, 40, 20, 3].map(patienceAt)).toEqual([40, 40, 60, 120, 120]);
+    const s = setup(2000, 30);
+    s.train.controls.brake = 0.1;
+    run(s, 42);
+    expect(s.safety.alarm).toBeNull();
+    const fast = setup(2000, 60);
+    run(fast, 43);
+    expect(fast.safety.pending?.alarm).toBe('alerter');
+    for (const u of fast.train.vehicles) { u.v /= 3; u.rim.fill(u.v); }
+    run(fast, 1);
+    expect(fast.safety.pending?.alarm).toBe('alerter');
   });
 });

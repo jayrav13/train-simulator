@@ -70,7 +70,7 @@ it('announces a dropped signal, ticks, hurries, and ends with the penalty brake'
 
 it('confirms an answered alarm', () => {
   const sim = quiet();
-  sim.safety.pending = { left: 8, total: 8 };
+  sim.safety.pending = { left: 8, total: 8, alarm: 'signal' };
   expect(listen(sim, 2, (t) => { if (t > 1) sim.safety.pending = null; })).toEqual(['answered']);
 });
 
@@ -87,7 +87,7 @@ it('keeps its pace when the trip runs faster', () => {
   expect(count(listenAt(2, fast, 9, () => { fast.safety.alarm = 'track-speed'; }), 'over')).toBe(5);
   const waiting = quiet();
   // 8 seconds of the trip are 4 real ones, so 4 seconds of ticks, the last two faster.
-  const out = listenAt(2, waiting, 3.9, (t) => { waiting.safety.pending = { left: 8 - t, total: 8 }; });
+  const out = listenAt(2, waiting, 3.9, (t) => { waiting.safety.pending = { left: 8 - t, total: 8, alarm: 'signal' }; });
   expect(count(out, 'tick')).toBeLessThanOrEqual(3);
   expect(count(out, 'hurry')).toBe(3);
 });

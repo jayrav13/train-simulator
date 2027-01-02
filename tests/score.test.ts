@@ -82,6 +82,39 @@ it('estimates the time to a stop as the scripted driver takes it', () => {
   expect(train.speed / MPH).toBeLessThan(1);
 });
 
+describe('time in hand at the end of a stop', () => {
+  const PLAN = 120;
+  /** Stands `off` metres before the mark, having braked from 20 mph, and puts the brake fully on a few seconds later */
+  it.each([0.3, 5, 9.2, 20, -5.3])('agrees with the result, %s m from the mark', (off) => {
+    const train = new Train(straightRoute(), CONSIST, 1000);
+    const mark = 1500;
+    const score = new Score(train, [{ station: 'a', mark, arrive: PLAN }]);
+    const driver = new Driver(train, { mark: mark - off });
+    const said: number[] = [];
+    let stood = 0;
+    for (let i = 0; !score.result; i++) {
+      const still = train.time > 20 && train.speed < 1e-3;
+      stood = still ? stood + DT : 0;
+      driver.update();
+      train.step();
+      if (i % TICK === 0) score.step(DT * TICK, train.time, still && stood > 4);
+      if (stood > 0.6 && !score.result) said.push(train.time - (score.late + PLAN));
+      // From a walking pace on, and while it comes to rest, nothing jumps by more than a few seconds.
+      if (train.time > 20 && mark - train.front < 30 && train.speed < 2 && !stood) expect(Math.abs(score.late + PLAN - train.time)).toBeLessThan(15);
+    }
+    // Standing, it says what finishing now would give: the time that it is, to half a second.
+    expect(Math.max(...said.map(Math.abs))).toBeLessThan(2.6);
+    expect(score.result.late).toBe(score.late);
+  });
+  it('needs seconds for the last metres, not half a minute', () => {
+    const train = new Train(straightRoute(), CONSIST, 1000);
+    expect(timeTo(train, 1009.2)).toBeGreaterThan(5);
+    expect(timeTo(train, 1009.2)).toBeLessThan(12);
+    // No jump where it begins to look closer.
+    expect(Math.abs(timeTo(train, 1049.9) - timeTo(train, 1050.1))).toBeLessThan(1);
+  });
+});
+
 describe('leaves on the rail', () => {
   const due = [{ station: 'a', mark: 9000, arrive: 500 }, { station: 'b', mark: 17000, arrive: 1000 }];
   const fresh = () => {

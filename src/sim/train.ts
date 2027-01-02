@@ -1,6 +1,6 @@
 import { creepForce, peakAdhesion, type RailCondition } from './adhesion';
 import { AirBrakes, type BrakeHandles } from './brakes';
-import { ADHESION, AIR, BRAKE_FADE, COUPLER, TRACTION, type VehicleSpec } from './config';
+import { ADHESION, AIR, BRAKE_FADE, COUPLER, CURVE_DRAG, TRACTION, type VehicleSpec } from './config';
 import type { Route } from './route';
 import { approach, clamp, G, MPH } from './units';
 
@@ -132,9 +132,8 @@ export class Train {
       const drive = i === 0 ? this.effort / spec.axles : 0;
       const mu = peakAdhesion(u.v, this.rail, i === 0 && c.sand);
 
-      // Curve resistance: about 0.7 m / radius of vehicle weight.
       const resist = spec.davis.a + spec.davis.b * speed + spec.davis.c * speed * speed
-        + weight * 0.7 * Math.abs(route.curvature(u.s));
+        + weight * CURVE_DRAG * Math.abs(route.curvature(u.s));
 
       // Brakes hold a stopped vehicle outright; the creep model alone would let it crawl.
       const holding = Math.min((friction + electric) * spec.axles, mu * weight) + resist;

@@ -1,11 +1,12 @@
 // npm run camera -- <port, "live" or an address> <folder for the pictures> <plan.json> [--safari] [--first]
-// npm run camera -- <port> <folder for the pictures> --region <region> --at <x,y or a place> [--at …] [--from north,south,above] [--high 90] [--first]
+// npm run camera -- <port> <folder for the pictures> --region <region> --at <x,y or a place> [--at …] [--from north,south,above] [--high 90] [--eye 4] [--first]
 // Opens the game in a silent browser without a window, does what the plan says and takes pictures. plan.json:
 //   { "query": "region=new-jersey&from=trenton&to=hamilton&pattern=express",   the trip; without it the main menu
 //     "size": [1200, 750], "page": "profile.html",                             both can be left out
 //     "before": "JavaScript, run once after loading",
 //     "shots": [{ "name": "start", "js": "JavaScript, may wait and return something", "wait": 1500 }],
-//     "after": "JavaScript, run after each picture",                           what it returns goes into a file beside the picture, as `after` in <name>.json
+//     "after": "JavaScript, run after each picture",                           what it returns goes into a file beside the picture, as `after` in <name>.json.
+//                                                                              Without it that is the camera, for `npm run pick`, if the page has a trip and `sim`
 //     "strict": true,                                                          each shot stands for itself: no picture if its js fails, and after a lost browser only the rest is taken
 //     "alone": true,                                                           never beside a game that is played: for whatever measures frame times or loading
 //     "sheet": 3 }                                                             also all of them on one picture, so many beside each other
@@ -14,10 +15,11 @@
 // With up to 12 shots it is a short run, which goes before rides and games.
 // --at needs no plan: it looks at places beside the line from the nearest main track, as a train going that way sees them, and from above (spots.mjs).
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Lost, open } from './browser.mjs';
+import { CAMERA } from './places.mjs';
 import { turn } from './queue.mjs';
 import { program } from './webkit.mjs';
 
@@ -56,6 +58,9 @@ const escaped = (t) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 export const sheetOf = (pictures, across) => `<!doctype html><style>body{margin:0;display:grid;grid-template-columns:repeat(${across},1fr);gap:4px;background:#111;color:#fff;font:600 13px system-ui}img{width:100%;display:block}p{margin:2px 4px}</style>${
   pictures.map(({ name, said, data }) => `<div><p>${escaped(said ? `${name}: ${said}` : name)}</p><img src="data:image/jpeg;base64,${data.toString('base64')}"></div>`).join('')}`;
 
+/** The camera of an earlier picture of this name, which would say wrong places for a new one */
+const forget = (out, name) => rmSync(join(out, `${name}.json`), { force: true });
+
 /** Takes those pictures of a plan that are not in `taken` yet. The names of what went wrong go into `failed`. */
 export async function shots({ run, picture }, { plan, out, say, taken, failed, signal }) {
   const wrong = (name, why) => { say(`${name}: FAILED: ${why}`); failed.add(name); };
@@ -75,9 +80,11 @@ export async function shots({ run, picture }, { plan, out, say, taken, failed, s
       wrong(name, `no picture within 15 s, and the page ${alive === null ? 'does not answer' : `drew ${alive} frames in 2 s`}`);
       continue;
     }
+    forget(out, name);
     writeFileSync(join(out, `${name}.jpg`), data);
     try {
-      if (plan.after) writeFileSync(join(out, `${name}.json`), JSON.stringify({ size: plan.size ?? [1200, 750], after: await run(plan.after) }));
+      const after = await run(plan.after ?? CAMERA);
+      if (plan.after || after) writeFileSync(join(out, `${name}.json`), JSON.stringify({ size: plan.size ?? [1200, 750], after }));
     } catch (e) { wrong(name, `the picture is there, but not what \`after\` says: ${line(e)}`); }
     taken.push({ name, said: label ?? '', data });
     say(`${name}:`, said);
@@ -117,6 +124,7 @@ async function inChrome({ url, plan, out, say, taken, failed, signal }) {
 /** The same in Safari's engine, by a small program of our own (webkit.swift). */
 async function inSafari({ url, plan, out, say, failed, signal }) {
   const [width, height] = plan.size ?? [1200, 750];
+  for (const { name } of plan.shots) forget(out, name);
   const file = join(out, '.plan.json');
   writeFileSync(file, JSON.stringify({ ...plan, url, width, height, out, loaded: plan.page ? `return document.readyState === 'complete' ? '' : null` : LOADED }));
   const child = spawn('/usr/bin/nice', ['-n', '15', await program(), file], { stdio: ['ignore', 'pipe', 'inherit'] });
@@ -180,19 +188,19 @@ if (started(import.meta.url)) {
     const a = args[i];
     if (a === '--safari' || a === '--first') options[a.slice(2)] = true;
     else if (a === '--at') places.push(args[++i]);
-    else if (['--region', '--from', '--high'].includes(a)) options[a.slice(2)] = args[++i];
+    else if (['--region', '--from', '--high', '--eye'].includes(a)) options[a.slice(2)] = args[++i];
     else if (a.startsWith('--')) { rest.length = 0; break; } else rest.push(a);
   }
   const [address, out, file] = rest;
   const { safari, first, region } = options;
   if (places.length ? !out || file || !region || safari : !file || region) {
     console.error(`Usage: npm run camera -- <port, "live" or an address> <folder for the pictures> <plan.json> [--safari] [--first]
-       npm run camera -- <port> <folder> --region <region> --at <x,y or "0.5 mi before Trenton"> [--at …] [--from north,south,above] [--high 90] [--first]`);
+       npm run camera -- <port> <folder> --region <region> --at <x,y or "0.5 mi before Trenton"> [--at …] [--from north,south,above] [--high 90] [--eye 4] [--first]`);
     process.exit(1);
   }
   try {
     const { lineOf, spotPlan } = places.length ? await import('./spots.mjs') : {};
-    const plan = places.length ? spotPlan(region, await lineOf(region), places, options.from?.split(','), { high: 'high' in options ? Number(options.high) : undefined }) : JSON.parse(readFileSync(file, 'utf8'));
+    const plan = places.length ? spotPlan(region, await lineOf(region), places, options.from?.split(','), Object.fromEntries(['high', 'eye'].filter((k) => k in options).map((k) => [k, Number(options[k])]))) : JSON.parse(readFileSync(file, 'utf8'));
     await shoot({ address, out, plan, safari, first, beside: !safari && (places.length > 0 || mayShare(plan)) });
   } catch (e) { console.error(`failed: ${e.message}`); process.exitCode = 1; }
   // Nothing may keep it alive after its work.

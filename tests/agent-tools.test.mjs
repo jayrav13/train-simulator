@@ -8,8 +8,8 @@ import { addressOf, again, isShort, loaded, mayShare, sheetOf, shots } from '../
 import { pick } from '../tools/agents/games.mjs';
 import { folderOf, read } from '../tools/agents/health.mjs';
 import { published, verdict } from '../tools/agents/merge.mjs';
-import { level, pointOf, within } from '../tools/agents/pick.mjs';
-import { chainage, every, listed, MILE, MOST, say, stretch, trips } from '../tools/agents/places.mjs';
+import { level, partsOf, pointOf, within } from '../tools/agents/pick.mjs';
+import { CAMERA, chainage, every, listed, MILE, MOST, say, STOPS, stretch, trips } from '../tools/agents/places.mjs';
 import { longest, order, SOONER, ticketOf } from '../tools/agents/queue.mjs';
 import { lines, reviewOf } from '../tools/agents/review.mjs';
 import { spot, spotPlan, stand } from '../tools/agents/spots.mjs';
@@ -74,6 +74,17 @@ it('plans trips that pass every place, and says which cannot be reached', () => 
   expect(trips([{ s: 15_000, cameras: ['chase'] }, { s: 15_000, cameras: ['chase', 'nose'] }], stations).trips[0].places).toEqual([{ s: 15_000, cameras: ['chase', 'nose'] }]);
 });
 
+it('stops at stations in trips of their own, also at the first and the last', () => {
+  const all = (text) => listed(text).flatMap((w) => w.places(stations).map((s) => ({ s, cameras: w.cameras, stop: w.stop })));
+  const found = trips(all('north | stop at Middle | chase\nnorth | Middle | nose\nnorth | stop at San José'), stations).trips;
+  expect(found.map((t) => [!!t.stop, t.from, t.to, t.places.map((p) => p.cameras.join())])).toEqual([[false, 'south-end', 'middle-park', ['nose']], [true, 'south-end', 'san-jose', ['chase', 'chase']]]);
+  // Where the line begins, the train stands from the start.
+  expect(trips(all('north | stop at South End'), stations).trips).toMatchObject([{ from: 'south-end', to: 'middle', stop: true }]);
+  const many = Array.from({ length: STOPS + 2 }, (_, i) => ({ id: `t${i}`, name: `T${i}`, mark: i * 1000 }));
+  expect(trips(many.slice(1).map(({ mark }) => ({ s: mark, cameras: ['chase'], stop: true })), many).trips.map((t) => [t.from, t.to, t.places.length])).toEqual([['t0', `t${STOPS}`, STOPS], [`t${STOPS}`, `t${STOPS + 1}`, 1]]);
+  expect(() => listed('north | stop at 0.5 mi before Middle')[0].places(stations)).toThrow('no station');
+});
+
 it('reads a list of places, each with its directions and cameras', () => {
   const [a, b, c] = listed('# first look\n\nboth | Middle to Middle Park every 5000 | chase, left\nsouth|0.5 mi before Middle|nose\nnorth | s=12345\n');
   expect([a.ways, a.cameras, a.places(stations)]).toEqual([['north', 'south'], ['chase', 'left'], [10_000, 15_000, 20_000]]);
@@ -104,6 +115,9 @@ it('tells a lost browser from a game that fails, also while it loads', async () 
     await expect(shots(browser({ a: new Error('NOT REACHED'), b: 'there', after: 7, c: new Lost('Chrome ended') }), all)).rejects.toBeInstanceOf(Lost);
     expect([all.taken.map((t) => t.name), [...all.failed]]).toEqual([['b'], ['a']]);
     expect(JSON.parse(readFileSync(join(out, 'b.json'), 'utf8'))).toEqual({ size: [1200, 750], after: 7 });
+    // No camera of an earlier picture stays beside a new one.
+    await shots(browser({ b: 'there', [CAMERA]: null }), { ...all, plan: { shots: [{ name: 'b', js: 'b', wait: 0 }] }, taken: [], failed: new Set() });
+    expect(readdirSync(out)).toEqual(['b.jpg']);
     // The second time only what is missing. An error of `after` costs no picture.
     all.failed.clear();
     await shots(browser({ b: new Error('not again'), after: new Error('no camera') }), all);
@@ -140,6 +154,8 @@ it('finds points of a picture with the camera saved beside it', () => {
   expect(pointOf('640,400,6')).toEqual([640, 400, 6]);
   expect(() => pointOf('640')).toThrow('a point is');
   expect(() => within([1100, 400], [1000, 600])).toThrow('outside the picture');
+  expect(partsOf(['a.jpg', '1,2', '3,4,200', 'b.png', '5,6'])).toEqual([{ picture: 'a.jpg', x: 1, y: 2, wide: 350 }, { picture: 'a.jpg', x: 3, y: 4, wide: 200 }, { picture: 'b.png', x: 5, y: 6, wide: 350 }]);
+  expect(() => partsOf(['1,2', 'a.jpg'])).toThrow('Say a picture');
 });
 
 it('lets the oldest living one use the browser', () => {
@@ -197,6 +213,8 @@ it('puts the camera where a place can be seen, from the track or from above', ()
   expect(stand([40, 10_000], 'south', file).eye).toEqual([0, 10_040, 7]);
   expect(stand([-5, 10_000], 'north', file).eye[1]).toBe(9975);
   expect(stand([300, 10_000], 'north', file).eye[1]).toBe(9920);
+  expect(stand([40, 10_000], 'north', file, undefined, 18).eye).toEqual([0, 9960, 21]);
+  expect(() => spotPlan('new-jersey', file, ['Middle'], ['north'], { eye: NaN })).toThrow('--eye');
   expect(stand([40, 10_000], 'above', file, 50)).toEqual({ eye: [40, 9999, 53], to: [40, 10_000, 3] });
   expect(spotPlan('new-jersey', file, ['Middle', '40,10000']).shots.map((s) => s.name)).toEqual(['1-north', '1-south', '1-above', '2-north', '2-south', '2-above']);
   expect(() => spotPlan('new-jersey', file, ['Middle'], ['below'])).toThrow('--from');

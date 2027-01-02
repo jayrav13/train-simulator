@@ -61,9 +61,19 @@ export const camerasOf = (text) => {
   return own;
 };
 
+/** In the page: where its camera is, for `npm run pick`, with heights and places as in the route's files. Null where there is no trip, as on the published site, or while the next one is chosen, when the address has no region. */
+export const CAMERA = `
+  try {
+    const { camera: c, train } = sim, { route, front } = train, { x, y, z } = route.position(front), b = route.position(front - 50);
+    const region = new URLSearchParams(location.search).get('region');
+    if (!region) return null;
+    c.updateMatrixWorld();
+    return { region, s: front, x, y, rail: z, behind: [b.x, b.y], eye: [c.position.x, -c.position.z, c.position.y], back: c.matrixWorld.clone().multiply(c.projectionMatrixInverse).elements.slice() };
+  } catch { return null; }`;
+
 /**
  * A list of what to look at, a line for each place or stretch: "both | Metuchen to Rahway every 500 | chase,left" or "south | 0.5 mi before Metuchen | nose".
- * Without cameras it is `chase`. Lines that begin with # are left out. Gives each with `places`, which finds the chainages with the stations of a direction.
+ * "stop at Metuchen" is a place where the train stands at its mark with the doors open. Without cameras it is `chase`. Lines that begin with # are left out. Gives each with `places`, which finds the chainages with the stations of a direction.
  */
 export function listed(text) {
   const all = text.split('\n').map((line, i) => ({ line: line.trim(), nr: i + 1 })).filter(({ line }) => line && !line.startsWith('#')).map(({ line, nr }) => {
@@ -72,9 +82,11 @@ export function listed(text) {
       const [way, where, cameras = 'chase', ...more] = line.split('|').map((t) => t.trim());
       if (!['north', 'south', 'both'].includes(way) || !where || more.length) throw new Error('write north, south or both | a place, or "A to B every 500" | cameras');
       const part = /^(.+) to (.+) every ([\d.]+)$/i.exec(where);
+      const stop = /^stop at (.+)$/i.exec(where)?.[1];
       return {
+        ...(stop && { stop: true }),
         ways: way === 'both' ? ['north', 'south'] : [way], cameras: camerasOf(cameras),
-        places: (stations) => named(() => (part ? every(chainage(part[1], stations), chainage(part[2], stations), Number(part[3])) : [chainage(where, stations)])),
+        places: (stations) => named(() => (part ? every(chainage(part[1], stations), chainage(part[2], stations), Number(part[3])) : [stop ? station(stop, stations).mark : chainage(where, stations)])),
       };
     });
   });
@@ -86,12 +98,27 @@ export function listed(text) {
 const [OUT, ON] = [400, 2000];
 /** So many pictures are taken in one browser, and so many fit on a sheet */
 export const [MOST, SHEET] = [24, 12];
+/** So many stops are made in one browser, as each is driven up to as a player would */
+export const STOPS = 6;
 
 /**
- * Splits places, each `{ s, cameras }`, into trips, each for one browser: where it starts, where it ends, and the places on the way. It starts at the
+ * Splits places, each `{ s, cameras }`, and `stop` if the train stops there, into trips, each for one browser: where it starts, where it ends, and the places on the way. It starts at the
  * last station that lies well before its first place. A place that is asked for twice is passed once. What no trip can reach is given back in `beyond`.
+ * Stops have trips of their own, in open mode, which opens the doors at every station, also the last.
  */
 export function trips(places, stations) {
+  const [passed, stops] = [passing(places.filter((p) => !p.stop), stations), passing(places.filter((p) => p.stop), stations, STOPS)];
+  return {
+    trips: [...passed.trips, ...stops.trips.map(({ places: own }) => {
+      const from = stations.filter((t) => t.mark < own[0].s - 1).at(-1) ?? stations[0];
+      return { from: from.id, to: stations.find((t) => t !== from && t.mark > own[own.length - 1].s - 1).id, places: own, stop: true };
+    })],
+    beyond: passed.beyond,
+  };
+}
+
+/** The same for places that are all passed, or all stops, at most so many in one trip */
+function passing(places, stations, most = Infinity) {
   const at = new Map();
   for (const { s, cameras } of places) at.set(s, [...new Set([...at.get(s) ?? [], ...cameras])]);
   const all = [...at].map(([s, cameras]) => ({ s, cameras })).sort((a, b) => a.s - b.s);
@@ -100,7 +127,7 @@ export function trips(places, stations) {
   const found = [];
   let pictures = Infinity;
   for (const place of all.filter((p) => !out(p))) {
-    if (pictures + place.cameras.length > MOST) { found.push({ places: [] }); pictures = 0; }
+    if (pictures + place.cameras.length > MOST || found.at(-1).places.length >= most) { found.push({ places: [] }); pictures = 0; }
     found[found.length - 1].places.push(place);
     pictures += place.cameras.length;
   }

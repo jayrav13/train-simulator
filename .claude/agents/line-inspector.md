@@ -45,11 +45,11 @@ About 10 miles are one run. Of more, do the first 10 and say where you stopped.
    ```
    both | <place> to <place> every 800 | chase,left
    south | s=36715 | nose
-   both | Rahway | chase,nose
+   both | stop at Rahway | chase,nose
    ```
 
-   The stretch, then the worst of the listed roads from 40 m before, going the way that has them on the right, then every station. `npm run ride -- <region> <folder> --list <file> --port <port> > <log> 2>&1; echo "ride ended" >> <log>`, in the background. Look only at the sheets, `sheet-….jpg`, 12 small pictures each
-4. **While it runs** read issues, or the sheets that the log names. Then wait with one command, not by looking again and again: `until grep -q "^ride ended" <log>; do sleep 5; done`, with the longest time limit, and again if that ends first
+   The stretch, then the worst of the listed roads from 40 m before, going the way that has them on the right, then every station. `npm run ride -- <region> <folder> --list <file> --port <port> > <log> 2>&1`, in the background: you are told when it ends. Look only at the sheets, `sheet-….jpg`, 12 small pictures each
+4. **While it runs** read issues, or the sheets that the log names. Do not wait for it with commands of your own
 5. **Second look, again one list:** each place where something may be wrong, 100 m earlier and from the camera that shows it best, and the bridges you saw with `trackside`. Look at these in full size
 6. **Where is it?** `npm run pick -- <picture.jpg> 640,400 700,380` says what those points of a picture are and where, without a ride. Points are pixels of the full picture, not of a sheet. It knows land, streets, buildings, platforms and bridges; for a wire, mast or tree give its height above the rails: `640,400,6`
 7. **For how long is it seen?** The distance from the first to the last place that shows it, divided by the speed the ride tells. If you guess, say so
@@ -57,7 +57,7 @@ About 10 miles are one run. Of more, do the first 10 and say where you stopped.
 
 **Read what the ride says for each picture.** `NOT REACHED` or `FAILED`: you did not see that place. `NOT ALL LOADED`: go there again before you call something missing. Errors of the page belong in the report.
 
-**Pictures are dear:** at most 20 sheets and 25 full pictures for 10 miles, 4 and 8 for 3. Enlarged parts are free: `sips -c <height> <width> --cropOffset <top> <left> in.jpg --out part.jpg`. Before the limit, stop and say what you did not see.
+**Pictures are dear:** at most 25 sheets and 25 full pictures for 10 miles, 7 and 8 for 3. If that is too few, look at `chase` first. Many enlarged parts fit on one sheet: `npm run pick -- --sheet <folder>/parts.jpg <folder>/a.jpg 640,400 700,380 <folder>/b.jpg 300,200`. Before the limit, stop and say what you did not see.
 
 ## Grades
 

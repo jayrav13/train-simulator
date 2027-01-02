@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs';
+
 /** Faults this close to each other are one place, m */
 const TOGETHER = 30;
 /** A score that changes by less is the same to the eye */
@@ -51,6 +53,12 @@ export function elsewhere(test, region, networks) {
   return !about(region) && Object.keys(networks).some((id) => id !== region && about(id));
 }
 
+/** A pattern for the names of tests (`-t`) that leaves out those of other regions, of which a trial built nothing. A test that names no region runs. */
+export function ownTests(region, networks) {
+  const names = (ids) => ids.flatMap((id) => [id, networks[id].name]).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  return `^(?:(?=.*(?:${names([region])}))|(?!.*(?:${names(Object.keys(networks).filter((id) => id !== region))})))`;
+}
+
 /** One of those places in two lines */
 export const tell = (p) => `  ${p.from.toFixed(0).padStart(3)} -> ${p.to.toFixed(0).padStart(3)}  ${p.what.join(', ')}\n              north ${p.north}; south ${p.south} (${p.x}, ${p.y}), ${p.away} m away${p.seen ? '' : ', not seen from a train'}`;
 
@@ -74,3 +82,7 @@ export function atEdge(says, squares) {
   // A list that was cut off may hide one that is none of these.
   return gaps.length > 0 && !says.includes('…') && gaps.every(([, a, b]) => built(a) !== built(b));
 }
+
+/** The tests that look at the built land, so that a new one is part of a trial by itself: all that read the squares of a region (`readRegion`), and one that only needs its tracks.
+ *  Those of the roads are left to `npm run roads`, which a trial runs anyway. */
+export const builtTests = (folder = 'tests') => readdirSync(folder).filter((f) => f.endsWith('.test.ts') && (f === 'track-ends.test.ts' || /from '\.\/world'/.test(readFileSync(`${folder}/${f}`, 'utf8')))).map((f) => `tests/${f}`);

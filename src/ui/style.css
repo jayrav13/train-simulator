@@ -325,7 +325,11 @@ dd { margin: 0; text-align: right; }
 #signal .about p:first-child { font-size: 17px; }
 #signal .about b { color: #fff; }
 .grade { display: flex; flex-direction: column; align-self: stretch; justify-content: center; width: 86px; padding-left: 14px; border-left: 1px solid #ffffff24; color: #dbe1e5; }
-.grade b { font-size: 22px; line-height: 1.25; color: #fff; }
+/* Up and down in colours that no signal and no warning has, the stronger the steeper (`slope.ts`). */
+.grade { --way: #ff9fc6; --steep: 0; }
+.grade[data-way=down] { --way: #62c6ff; }
+.grade b { font-size: 22px; line-height: 1.25; }
+.grade b, .grade [data-hud=slope] { color: color-mix(in srgb, var(--way) calc(var(--steep) * 100%), #fff); transition: color .4s; }
 #signal [data-signal=ahead] { font-size: 13px; }
 .strip { display: block; width: 268px; max-width: 100%; margin-top: 4px; overflow: visible; }
 .strip .line { stroke: #8d979e; stroke-width: 3; }

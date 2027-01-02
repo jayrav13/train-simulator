@@ -226,6 +226,9 @@ dd { margin: 0; text-align: right; }
 .alerts > * { max-width: min(680px, 100%); }
 .hint { margin: 0; padding: 8px 16px; border-radius: 8px; font-size: 16px; font-weight: 600; color: #ffc02e; background: #11171ce6; }
 .hint:empty { display: none; }
+/* While the doors are open there is time to look around: at Secaucus it would hang before the departure board */
+.hint.aside { align-self: flex-start; max-width: 300px; text-align: left; }
+.hint.enough { color: #e9edef; border-left: 6px solid #4cc38a; }
 
 /* From under the top row down: the map takes what the desk and the details leave. Only the map gives way: a map that asks for all of the
    height and then shrinks takes the others with it, in Chrome down to what they hold. */
@@ -325,7 +328,11 @@ dd { margin: 0; text-align: right; }
 #signal .about p:first-child { font-size: 17px; }
 #signal .about b { color: #fff; }
 .grade { display: flex; flex-direction: column; align-self: stretch; justify-content: center; width: 86px; padding-left: 14px; border-left: 1px solid #ffffff24; color: #dbe1e5; }
-.grade b { font-size: 22px; line-height: 1.25; color: #fff; }
+/* Up and down in colours that no signal and no warning has, the stronger the steeper (`slope.ts`). */
+.grade { --way: #ff9fc6; --steep: 0; }
+.grade[data-way=down] { --way: #62c6ff; }
+.grade b { font-size: 22px; line-height: 1.25; }
+.grade b, .grade [data-hud=slope] { color: color-mix(in srgb, var(--way) calc(var(--steep) * 100%), #fff); transition: color .4s; }
 #signal [data-signal=ahead] { font-size: 13px; }
 .strip { display: block; width: 268px; max-width: 100%; margin-top: 4px; overflow: visible; }
 .strip .line { stroke: #8d979e; stroke-width: 3; }
@@ -453,8 +460,9 @@ body > footer a { color: inherit; }
 #done .key span { display: flex; align-items: center; gap: 6px; }
 #done .key .mark { width: 12px; height: 12px; }
 #done .under { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 32px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #ffffff1f; }
-#done dl { display: grid; gap: 7px; align-content: start; }
-#done dl > div { display: grid; grid-template-columns: 42px 60px minmax(40px, 1fr) auto; gap: 10px; align-items: center; white-space: nowrap; }
+#done dl { display: grid; grid-template-columns: 42px 60px minmax(40px, 1fr) auto; gap: 7px 10px; align-content: start; }
+/* One grid for all rows, so that the bars share one scale */
+#done dl > div { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; white-space: nowrap; }
 #done dt, #done dd.n { color: #fff; }
 #done dd.n { font-weight: 700; }
 #done dd { color: var(--soft); }

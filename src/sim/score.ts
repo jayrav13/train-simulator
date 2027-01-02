@@ -180,7 +180,9 @@ export class Score {
     this.sinceEstimate += dt;
     if (this.sinceEstimate >= 0.5) {
       this.sinceEstimate = 0;
-      this.late = time + (wait ?? 0) + timeTo(train, mark) - this.next;
+      // Standing where the stop counts, it may end at any moment, and that is when it will have been made.
+      const there = wait === null && Math.abs(train.speed) < 0.01 && Math.abs(mark - train.front) <= SCORE.finishWithin;
+      this.late = time - (arrived ? this.standing : 0) + (wait ?? 0) + (there ? 0 : timeTo(train, mark)) - this.next;
     }
 
     this.standing = arrived && wait === null ? this.standing + dt : 0;

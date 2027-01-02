@@ -132,6 +132,9 @@ export const ADHESION = {
 /** Friction brakes lose this share of their force at 125 mph. */
 export const BRAKE_FADE = 0.12; // [estimated]
 
+/** Resistance of a curve, as a share of the weight: this many metres divided by the radius. */
+export const CURVE_DRAG = 0.7; // [estimated]
+
 export const SAFETY = {
   /** Seconds to acknowledge a more restrictive cab signal */
   acknowledge: 8, // [sourced] AMT-3
@@ -157,8 +160,11 @@ export const SAFETY = {
   /** Speed allowed over the curve to a stop, m/s */
   stopOver: 0.2, // [estimated]
   /** Alerter: seconds without a control movement, then seconds of warning. Railroads choose the
-   *  time for passenger trains (49 CFR 238.237). Other locomotives use 2400 / mph (229.140). */
+   *  time for passenger trains (49 CFR 238.237). The rule for other locomotives (229.140) is 2400 / mph, and about
+   *  120 below 20 mph: ours follows it where that is longer, so that one brake setting can be held down to a stop. */
   alerter: 40, // [estimated]
+  alerterSlow: 120, // [sourced] 49 CFR 229.140
+  alerterBySpeed: 2400, // [sourced] 49 CFR 229.140, s times mph
   alerterWarning: 10, // [estimated]
 };
 

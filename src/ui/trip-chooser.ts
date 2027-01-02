@@ -156,7 +156,8 @@ export class TripChooser {
   private show(wanted: Journey) {
     const n = this.regions.find((r) => r.id === wanted.region)!;
     const journey = this.journey = tidy(n, wanted);
-    if (n !== this.listed) this.list(n);
+    const other = n !== this.listed;
+    if (other) this.list(n);
     const picked: Record<string, string> = { region: n.id, from: journey.from, to: journey.to, pattern: journey.pattern, mode: this.free ? 'open' : 'career' };
     const ends = endsOf(n).map((s) => s.id);
     for (const input of this.dialog.querySelectorAll('input')) input.checked = picked[input.name] === input.value;
@@ -186,6 +187,12 @@ export class TripChooser {
     this.part('goal').textContent = this.free ? 'Toward' : 'Go to';
     this.part('local').textContent = way.length === 1 ? `Stops at ${way[0].name}` : way.length === 2 ? 'Stops at both stations between' : `Stops at all ${way.length} stations between`;
     this.refresh();
+    if (other) this.reveal();
+  }
+
+  /** Scroll the list to the trip: the start comes last, so that it is in sight even where both ends do not fit. */
+  private reveal() {
+    for (const id of [this.journey.to, this.journey.from]) this.map.querySelector(`[data-station="${id}"]`)?.scrollIntoView({ block: 'nearest' });
   }
 
   /** Say again what is known about the chosen trip. */
@@ -236,7 +243,7 @@ export class TripChooser {
     this.renew();
     if (!this.dialog.open) this.dialog.showModal();
     this.shown(true);
-    this.map.querySelector('.call')?.scrollIntoView({ block: 'nearest' });
+    this.reveal();
     this.dialog.querySelector<HTMLButtonElement>('[type=submit]')!.focus();
   }
 }

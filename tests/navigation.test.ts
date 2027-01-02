@@ -48,6 +48,14 @@ it('suggests reversing only when too far past the mark for points', () => {
   expect(past(SCORE.stopNone + 0.5, 0, true)).toContain('R to reverse');
 });
 
+it('no longer asks for a stop of a train that is all but standing', () => {
+  for (const off of [-3, 3]) {
+    const train = at(5000 + off);
+    for (const u of train.vehicles) u.v = 0.2;
+    expect(heading({ trip: { open: false }, next, lastCall: true, doors: null, train, canFinish: false }).hint).toBe('Full brake to finish here');
+  }
+});
+
 it('names the doors at a stop on the way, and counts down to leaving', () => {
   const stop = { trip: { open: false }, next, lastCall: false, train: at(5000) };
   expect(heading({ ...stop, doors: null, canFinish: true }).hint).toBe('Full brake to open the doors');

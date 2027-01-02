@@ -9,6 +9,7 @@ import { Coach } from './coach';
 import { Dial } from './dial';
 import { heading, needsReverse, reverserLock } from './navigation';
 import { distance, duration } from './units';
+import { tint } from './slope';
 
 /** `cab` and `track` are the limits in force, mph. */
 export const alarmText = (alarm: Alarm, { cab, track, advice }: Pick<Safety, 'cab' | 'track' | 'advice'>): string => ({
@@ -30,7 +31,8 @@ export const adviceText = ({ cause, mph, brake, enough }: Advice): string => {
 
 /** What would have avoided a penalty brake. */
 export const lessonText = (penalty: Alarm, { advice, track }: Pick<Safety, 'advice' | 'track'>): string => {
-  if (penalty === 'signal' || penalty === 'alerter') return 'Next time, press Z or brake before the countdown ends';
+  if (penalty === 'signal') return 'Next time, press Z or brake before the countdown ends';
+  if (penalty === 'alerter') return 'Next time, press Z or move a lever before the countdown ends';
   if (penalty === 'track-speed') return `Next time, stay under ${track} mph`;
   const brake = Math.round(Math.max(advice?.brake ?? 0, SAFETY.suppression) * 100);
   return `Next time, brake to ${brake}%${brake < 100 ? ' or more' : ''} when the countdown starts`;
@@ -57,6 +59,8 @@ export class Hud {
   private readonly coach = new Coach();
   /** The stop ahead when last looked at */
   private ahead = '';
+  /** The colour of the grade now, as it was last written to the page. */
+  private shade = '';
 
   constructor(root: HTMLElement) {
     root.querySelectorAll<HTMLElement>('[data-hud]').forEach((e) => { this.out[e.dataset.hud!] = e; });
@@ -137,7 +141,7 @@ export class Hud {
     this.set('scoreNote', result ? 'Not scored' : rough ? 'Too rough' : `${duration(late)} ${slow ? 'late' : 'in hand'}`);
     this.out.scoring.classList.toggle('losing', !result && (rough || slow));
     const stops = calls.length > 1 ? `, ${score.stops.length} of ${calls.length} made` : '';
-    this.set('scoreParts', `Heading for: time ${points.time}, smooth ${points.smooth}, stop ${points.stop}${stops}`);
+    this.set('scoreParts', `Heading for: time ${points.time}, ride ${points.smooth}, stop ${points.stop}${stops}`);
   }
 
   /** Stops made or missed when last looked at */
@@ -173,6 +177,7 @@ export class Hud {
     this.out.alarm.dataset.kind = safety.penalty ? 'penalty' : safety.alarm && !dealtWith ? 'alarm' : 'info';
 
     this.countdown('ack', safety.pending, rate);
+    this.set('ackHow', safety.pending?.alarm === 'alerter' ? 'or move a lever to answer' : 'or brake to answer');
     this.advice(safety, rate);
 
     const next = nextLimit(route, rear, front, safety.advice);
@@ -185,8 +190,10 @@ export class Hud {
     this.set('away', away);
     this.set('place', place);
     // What to do is the autopilot's business, except that the doors are open.
-    const told = this.coach.next(sim, !!wait);
+    const told = this.coach.next(sim, !!wait, rate);
     this.set('hint', sim.score?.result || (sim.autopilot && sim.doors === null) ? '' : hint || told);
+    this.out.hint.classList.toggle('enough', !hint && told.startsWith('Enough'));
+    this.out.hint.classList.toggle('aside', sim.doors !== null);
     if (sim.trip.open && call.id !== this.ahead) {
       const passed = this.ahead && route.data.stations.find((st) => st.id === this.ahead);
       if (passed && Math.abs(speed) > 0.5 && front > passed.mark) this.say(`Passed ${passed.name}. Next: ${call.name}`);
@@ -214,6 +221,14 @@ export class Hud {
     const level = Math.abs(slope) < 0.005;
     this.set('grade', `${Math.abs(slope).toFixed(2)}%`);
     this.set('slope', level ? 'level' : slope > 0 ? 'up' : 'down');
+    const { way, strength } = tint(slope);
+    const shade = strength ? `${way} ${strength}` : '';
+    if (shade !== this.shade) {
+      this.shade = shade;
+      const { dataset, style } = this.out.gradePart;
+      dataset.way = way;
+      style.setProperty('--steep', strength.toFixed(2));
+    }
     const { brakes } = train;
     this.set('effort', train.electricBrake > 500
       ? `${Math.round(train.electricBrake / 1000)} kN braking`

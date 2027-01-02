@@ -322,7 +322,7 @@ describe.each(REGIONS.map((r) => r.id))('streets of %s', (id) => {
           return Array.from({ length: n }, (_, i) => [x + ((u - x) * i) / n, y + ((v - y) * i) / n]).some(([p, q]) => below(p, q, b.z - 3));
         });
         if (over) continue;
-        for (const [x, y] of b.p) {
+        for (const [x, y] of [b.p, ...b.courts ?? []].flat()) {
           const land = height(x - at[0] * size, y - at[1] * size);
           // A little more than the checks elsewhere, as the ground is drawn from a coarser grid than the one a building is founded on
           if (land !== null && b.z - land > 0.35) { floating.push(`${x}, ${y}: ${(b.z - land).toFixed(1)} m`); break; }

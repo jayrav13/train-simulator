@@ -124,6 +124,8 @@ export interface Steel {
 /** Prism from height z to top */
 export interface Building {
   p: [number, number][];
+  /** Courtyards inside that outline, open to the sky. Cameras take them for part of the building, as they never go into one. */
+  courts?: [number, number][][];
   z: number;
   top: number;
   /** A `roof` is open below, on posts; a `tank` has no windows. A `depot` is the small building of a station, a `hall` a large one or one over the

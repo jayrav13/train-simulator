@@ -186,7 +186,7 @@ def water(far):
 def write(geometry):
     """`geometry` gives the points of a way of the map data, in metres of the region."""
     route = pack.read_route((OUT / "route.bin").read_bytes())
-    sides = json.loads((OUT / "line.json").read_text())["sides"]
+    sides = pack.read_line((OUT / "line.json").read_text())["sides"]
     north = route["directions"]["north"]
     way = route.get("paths", {}).get("north") or route["tracks"][north["track"]]
 

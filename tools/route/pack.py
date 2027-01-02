@@ -86,6 +86,29 @@ def route(about, tracks):
     return bundle({**about, **index}, parts)
 
 
+def line(about):
+    """`line.json`: what stands along a line. Long lists in it are in whole millimetres, or thousandths, and each number but the first two is how much more or
+    less it goes on by than the one before: a third of the size in transit. `supports` are in columns for that. All come back exactly as they were rounded."""
+    def packed(v):
+        whole = np.round(np.asarray(v, float) * 1000).astype(np.int64)
+        if not np.array_equal(whole / 1000, v):
+            raise SystemExit("ROUTE INVALID\nline.json has room for three decimals only")
+        return np.diff(np.diff(whole, prepend=0), prepend=0).tolist()
+    return json.dumps({**about, "sides": [{k: packed(v) if k in ("x", "y", "z") else v for k, v in t.items()} for t in about["sides"]],
+                       "supports": [packed(v) for v in zip(*about["supports"], strict=True)], "steps": 1000}, separators=(",", ":"))
+
+
+def read_line(text):
+    """What `line` wrote"""
+    about = json.loads(text)
+    if not (steps := about.pop("steps", 0)):
+        return about  # of a build before #311
+    plain = lambda v: (np.cumsum(np.cumsum(np.array(v, np.int64))) / steps).tolist()
+    about["sides"] = [{k: plain(v) if k in ("x", "y", "z") else v for k, v in t.items()} for t in about["sides"]]
+    about["supports"] = [list(m) for m in zip(*map(plain, about["supports"]))]
+    return about
+
+
 def read_route(data):
     """What `route` wrote"""
     head = 4 + int(np.frombuffer(data, "<u4", 1)[0])

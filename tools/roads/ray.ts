@@ -9,7 +9,7 @@ const FAR = 1500;
 /** What is at a place, as far as the map has it: no trees, masts or trains, and no stations made by hand */
 function thing(r: Region, [x, y, z]: Place): string | null {
   const span = r.spansAt(x, y).find((q) => { const top = topOf(q, x, y); return z < top && z > top - q.deck.depth - (q.deck.kind === 'ramp' ? 20 : 0); });
-  if (span) return { road: 'a road bridge', foot: 'a footbridge', ramp: 'a ramp', rail: 'a railway bridge' }[span.deck.kind];
+  if (span) return { road: 'a road bridge', foot: 'a footbridge', ramp: 'a ramp', rail: 'a railway bridge', viaduct: 'a viaduct' }[span.deck.kind];
   const building = r.buildingAt(x, y) ?? r.roofAt(x, y);
   if (building && z < building.top && z > building.z) return building.kind === 'roof' ? 'a roof' : 'a building';
   const hall = r.hallAt(x, y);

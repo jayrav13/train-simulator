@@ -6,6 +6,7 @@ They look at the game, or do the steps around a pull request that never vary. No
 |---|---|
 | `npm run camera` | Pictures of the game, on localhost or live, in Chrome or in Safari's engine |
 | `npm run ride` | Pictures along the line, at given places, both ways, from any camera |
+| `npm run pick` | Where a point of such a picture is, later and without a ride |
 | `npm run play` | A game to play by hand, with keys and pointer |
 | `npm run merge` | Merge when the checks are green, and wait until it is live |
 | `npm run review` | Post what a review found, on the lines concerned |
@@ -15,7 +16,9 @@ They look at the game, or do the steps around a pull request that never vary. No
 
 ## One browser at a time, and always silent
 
-All checkouts on a computer share one queue, in the user's cache folder (`train-simulator-agents`), as they share the graphics card with whoever plays. Each run takes a ticket, and the oldest whose process is alive goes next; tickets of dead ones are skipped. `--first` goes before all others. Nobody waits longer than 40 minutes. A camera works for 4 minutes at most, a game that is played for 30, or 6 after the last step.
+All checkouts on a computer share one queue, in the user's cache folder (`train-simulator-agents`), as they share the graphics card with whoever plays. Each run takes a ticket, and the oldest whose process is alive goes next; tickets of dead ones are skipped. `--first` goes before all others. Nobody waits longer than 40 minutes. A camera works for 4 minutes at most, a ride begins no part after 6 if others wait, and so ends its turn after about 8 (10 at most, or 14 if the browser is lost), a game that is played for 30, or 6 after the last step.
+
+**If the browser is lost,** because Chrome ended or the page crashed, `camera` and `ride` say so and begin again once by themselves: `ride` with the pictures that are missing, `camera` from the start, as its shots build on each other. It happened to four agents within minutes when the computer was moved (#282), and says nothing about the game. Safari's engine and `play` do not begin again.
 
 The browser itself is muted, whatever the settings of the game are. It has an empty profile, which is deleted afterwards, and it ends with the script that opened it, even if that is killed.
 
@@ -31,7 +34,7 @@ npm run camera -- live /tmp/out plan.json --safari   # the published site, in Sa
   "shots": [{ "name": "start" }, { "name": "later", "js": "sim.skip(60); return sim.train.front", "wait": 4000 }] }
 ```
 
-Each `js` is the body of an async function, and what it returns is printed beside the name of the picture. Errors of the page are printed too. `"page": "profile.html"` opens another page than the game. `sheet` puts all pictures on one, so many beside each other (Chrome only). The published site has no `sim`. More is at the top of `camera.mjs`.
+Each `js` is the body of an async function, and what it returns is printed beside the name of the picture. Errors of the page are printed too. `"page": "profile.html"` opens another page than the game. `sheet` puts all pictures on one, so many beside each other, and what `after` returns is kept beside each picture, in `<name>.json` (both Chrome only). The published site has no `sim`. More is at the top of `camera.mjs`.
 
 **Safari's engine** is on every Mac, as WebKit belongs to the system: `webkit.swift` opens it without Safari. It needs the Swift compiler of Apple's command line tools, and is compiled once, in a few seconds. WebKit draws nothing for a page it takes for hidden, and its animations then stand still, which once looked like a fault of the limit panel. So the page has a window that is clear and far outside the screen. It is muted twice, as WebKit's own switch for it is not an official one. The game draws one pixel for each of the picture there, also on a sharp screen, and makes way for other programs as in Chrome, as long as WebKit tells the numbers of its processes. It is the engine and not Safari itself: toolbars, settings and a player's own storage are not tested.
 
@@ -40,11 +43,28 @@ Each `js` is the body of an async function, and what it returns is printed besid
 ```sh
 npm run ride -- new-jersey both /tmp/out --port 5199 --from Edison --to Metuchen --every 500
 npm run ride -- bay-area north /tmp/out --near "0.5 mi before Palo Alto" --near "s=12345" --camera chase,left,right
+npm run ride -- new-jersey /tmp/out --list places.txt --port 5199
 ```
 
 Needs a development server of the checkout it is started in. The scripted driver runs ahead to shortly before each place, waits until everything near has loaded, and drives the last three seconds at true speed. Then the trip is paused and every camera takes its picture. Each line says where the train really was: chainage, miles to the next station, speed, limit, x and y. If it was not within 25 m, it says `NOT REACHED`, there is no picture, and the exit status is 1. A part that takes more than 4 minutes is given up: the ride names the places not seen and goes on with the next part.
 
-Places are written as in `npm run roads` and `npm run route:try`; `after` works too. Up to 12 pictures fit in one browser, so longer rides are split, and each part has its sheet of small pictures. Places a metre apart are two pictures, as needed for flicker; if the train could not move between them, it says `THE SAME SPOT`. A picture takes about 5 s. `left` and `right` are not cameras of the game: they look straight out from the locomotive, and through walls in a tunnel. `--desk` keeps the panels. `--pick 640,400` says where a point of the picture is, if it is level with the rails.
+**A list is one job,** and waits for the browser once. Each line has its directions, a place or a stretch, and cameras (`chase` if left out); `#` begins a remark:
+
+```
+both | Edison to Metuchen every 800 | chase,left
+south | 0.5 mi before Metuchen | nose
+north | s=12345 | trackside
+```
+
+Places are written as in `npm run roads` and `npm run route:try`; `after` works too, and a chainage counts in the direction of travel. Up to 24 pictures are taken in one browser, so longer rides are split. Each sheet has 12 small pictures. Places a metre apart are two pictures, as needed for flicker; if the train could not move between them, it says `THE SAME SPOT`. A place takes about 4 s, each further camera there 1 s, and each part 12 s to open. The last line says how long all took, and how long it waited. `left` and `right` are not cameras of the game: they look straight out from the locomotive, and through walls in a tunnel. `--desk` keeps the panels.
+
+## pick
+
+```sh
+npm run pick -- /tmp/out/south-036715-nose.jpg 640,400 700,380,6
+```
+
+`ride` saves its camera beside each picture (`.json`), so this needs no browser. For each point, in pixels of the full picture, it says what the line of sight meets first in the built map, and where the point is if it is level with the rails, or so many metres above them: x, y, distance, side, and the chainage for both directions. It knows land, streets, buildings, also those over the line, platforms, bridges and their piers. It does not know trees, masts, walls, trains or stations made by hand, and looks through them: give the height for those. The map must be the one in the picture. `ride --pick 640,400` says it at once for every picture.
 
 ## play
 

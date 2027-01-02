@@ -12,6 +12,9 @@ export const within = (ms, promise, what) => {
   return Promise.race([promise, new Promise((_, no) => { timer = setTimeout(() => no(new Error(`${what}: no answer within ${ms / 1000} s`)), ms); })]).finally(() => clearTimeout(timer));
 };
 
+/** What is thrown when the browser is gone, which says nothing about the page */
+export class Lost extends Error {}
+
 /** Opens it. `says` is called with every error of the page, `ahead` is JavaScript that runs before the page's own, and `lost` is called if the browser ends or the page crashes before `close`. */
 export async function open({ size: [width, height], says, ahead, lost = () => {} }) {
   const chrome = CHROME.find((f) => f && existsSync(f));
@@ -26,7 +29,7 @@ export async function open({ size: [width, height], says, ahead, lost = () => {}
   const [to, from] = [child.stdio[3], child.stdio[4]];
   const asked = new Map();
   let ended = null;
-  const end = (why) => { if (!ended) { ended = new Error(why); lost(ended); } for (const { no } of asked.values()) no(ended); asked.clear(); };
+  const end = (why) => { if (!ended) { ended = new Lost(why); lost(ended); } for (const { no } of asked.values()) no(ended); asked.clear(); };
   child.on('error', (e) => end(`Chrome did not start: ${e.message}`));
   child.on('exit', () => end('Chrome ended'));
   to.on('error', () => {});

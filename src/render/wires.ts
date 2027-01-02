@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 
+/** How much is there of a wire, or of what hangs on one, so close to the camera: `at` is the place from it, m */
+const there = (at: string) => `smoothstep(1.0, 5.0, length(${at}))`;
+
 /**
  * Thin wires that never get narrower than about a pixel: they fade instead, so that they
  * neither flicker nor vanish in the distance. Each segment is a ribbon that faces the camera. They also fade
@@ -37,12 +40,21 @@ export function wireMaterial() {
       varying float vAlpha;
       varying vec3 vPlace;
       void main() {
-        gl_FragColor = vec4(color, vAlpha * smoothstep(1.0, 5.0, length(vPlace)));
+        gl_FragColor = vec4(color, vAlpha * ${there('vPlace')});
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
       }`,
   });
+}
+
+/** Has insulators fade right in front of the camera as their wires do, or they would hang in the air there. They still hide what is behind them, so they need no order among themselves. */
+export function fading<M extends THREE.MeshStandardMaterial>(material: M): M {
+  material.transparent = true;
+  material.onBeforeCompile = (s) => {
+    s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.a *= ${there('vViewPosition')};`);
+  };
+  return material;
 }
 
 export class Wires {

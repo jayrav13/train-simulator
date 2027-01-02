@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { chainLink } from '../../textures';
+import { fading } from '../../wires';
 import * as paint from './paint';
 import { sheet } from './sheet';
 
@@ -25,6 +26,8 @@ export function* lookOf() {
   return {
     /** Paint, concrete and all that has a colour and no picture */
     plain: matt({ roughness: 0.66 }),
+    /** What hangs on wires, and fades with them close to the camera */
+    glaze: fading(matt({ roughness: 0.66 })),
     paving: matt({ map: map.paving }),
     strip: matt({ map: map.strip, roughness: 0.8 }),
     seams: matt({ map: map.seams, roughness: 0.5, metalness: 0.15 }),

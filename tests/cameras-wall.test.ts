@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Cameras } from '../src/render/cameras';
-import { Sight, trackside, walledAt, type Place } from '../src/render/sight';
+import { screenedAt, sees, Sight, trackside, walledAt, type Place } from '../src/render/sight';
+import { landmarks, without } from '../src/render/landmarks';
 import { Tracks } from '../src/render/signal-place';
 import { at, type TrainView } from '../src/render/train-view';
 import { routeFor, type Building, type Direction } from '../src/route-file';
@@ -79,6 +80,45 @@ describe('camera 3 and what stands close to it', () => {
     sight.add({ buildings: both(2000), decks: [], blocks: [] });
     // The train is at 1890 here, 70 m before that place.
     expect(trackside(sight, route, 2070, masts, (_, y) => Math.abs(y)).s).toBe(2040);
+  });
+
+  it('takes the other side if something hides the train where it is now, unless that hides more of its way', () => {
+    // The train is at 1820, and a house hides it from the right only there.
+    const house = wall(1850, 1860, -3, -1.6);
+    const at = (...more: Building[]) => { const { sight, place } = look([house, ...more]); return [place[1], sees(sight, route, place, 1820)]; };
+    expect(at()).toEqual([expect.closeTo(11), true]);
+    expect(at(wall(2000, 2010, 4, 9))).toEqual([expect.closeTo(-11), false]);
+  });
+
+  it('stands on the platform, ahead of a train that a row of columns hides from beside the line', () => {
+    const sight = new Sight();
+    const row = (y: number) => Array.from({ length: 400 }, (_, i) => ({ from: [1600 + i * 2, y] as [number, number], to: [1600 + i * 2, y] as [number, number], half: 0.6, z: -1, top: 8 }));
+    sight.add({ buildings: [], decks: [], blocks: [], close: [...row(8), ...row(-8)] });
+    const away = (_: number, y: number) => Math.abs(y);
+    const { s, place } = trackside(sight, route, 2080, masts, away, 1900);
+    expect(s).toBeGreaterThan(1930);
+    expect(s).toBeLessThan(2001);
+    expect(Math.abs(place[1])).toBeLessThan(4.1);
+    expect(screenedAt(sight, route, place, 1900)).toBe(0);
+    // Not for a train on its way, which would rush by so close
+    expect(Math.abs(trackside(sight, route, 2080, masts, away).place[1])).toBeCloseTo(11);
+  });
+
+  it.each([['new-jersey', 'Newark Penn Station'], ['bay-area', '22nd Street']])('sees the locomotive free of walls and columns in %s at %s', async (id, name) => {
+    const { file, line, squares } = readRegion(id);
+    const own = await landmarks({ region: id, file, line } as unknown as Parameters<typeof landmarks>[0]);
+    const sight = new Sight();
+    for (const s of squares) sight.add(without(s, own));
+    for (const { sight: more } of own) if (more) sight.add(more);
+    const tracks = new Tracks([...Object.values(file.tracks), ...line.sides]);
+    for (const way of ['north', 'south'] as Direction[]) {
+      const along = routeFor(file, way);
+      const { mark } = along.data.stations.find((s) => s.name === name)!;
+      const { place } = trackside(sight, along, mark + 180, along.locate(line.supports.map(([, x, y]) => [x, y])), (x, y) => tracks.away(x, y), mark);
+      expect(sees(sight, along, place, mark)).toBe(true);
+      expect(screenedAt(sight, along, place, mark)).toBe(0);
+      expect(walledAt(sight, along, place, mark)).toBeLessThanOrEqual(0.1);
+    }
   });
 
   it('has none beside it at a stop in the Bay Area, chosen there or on the way in, if another place shows the train as well', () => {

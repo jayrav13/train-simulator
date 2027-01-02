@@ -35,7 +35,7 @@ export function* poles(site: Site, look: Look, line: WorldData['line'], material
     const [a, b] = [held[i - 1], held[i]];
     return a.stagger + ((b.stagger - a.stagger) * (u - a.u)) / (b.u - a.u);
   };
-  const disc = (u: number, o: number, h: number, n = 3) => { for (let i = 0; i < n; i++) round(kit, look.plain, [u, o, h - i * 0.15], [u, o, h - i * 0.15 + 0.08], 0.12, HUE.insulator, 8); };
+  const disc = (u: number, o: number, h: number, n = 3) => { for (let i = 0; i < n; i++) round(kit, look.glaze, [u, o, h - i * 0.15], [u, o, h - i * 0.15 + 0.08], 0.12, HUE.insulator, 8); };
   const { half, high, yellow, arms, out } = POLE;
   const tracks = [0, 4.5, 7.95, 12.45];
   for (const u of POLES) {

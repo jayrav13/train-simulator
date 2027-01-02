@@ -117,6 +117,23 @@ export function boards(f: Frame): Board[] {
   });
 }
 
+/** The openings in an end wall, from east to west: where trains pass, and how high. */
+export function mouths(f: Frame, s: number): { from: number; to: number; top: number }[] {
+  const { t } = section(f, s);
+  return [
+    { from: t.A - 2.4, to: t[1] + 2.4, top: H.beam },
+    { from: SLOT.east - 0.15, to: SLOT.west + 0.15, top: 4.5 },
+    { from: -2.4, to: t[3] + 2.4, top: H.beam },
+    { from: t[4] - 2.4, to: t[5] + 2.4, top: H.beam },
+  ];
+}
+
+/** The brick piers of an end wall: what its openings leave, from east to west */
+const piers = (f: Frame, s: number) => {
+  const open = mouths(f, s);
+  return [EAST(s), ...open.map((m) => m.to)].map((from, i): [number, number] => [from, open[i]?.from ?? WEST(s)]).filter(([from, to]) => to > from);
+};
+
 /** What the chase camera keeps away from: the columns, the girders along both sides of Platform H, which hang at its height, and the boards. */
 export function close(f: Frame): Close[] {
   const rail = f.route(0, 0, 0)[2];
@@ -129,7 +146,7 @@ export function close(f: Frame): Close[] {
       ...[rows.a, ...rows.b, ...rows.d, rows.e].map((o) => column(o, H.beam)), ...UPPER.columns.map((o) => column(o, H.under)),
       ...(i ? [UPPER.east, UPPER.west].map((o): Close => ({ from: spot(FRAMES[i - 1], o), to: spot(s, o), half: 0.1, z: rail + H.under - 0.5, top: rail + H.girder })) : []),
     ];
-  }).concat(hung);
+  }).concat(hung, [SOUTH + 0.4, NORTH - 0.4].flatMap((s) => piers(f, s).map(([from, to]): Close => ({ from: spot(s, from), to: spot(s, to), half: 0.4, z: rail + H.foot, top: rail + H.parapet }))));
 }
 
 export { BAY };

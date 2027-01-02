@@ -288,13 +288,26 @@ export class Trees {
   }
 }
 
-/** Tint from the aerial photo, kept in the range of living leaves. */
-function colorOf(photo: number, c: THREE.Color) {
+/** The least green in a leaf, as a share of all its light; and the least and most red and blue beside that green */
+const [GREEN, RED, BLUE] = [0.34, [0.5, 1.5], [0.12, 0.62]];
+/** Dry leaves have much red and little blue. What has much of both lay in the shadow, which the sky lights: the two together are at most this beside its green. */
+const BOTH = 1.9;
+
+/** Tint from the aerial photo, kept in the range of living leaves: its brightness, and its hue, as a photo of dark trees is blue or purple. */
+export function colorOf(photo: number, c: THREE.Color) {
+  const { clamp } = THREE.MathUtils;
   c.setHex(photo, THREE.SRGBColorSpace);
   const light = c.r + c.g + c.b;
-  const l = THREE.MathUtils.clamp(light * 1.9, 0.42, 0.85) / Math.max(light, 0.01);
+  const l = clamp(light * 1.9, 0.42, 0.85) / Math.max(light, 0.01);
   c.multiplyScalar(l * 1.15);
-  return c.setRGB(c.r * 0.95, c.g * 1.12, c.b * 0.62);
+  c.setRGB(c.r * 0.95, c.g * 1.12, c.b * 0.62);
+  const all = c.r + c.g + c.b;
+  const g = Math.max(c.g, all * GREEN);
+  const r = clamp(c.r, g * RED[0], g * clamp(BOTH - c.b / g, RED[0], RED[1]));
+  // The bluer it is, the less of that is from the tree.
+  const b = clamp(c.b, g * BLUE[0], g * BLUE[1] - clamp((c.b / g - BLUE[1]) * 0.35, 0, 0.2) * g);
+  // Most are left as they are, and the others stay as bright.
+  return r === c.r && g === c.g && b === c.b ? c : c.setRGB(r, g, b).multiplyScalar(all / (r + g + b));
 }
 
 const shapeOf = (i: number) => (i / FIELDS * 7919) % 101 % SHAPES;

@@ -4,7 +4,7 @@ import { Look, type Limits } from './cab/look';
 import { closest, EYE, SIGHT } from './cab/plan';
 import { place as inCab } from './cab/shape';
 import { ease } from './ease';
-import { barred, barsNear, clearOrbit, clearWires, lens, LESS, orbitPlace, poleBefore, runsThrough, screenedAt, sees, shows, trackside, WALLED, walledAt, type Beam, type Offset, type Orbit, type Place, type Room, type Sight, type Spot } from './sight';
+import { barred, barsNear, clearOrbit, clearWires, lens, LESS, orbitPlace, poleBefore, ROW, runsThrough, screenedAt, sees, shows, trackside, WALLED, walledAt, type Beam, type Offset, type Orbit, type Place, type Room, type Sight, type Spot } from './sight';
 import type { TrainView } from './train-view';
 
 /** Nothing closer to the camera than this is drawn, m. The less, the worse far things are told apart. */
@@ -513,11 +513,12 @@ export class Cameras {
       this.stood = stands;
       if (!this.spot || lost || s > this.spot.s + train.length + 60 || (s < this.spot.s - 400 && Math.abs(s - this.spot.from) > AGAIN)) {
         this.stand(trackside(this.sight!, train.route, s + 180, this.masts, this.toTrack, stands ? s : undefined), s);
-      } else if (shut > WALLED) {
+      } else if (came && (shut > WALLED || screenedAt(this.sight!, train.route, came, s) >= ROW)) {
         const other = trackside(this.sight!, train.route, s + 180, this.masts, this.toTrack, s);
-        const [now, then] = [came!, other.place].map((place) => screenedAt(this.sight!, train.route, place, s));
-        // Not behind a row of columns instead
-        if (then <= now && sees(this.sight!, train.route, other.place, s) && walledAt(this.sight!, train.route, other.place, s) <= shut - LESS) this.stand(other, s);
+        const [now, then] = [came, other.place].map((place) => screenedAt(this.sight!, train.route, place, s));
+        const wall = walledAt(this.sight!, train.route, other.place, s);
+        // Not behind a row of columns instead, but out from behind one
+        if (then <= now && sees(this.sight!, train.route, other.place, s) && (wall <= shut - LESS || (now - then >= ROW && wall <= WALLED))) this.stand(other, s);
       }
       camera.position.copy(this.spot!.position);
       view.centre(this.focus).y += 2;

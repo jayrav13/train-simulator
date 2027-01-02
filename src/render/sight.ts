@@ -754,6 +754,10 @@ export const lens = (far: number) => Math.min(Math.max(2400 / far, 12), 55);
 const HIDDEN = 0.7;
 /** Where on its platform to stand for a train that other trains hide from everywhere else: from its nose, and how far from the middle of its track, or of any other, m */
 const [ALONG, EDGE, MARGIN] = [[-45, -60, -75, -90, -35, -110, -25, 15], [3.2, 3.6, 4, 2.8], 2.7];
+/** And where for one that a wall or a row of columns hides from beside the line: so far ahead of its nose, m */
+const AHEAD = [40, 50, 60, 80, 100, 120];
+/** So many of the five points of `screenedAt` are a row of columns, and not only one of them */
+export const ROW = 3;
 
 export interface Spot { s: number; place: Place; seen: number }
 
@@ -779,6 +783,7 @@ export function screenedAt(sight: Sight, route: Route, from: Place, nose: number
  * and the spans around it. `seen` is the share of the way past that the locomotive is in sight. `nose` is where a
  * train stands: a place that shows it there comes before all others. One with a wall or the like close by, which would
  * fill much of the picture, is only taken if no other shows the train as well.
+ * A standing train that a wall or a row of columns hides even so is seen from its platform, a little ahead of it.
  */
 export function trackside(sight: Sight, route: Route, near: number, masts: number[], toTrack: (x: number, y: number) => number, nose?: number): Spot {
   /** Where the train is */
@@ -791,13 +796,15 @@ export function trackside(sight: Sight, route: Route, near: number, masts: numbe
   let best: Choice | null = null;
   /** The first that leaves nothing to wish for, but for a wall beside it */
   let free: Choice | null = null;
+  /** The first that would, but something hides the train on its way from there now, as where it has just left a station */
+  let late: Choice | null = null;
   /** Which share of its picture that takes */
   let shut = 0;
   const all: Choice[] = [];
   /** Where the middle of the train is in the pictures from a place */
   const looks = (s: number) => (nose === undefined ? [-160, -120, -80, -40, 0, 40, 80, 120, 160].map((ds) => s + ds) : [nose - 10])
     .filter((at) => at >= 0 && at <= route.length).map((at): Place => { const t = route.position(at); return [t.x, t.y, t.z + 2]; });
-  const walled = ({ s, place }: Spot, limit?: number) => sight.walled(place, looks(s), limit);
+  const walled = ({ s, place }: Spot, limit?: number): number => sight.walled(place, looks(s), limit);
   const passed = (place: Place, s: number, far: number) => {
     let [seen, all] = [0, 0];
     for (let ds = -far; ds <= far; ds += 10) {
@@ -808,7 +815,34 @@ export function trackside(sight: Sight, route: Route, near: number, masts: numbe
     }
     return seen / all;
   };
+  /** How much of the way still to come is hidden, m */
+  const hides = ({ place, s }: Spot) => {
+    let hidden = 0;
+    for (let at = Math.max(s - LEAD, now, 0); at <= Math.min(s + PAST, route.length); at += 10) {
+      const t = route.position(at);
+      if (!sight.clear(place, [t.x, t.y, t.z + 2.5])) hidden += 10;
+    }
+    return hidden;
+  };
+  /** Where somebody on the platform stands, if there is room between the tracks and what else is there */
+  const beside = (s: number, away: number, side: number): Place | null => {
+    if (s < 5 || s > route.length - 1) return null;
+    const [p, q] = [route.position(s - 2), route.position(s + 1)];
+    const l = Math.hypot(q.x - p.x, q.y - p.y);
+    const place: Place = [q.x + ((q.y - p.y) / l) * side * away, q.y - ((q.x - p.x) / l) * side * away, q.z + STAND];
+    return toTrack(place[0], place[1]) < MARGIN || sight.filled(place) || sight.crowded(place) ? null : place;
+  };
   const below = (s: number) => { const p = route.position(s); return sight.buried([p.x, p.y, 0]); };
+  /** For a standing train that a wall or a row of columns hides even from the best place beside the line: a little ahead of it, as somebody on its platform sees it */
+  const onPlatform = ({ place }: Spot): Spot | null => {
+    if (nose === undefined || below(nose - 10) || (screenedAt(sight, route, place, nose) < ROW && walledAt(sight, route, place, nose) <= WALLED)) return null;
+    for (const d of AHEAD) for (const away of EDGE) for (const side of [1, -1]) {
+      const s = nose + d;
+      const at = beside(s, away, side);
+      if (at && sees(sight, route, at, nose) && !screenedAt(sight, route, at, nose) && walledAt(sight, route, at, nose) <= WALLED) return { s, place: at, seen: passed(at, s, 100) };
+    }
+    return null;
+  };
   /** In a tunnel there is only room against the wall. */
   const wall = (s: number): Spot => {
     const [p, back] = [route.position(s), route.position(s - 5)];
@@ -824,16 +858,17 @@ export function trackside(sight: Sight, route: Route, near: number, masts: numbe
     // A standing train is not seen through the mouth of a tunnel from everywhere: the wall ever closer to it, and then behind it.
     for (const s of [near, ...WALLS.map((d) => nose + d)]) {
       if (s < 5 || s > near || !below(s)) continue;
-      const spot = wall(s);
-      if (sees(sight, route, spot.place, nose)) return spot;
+      const spot: Spot = wall(s);
+      if (sees(sight, route, spot.place, nose)) return onPlatform(spot) ?? spot;
     }
   }
   for (const step of nose === undefined ? [0, 1, -1, 2, 3] : [0, 1, -1, 2, 3, -2, -3, -4]) {
     const i = first + step;
     if (i < 1 || i >= posts.length) continue;
     const s = (posts[i - 1] + posts[i]) / 2;
-    // Too far to take the place of one with a wall
+    // Too far to take the place of one with a wall. For one that shows the train a little later only the other side of the track does.
     if (free && Math.abs(s - (free as Choice).s) >= SPAN) continue;
+    if (!free && late && s !== (late as Choice).s) break;
     // Beside a tunnel there is earth.
     if (nose !== undefined && best && below(s)) continue;
     const p = route.position(s);
@@ -851,30 +886,26 @@ export function trackside(sight: Sight, route: Route, near: number, masts: numbe
       const shown = !inside && (nose === undefined || sees(sight, route, place, nose));
       const seen = passed(place, s, 160);
       const close = nose === undefined || Math.abs(s - nose) < FURTHEST;
-      const spot = { s, place, seen, worth: seen + (clear ? 2 : 0) + (shown ? 4 : 0) + (shown && close ? 1 : 0) - (inside ? 8 : 0) };
+      const spot: Choice = { s, place, seen, worth: seen + (clear ? 2 : 0) + (shown ? 4 : 0) + (shown && close ? 1 : 0) - (inside ? 8 : 0) };
       all.push(spot);
       if (!free && clear && shown && close && seen > 0.95) {
+        // Another shows it from now on, or hides less of its way.
+        if (nose === undefined && now > 0 && (!sees(sight, route, place, now) || (late && hides(spot) > Math.max(hides(late) - 10, 0)))) {
+          late ??= spot;
+          continue;
+        }
         shut = walled(spot);
-        if (shut <= WALLED) return spot;
+        if (shut <= WALLED) return onPlatform(spot) ?? spot;
         free = spot;
       }
       if (!best || spot.worth > best.worth) best = spot;
     }
   }
-  const chosen: Choice = free ?? best!;
+  const chosen: Choice = free ?? late ?? best!;
   best = chosen;
   if (!free) shut = walled(chosen);
   if (shut > WALLED) {
     const { seen, worth } = chosen;
-    /** How much of the way still to come is hidden, m */
-    const hides = ({ place, s }: Spot) => {
-      let hidden = 0;
-      for (let at = Math.max(s - LEAD, now, 0); at <= Math.min(s + PAST, route.length); at += 10) {
-        const t = route.position(at);
-        if (!sight.clear(place, [t.x, t.y, t.z + 2.5])) hidden += 10;
-      }
-      return hidden;
-    };
     const before = hides(chosen);
     let least = shut - LESS;
     for (const o of all) {
@@ -887,6 +918,8 @@ export function trackside(sight: Sight, route: Route, near: number, masts: numbe
       if (by <= WALLED) break;
     }
   }
+  const other = onPlatform(best!);
+  if (other) return other;
   // Between standing trains: on the platform itself. For one that still moves, where most of its way is seen.
   if (!sight.trains(route.position(nose ?? near), 250)) return best!;
   const hidden = nose === undefined ? best!.seen < HIDDEN : !sees(sight, route, best!.place, nose);
@@ -894,11 +927,8 @@ export function trackside(sight: Sight, route: Route, near: number, masts: numbe
   let most = nose === undefined ? best!.seen : -1;
   for (const d of ALONG) for (const away of EDGE) for (const side of [1, -1]) {
     const s = (nose ?? near) + d;
-    if (s < 5 || s > route.length - 1) continue;
-    const [p, q] = [route.position(s - 2), route.position(s + 1)];
-    const l = Math.hypot(q.x - p.x, q.y - p.y);
-    const place: Place = [q.x + ((q.y - p.y) / l) * side * away, q.y - ((q.x - p.x) / l) * side * away, q.z + STAND];
-    if (toTrack(place[0], place[1]) < MARGIN || sight.filled(place) || sight.crowded(place)) continue;
+    const place = beside(s, away, side);
+    if (!place) continue;
     const seen = passed(place, s, 100);
     if (nose === undefined ? seen <= most : !sees(sight, route, place, nose)) continue;
     [best, most] = [{ s, place, seen, worth: 0 }, seen];

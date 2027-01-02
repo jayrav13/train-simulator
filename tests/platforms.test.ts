@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { girder } from '../src/render/bridges';
 import { without, type Landmark } from '../src/render/landmarks';
 import { platforms } from '../src/render/platforms';
 import { clearOrbit, Sight, type Place } from '../src/render/sight';
@@ -45,4 +46,16 @@ it('a station made by hand takes away what its own masts do not stand on', () =>
   const blocks = [[0, 0, 0, 1, 1, 0, 1], [0, 0, 0, 1, 1, 0, 1, 0, 500], [0, 0, 0, 1, 1, 0, 1, 0, 900]] as Square['blocks'];
   const s = { platforms: [], buildings: [], tunnels: [], decks: [], blocks } as unknown as Square;
   expect(without(s, [{ parts: [], roofs: [[400, 600]] } as unknown as Landmark]).blocks).toEqual([blocks[0], blocks[2]]);
+});
+
+it('a girder ends where a platform begins, and goes on behind it', () => {
+  // Along x, 4 m wide, with its left edge at y = 2
+  const bridge = { sections: [[0, 2, 0, -2, 5], [10, 2, 10, -2, 5]] } as Parameters<typeof girder>[0];
+  const beside = (x0: number, x1: number, y = 1.7) => ({ p: [[x0, y], [x1, y], [x1, 6], [x0, 6]] as [number, number][] });
+  const near = (pieces: [number, number][]) => pieces.map((p) => p.map((v) => +v.toFixed(6)));
+  expect(near(girder(bridge, 1, 0, 0.35, [beside(2, 6)]))).toEqual([[0, 0.2], [0.6, 1]]);
+  expect(girder(bridge, 1, 0, 0.35, [beside(-5, 15)])).toEqual([]);
+  // The other side of the bridge, and a platform that stands clear of it
+  expect(girder(bridge, 1, 1, 0.35, [beside(2, 6)])).toEqual([[0, 1]]);
+  expect(girder(bridge, 1, 0, 0.35, [beside(2, 6, 2.1)])).toEqual([[0, 1]]);
 });

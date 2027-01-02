@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { REGIONS } from '../src/regions';
+import * as THREE from 'three';
 import { railed } from '../src/route-file';
+import { bridges } from '../src/render/bridges';
 import { surface } from '../src/render/streets';
 import { readRegion } from './world';
 
+// Drawn on a canvas, which Node does not have
+vi.mock('../src/render/textures', () => ({ asphalt: () => null, chainLink: () => null, concrete: () => null }));
 vi.setConfig({ testTimeout: 60_000 });
 
 describe.each(REGIONS)('stations of $name', ({ id }) => {
@@ -158,6 +162,30 @@ describe.each(REGIONS)('stations of $name', ({ id }) => {
         if (!buried(x, y)) expect(clear(x, y), `${p.name} at ${x.toFixed()}, ${y.toFixed()}`).toBeLessThan(5);
       }
     }
+  });
+
+  it('no girder of a railway bridge comes up through a platform', () => {
+    const found = new Set<string>();
+    const draw = bridges();
+    for (const s of squares) {
+      const over = s.platforms.filter((p) => s.decks.some((d) => railed(d) && d.sections.some(([x, y]) => p.p.some(([u, v]) => Math.hypot(u - x, v - y) < 30))));
+      if (!over.length) continue;
+      for (const o of draw({ ...s, decks: s.decks.filter(railed), crossings: [], blocks: [] } as typeof s)) {
+        if (!(o instanceof THREE.Mesh)) continue;
+        const at = o.geometry.getAttribute('position') as THREE.BufferAttribute;
+        // The middle of each side of a triangle too, as a piece may begin and end beside the platform
+        for (let i = 0; i < at.count; i++) for (const j of [i, i % 3 < 2 ? i + 1 : i - 2]) {
+          const [x, y, z] = [o.position.x + (at.getX(i) + at.getX(j)) / 2, -o.position.z - (at.getZ(i) + at.getZ(j)) / 2, o.position.y + (at.getY(i) + at.getY(j)) / 2];
+          for (const p of over) {
+            if (!inside(x, y, p.p)) continue;
+            const [, k] = p.p.reduce(([best, n], [u, v], m) => { const far = Math.hypot(u - x, v - y); return far < best ? [far, m] : [best, n]; }, [Infinity, 0]);
+            const up = z - p.wall[k][0] - (p.high ?? high);
+            if (up > 0.03) found.add(`${p.name} at ${x.toFixed()}, ${y.toFixed()}: ${up.toFixed(2)} m`);
+          }
+        }
+      }
+    }
+    expect([...found]).toEqual([]);
   });
 
   it('no bridge lies on a platform', () => {

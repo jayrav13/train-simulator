@@ -10,10 +10,10 @@ import { folderOf, read } from '../tools/agents/health.mjs';
 import { published, verdict } from '../tools/agents/merge.mjs';
 import { level, pointOf, within } from '../tools/agents/pick.mjs';
 import { chainage, every, listed, MILE, MOST, say, stretch, trips } from '../tools/agents/places.mjs';
-import { order, SOONER, ticketOf } from '../tools/agents/queue.mjs';
+import { longest, order, SOONER, ticketOf } from '../tools/agents/queue.mjs';
 import { lines, reviewOf } from '../tools/agents/review.mjs';
 import { spot, spotPlan, stand } from '../tools/agents/spots.mjs';
-import { keyOf, miles, steps } from '../tools/agents/steps.mjs';
+import { Heard, keyOf, miles, reading, steps } from '../tools/agents/steps.mjs';
 
 const stations = [
   { id: 'south-end', name: 'South End', mark: 100 }, { id: 'middle', name: 'Middle', mark: 10_000 },
@@ -283,6 +283,8 @@ it('understands what a player does', () => {
   // Nothing is done if one of them is wrong.
   expect(() => steps('press W; jump')).toThrow('"jump" is not understood');
   expect(() => steps('until fuel > 3')).toThrow('only speed');
+  expect(steps('from "Trenton"; to "Hamilton"')).toMatchObject([{ do: 'click', text: 'Start at Trenton', near: true }, { do: 'click', text: 'Go to Hamilton', near: true }]);
+  expect(steps('answer alerter; sheet menu')).toMatchObject([{ do: 'answer' }, { do: 'sheet', name: 'menu', sizes: [[900, 600], [1200, 650], [1440, 800]] }]);
   expect(keyOf('w')).toMatchObject({ code: 'KeyW', key: 'w' });
   expect(keyOf('Esc')).toMatchObject({ code: 'Escape' });
   expect(() => keyOf('Hyper')).toThrow('no key');
@@ -291,10 +293,39 @@ it('understands what a player does', () => {
   expect(miles('20.2 m past')).toBeCloseTo(0.0126, 3);
 });
 
+it('reads the distance in miles or metres, and none while the doors are open', () => {
+  const now = (away, place = 'to Hamilton') => ({ away, place, speed: '41' });
+  expect(reading(now('10.4 m'), 'metres')).toBeCloseTo(10.4);
+  expect(reading(now('1.0 mi'), 'metres')).toBeCloseTo(1609.3, 1);
+  // So `until metres < 11` ends when the stop was missed.
+  expect(reading(now('20 m', 'past Hamilton'), 'metres')).toBeCloseTo(-20);
+  expect(reading(now('0:45', 'at Hamilton'), 'away')).toBeNaN();
+  expect(reading(now('1.0 mi'), 'speed')).toBe(41);
+});
+
+it('says when and where the screen said something, and for how long', () => {
+  const heard = new Heard();
+  heard.note(['Brake to 40%'], 0.5, '0.8 mi to Hamilton');
+  heard.note(['Brake to 70%'], 1, '0.7 mi to Hamilton');
+  heard.note([], 1.5, '0.7 mi to Hamilton');
+  // Gone for longer than a moment, it is said again.
+  heard.note(['Brake to 80%'], 4, '');
+  expect(heard.lines()).toEqual(['  0.5 s, 0.8 mi to Hamilton: Brake to 40% … Brake to 70% (for 0.5 s)', '  4.0 s: Brake to 80% (still there)']);
+});
+
+it('says how long the wait for the browser can be', () => {
+  expect(longest([{ script: 'camera' }])).toBe(4);
+  expect(longest([{ script: 'ride', had: 5 }, { script: 'camera' }])).toBe(13);
+  // One that should be done is still there.
+  expect(longest([{ script: 'camera', had: 9 }])).toBe(1);
+  expect(longest([{ script: 'play' }, { script: 'ride' }])).toBe(40);
+});
+
 it('takes only a game of this checkout for its own', () => {
   const [mine, waits, theirs] = [{ pid: 5, folder: '/a', open: true }, { pid: 6, folder: '/a', open: false }, { pid: 7, folder: '/b', open: true }];
   expect(pick([theirs, mine], '/a')).toBe(mine);
   expect(() => pick([theirs], '/a')).toThrow('no game');
+  expect(() => pick([theirs], '/a', undefined, 'the browser was lost')).toThrow('the browser was lost');
   expect(() => pick([mine, waits], '/a')).toThrow('--game: 5, 6');
   expect(pick([mine, waits], '/a', '6')).toBe(waits);
   expect(pick([theirs], '/a', '7')).toBe(theirs);

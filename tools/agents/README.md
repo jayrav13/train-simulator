@@ -18,7 +18,9 @@ They look at the game, or do the steps around a pull request that never vary. No
 
 All checkouts on a computer share one queue, in the user's cache folder (`train-simulator-agents`), as they share the graphics card with whoever plays. Each run takes a ticket, and the oldest whose process is alive goes next; tickets of dead ones are skipped. `--first` goes before all others. **A short run of `camera`,** of at most 12 shots that wait no more than a minute in all, counts as if it had come 10 minutes earlier: it goes before rides and games that have waited for less than that, and a ride is never passed by one that came more than 10 minutes after it. Nobody waits longer than 40 minutes. A camera works for 4 minutes at most, a ride begins no part after 6 if others wait, and so ends its turn after about 8 (10 at most, or 14 if the browser is lost), a game that is played for 30, or 6 after the last step.
 
-**If the browser is lost,** because Chrome ended or the page crashed, `camera` and `ride` say so and begin again once by themselves: `ride` with the pictures that are missing, `camera` from the start, as its shots build on each other. It happened to four agents within minutes when the computer was moved (#282), and says nothing about the game. Safari's engine and `play` do not begin again.
+**A game gives way while it stands still,** which is most of the time, as its player thinks. Then one `camera` or `ride` may open a second browser beside it, and the next step of the game waits until that is done, or until a ride has finished its part. What it waited is added to its time, up to 8 minutes. Measured (#282): the game drew nothing meanwhile and was the same afterwards, pictures and frame times beside it were those of a browser alone, loading took 0.3 s longer, and each browser holds about 3.3 GB. Safari's engine and `route:try --pictures` wait for the end of the game, as they were not measured, and so do checkouts with an older queue.
+
+**If the browser is lost,** because Chrome ended or the page crashed, `camera` and `ride` say so and begin again once by themselves: `ride` with the pictures that are missing, `camera` from the start, as its shots build on each other. It happened to four agents within minutes when the computer was moved (#282), and says nothing about the game. Safari's engine does not begin again, and neither does `play`, whose trip is gone: it says that it was the browser, how far the trip was, and how to start anew.
 
 The browser itself is muted, whatever the settings of the game are. It has an empty profile, which is deleted afterwards, and it ends with the script that opened it, even if that is killed.
 
@@ -77,15 +79,17 @@ npm run pick -- /tmp/out/south-036715-nose.jpg 640,400 700,380,6
 ## play
 
 ```sh
-npm run -s play -- start live
-npm run -s play -- do 'click "Go to Hamilton"; click "Start"; wait 3; look begun'
+npm run -s play -- start live --wait
+npm run -s play -- do 'from "Trenton"; to "Hamilton"; click "Start"; wait 3; look begun'
 npm run -s play -- do 'hold A 2.2; hold W 1; until speed > 40'
 npm run -s play -- stop
 ```
 
-Real keys and clicks. Time in the game stands still between two calls, and a call ends when an alarm comes up. It says what the screen said, and where the pictures are. `steps.mjs` has all steps. Pictures are deleted after a week, unless `--out` says where they go.
+Real keys and clicks. Time in the game stands still between two calls, and a call ends when an alarm comes up. It lists what the screen said, with the second and the distance at which each note came and how long it stayed, and where the pictures are. `steps.mjs` has all steps. `sheet` puts the screen in the three sizes it must work in on one picture, and `answer alerter` has the tool press Z for the alerter from then on. Pictures are deleted after a week, unless `--out` says where they go. It can be called from any folder by its full path.
 
-Each game is one process, which owns its turn and its browser, and both go when it ends. It ends with `stop`, also while it still waits; when it cannot open, or its browser is gone; when its time is over; and with the `start` that waits for it, if that is cut off. A checkout has one game at a time, and `do`, `text` and `stop` mean only that one. `npm run health` lists all, and `--game <number>` names one of another checkout.
+`start` waits for its turn and says how long that may be: 40 minutes at most. If it is cut off, the game goes too. With `--wait` (or `--wait 3`, in minutes) it is back after 9 minutes, as an agent's command may take 10, and the game keeps its place: the same command again waits on. If nobody does, it opens, and ends after 6 minutes without a call.
+
+Each game is one process, which owns its turn and its browser, and both go when it ends. It ends with `stop`, also while it still waits; when it cannot open, or its browser is gone; and when its time is over. The next call says which it was. A checkout has one game at a time, and `do`, `text` and `stop` mean only that one. `npm run health` lists all, and `--game <number>` names one of another checkout.
 
 ## merge, review, health
 

@@ -72,6 +72,10 @@ d, z = land.Nearest(pair, np.ones(42, bool))(np.column_stack([np.full(80, 1.5), 
 out["between two tracks"] = [float(np.ptp(d)) < 1e-9, round(float(d[0]), 6), sorted({*z.tolist()})]
 
 out["simpler"] = [less.is_valid, len(shapely.get_coordinates(less)) < len(shapely.get_coordinates(g)), less.hausdorff_distance(g) < 0.1]
+# One that reaches 8 cm over the border of a chunk
+over = land.simpler(shapely.Polygon([(470, 0), (499.7, 9), (500.08, 10), (499.7, 11), (470, 20)]), 0.15)
+c = shapely.get_coordinates(over)
+out["on a border"] = int(((np.diff(c[:, 0]) == 0) & (np.abs(np.diff(c[:, 1])) > 0.1) & (c[1:, 0] == 500)).sum())
 
 def bridge(land_at, fixed=()):
     at = np.arange(0, 61, 6.0)
@@ -115,6 +119,8 @@ describe.skipIf(!existsSync(PYTHON))('the land of a made-up region', () => {
   });
 
   it('has outlines with fewer corners that are hardly moved', () => expect(made.simpler).toEqual([true, true, true]));
+
+  it('has no edge on the border of two chunks, where no wall could stand', () => expect(made['on a border']).toBe(0));
 
   it('never lies on a bridge, which rises over it a little', () => {
     const over = made['a ridge between two cross-sections'] as number[];

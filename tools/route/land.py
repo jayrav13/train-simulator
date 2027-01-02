@@ -83,6 +83,18 @@ def eased(shape, *by):
     return shapely.normalize(shape)
 
 
+def part(p, by):
+    """A piece of an outline with fewer corners. One that only reaches a little over the border of a square keeps its farthest corner: made straight it would lie
+    right on that border, which may be one between two chunks of the ground, and no wall is made there."""
+    q = shapely.get_coordinates(LineString(p).simplify(by))
+    on = [k for k in (0, 1) if len(q) == 2 and len(p) > 2 and np.abs(q[:, k] - round(q[0, k] / APART) * APART).max() < 1e-6]
+    if on:
+        far = np.abs(p[:, on[0]] - q[0, on[0]])
+        if far.max() > 1e-6:
+            return np.vstack([q[:1], p[[far.argmax()]], q[1:]])
+    return q
+
+
 def simpler(shape, by):
     """A shape with fewer corners, which moves its outlines by no more than `by`. What lies within one square of `APART` is made simpler on its own, as the
     outlines of all streets near the line run together: what is added at one end of them changed which corners were kept at the other (#305)."""
@@ -104,7 +116,7 @@ def simpler(shape, by):
             return shapely.get_coordinates(LineString(p).simplify(by))
         p = np.vstack([p[ends[0]:-1], p[:ends[0] + 1]])
         ends = [*(k - ends[0] for k in ends), len(p) - 1]
-        return np.vstack([p[:1], *[shapely.get_coordinates(LineString(p[a:b + 1]).simplify(by))[1:] for a, b in zip(ends, ends[1:])]])
+        return np.vstack([p[:1], *[part(p[a:b + 1], by)[1:] for a, b in zip(ends, ends[1:])]])
     out = []
     for g in shapely.get_parts(shapely.normalize(shape)):
         if g.geom_type == "Polygon" and not g.is_empty:

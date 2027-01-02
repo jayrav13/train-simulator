@@ -109,6 +109,9 @@ describe.each(REGIONS)('cameras at every stop of $name', ({ id }) => {
       if (Math.abs(last) > 0.33) faults.push(`${name}: turned by ${last.toFixed(2)}`);
       if (inner.low > 0.6) continue;
       const p = route.position(mark - HALF);
+      // Neither a building nor the roof over a platform is in front of the locomotive.
+      const eye = step(mark, 0);
+      if (![-6, 0, 6].every((d) => { const q = route.position(mark - HALF + d); return sight.clear([q.x, q.y, q.z + 2.5], eye, false); })) faults.push(`${name}: hidden`);
       if (Math.abs(last) > 0.01) turned.push(name);
       if (poleBefore(poles, [p.x, p.y, p.z + 2.5], step(mark, 0))) left.push(name);
       for (let i = 0; i < 360; i++) step(Math.min(mark + i / 12, route.length), 5);
@@ -138,7 +141,8 @@ describe.each(REGIONS)('cameras at every stop of $name', ({ id }) => {
       if (mine.aside !== 0 || Math.abs(mine.shown.yaw - seen) > 0.011) faults.push(`${name}: turned from the player's view`);
     }
     expect(faults).toEqual([]);
-    expect(turned.length).toBeGreaterThan(0);
+    // Going south in New Jersey the only pole was at Metuchen, where the roof now sends the view to the other side.
+    if (!(id === 'new-jersey' && way === 'south')) expect(turned.length).toBeGreaterThan(0);
     // Where poles stand on both sides, or a building, the view stays as it is. San Jose going north is one: the pole is behind the locomotive there, and hides nothing.
     expect(left.filter((name) => !(way === 'north' && name === 'San Jose Diridon')).length, left.join(', ')).toBeLessThan(3);
   });

@@ -72,6 +72,7 @@ export function without(s: Square, special: Landmark[]): Square {
     return some.length ? all.filter((t) => !some.some((f) => f(t))) : all;
   };
   const spans = own.flatMap((r) => r.span ?? []);
+  const masts = special.flatMap((l) => l.roofs ?? []);
   const plain: Square = {
     ...s,
     platforms: rest(s.platforms, own.map((r) => r.platform)),
@@ -81,7 +82,8 @@ export function without(s: Square, special: Landmark[]): Square {
       const gone = d.sections.map((b, i) => i > 0 && spans.some((f) => f(d.sections[i - 1], b, d)));
       return gone.includes(true) ? left(d, (i) => gone[i]) : d;
     }),
-    blocks: rest(s.blocks, own.map((r) => r.pier)),
+    // What a mast of the map stands on goes with it.
+    blocks: rest(s.blocks, [...own.map((r) => r.pier), ({ 8: mast }) => mast !== undefined && masts.some(([from, to]) => mast >= from && mast <= to)]),
   };
   const felled = own.flatMap((r) => r.tree ?? []);
   if (!felled.length) return plain;

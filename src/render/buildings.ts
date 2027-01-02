@@ -29,6 +29,16 @@ const PAINT: Record<Building['kind'], number[]> = {
   garage: [0xd9d6cd, 0xcfccc4, 0xc8bba8],
 };
 
+/** An outline that runs counterclockwise, or clockwise around a courtyard, so that walls face away from the building */
+function ring(p: Building['p'], court = false): THREE.Vector2[] {
+  const pts = p.map(([x, y]) => new THREE.Vector2(x, y));
+  if (pts.length > 1 && pts[0].equals(pts[pts.length - 1])) pts.pop();
+  return THREE.ShapeUtils.isClockWise(pts) === court ? pts : pts.reverse();
+}
+
+/** Each corner of some outlines with the one after it, and its place in its outline */
+const sides = (rings: THREE.Vector2[][]) => rings.flatMap((pts) => pts.map((p, i): [THREE.Vector2, THREE.Vector2, number] => [p, pts[(i + 1) % pts.length], i]));
+
 /** Walls with windows, and roofs that wear the aerial photo of the real roof. */
 export function buildings(ground: Ground): (square: Square) => Making {
   const kinds: Facade[] = ['house', 'commercial', 'shed', 'hall', 'tower', 'garage'];
@@ -42,10 +52,9 @@ export function buildings(ground: Ground): (square: Square) => Making {
     const roofs: THREE.Vector3[] = [];
     for (const [n, b] of square.buildings.entries()) {
       if (n % 25 === 24) yield;
-      const pts = b.p.map(([x, y]) => new THREE.Vector2(x, y));
-      if (pts.length > 1 && pts[0].equals(pts[pts.length - 1])) pts.pop();
-      if (pts.length < 3) continue;
-      if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse();
+      const outline = ring(b.p);
+      if (outline.length < 3) continue;
+      const courts = (b.courts ?? []).map((c) => ring(c, true)).filter((c) => c.length > 2);
       const r = random(n + 1);
       r();
       const large = b.kind === 'industrial';
@@ -55,7 +64,7 @@ export function buildings(ground: Ground): (square: Square) => Making {
       const paint = PAINT[b.kind];
       w.tint = new THREE.Color(paint[Math.floor(r() * paint.length)]).multiplyScalar(0.85 + 0.25 * r());
       if (b.kind === 'roof') {
-        canopy(b, pts, w, roofs);
+        canopy(b, outline, courts, w, roofs);
         continue;
       }
       // The base is sunk 1 m into the ground.
@@ -63,8 +72,7 @@ export function buildings(ground: Ground): (square: Square) => Making {
       // The picture of a depot has two floors, with the door in the lower one.
       const floors = b.kind === 'depot' ? Math.min(count, 2) / 2 : count;
       const v = (h: number) => ((h - b.z - 1) / (b.top - b.z - 1)) * floors;
-      pts.forEach((p, i) => {
-        const q = pts[(i + 1) % pts.length];
+      for (const [p, q, i] of sides([outline, ...courts])) {
         const [from, bays] = large
           // Each wall starts at another bay, so that doors do not line up. Short ones keep to plain bays.
           ? [((i * 5) % FACTORY.bays) / FACTORY.bays, Math.max(Math.round(p.distanceTo(q) / FACTORY.bay), p.distanceTo(q) > 3 ? 1 : 0) / FACTORY.bays]
@@ -72,14 +80,15 @@ export function buildings(ground: Ground): (square: Square) => Making {
             : [0, Math.round(p.distanceTo(q) / (b.kind === 'garage' ? DECK : BAY))];
         const at = (o: THREE.Vector2, h: number) => new THREE.Vector3(o.x, h, -o.y);
         w.quad(at(p, b.z), at(q, b.z), at(q, b.top), at(p, b.top), bays ? [from, v(b.z), from + bays, v(b.top)] : b.kind === 'depot' ? [0.8, v(b.z), 0.82, v(b.top)] : [0, v(b.z), 0.02, v(b.top)]);
-      });
+      }
       for (const [x, y, z, angle, high] of b.doors ?? []) {
         frames.post(x, y, angle, DOOR + FRAME * 2, 0.3, z, z + high + FRAME);
         inside.post(x, y, angle, DOOR, 0.4, z, z + high);
       }
       if (b.ridge) gable(b, w, roofs);
       else {
-        for (const f of THREE.ShapeUtils.triangulateShape(pts, [])) {
+        const pts = [outline, ...courts].flat();
+        for (const f of THREE.ShapeUtils.triangulateShape(outline, courts)) {
           roofs.push(...f.map((i) => new THREE.Vector3(pts[i].x, b.top, -pts[i].y)));
           if (!b.over) continue;
           const [p, q, s] = f.toReversed().map((i) => new THREE.Vector3(pts[i].x, b.z, -pts[i].y));
@@ -97,24 +106,25 @@ export function buildings(ground: Ground): (square: Square) => Making {
   };
 }
 
-/** A roof on posts around its edge. */
-function canopy(b: Building, pts: THREE.Vector2[], w: Builder, roofs: THREE.Vector3[]) {
+/** A roof on posts around its outer edge. */
+function canopy(b: Building, outline: THREE.Vector2[], courts: THREE.Vector2[][], w: Builder, roofs: THREE.Vector3[]) {
   const low = b.top - SLAB;
   const at = (o: THREE.Vector2, h: number) => new THREE.Vector3(o.x, h, -o.y);
-  const middle = pts.reduce((m, p) => m.addScaledVector(p, 1 / pts.length), new THREE.Vector2());
-  pts.forEach((p, i) => {
-    const q = pts[(i + 1) % pts.length];
+  const middle = outline.reduce((m, p) => m.addScaledVector(p, 1 / outline.length), new THREE.Vector2());
+  const around = sides([outline, ...courts]);
+  around.forEach(([p, q], k) => {
     const length = p.distanceTo(q);
     w.quad(at(p, low), at(q, low), at(q, b.top), at(p, b.top), [0, 0, length / 4, 0.1]);
-    if (length < 2.5) return;
+    if (length < 2.5 || k >= outline.length) return;
     const n = Math.max(Math.round(length / POSTS), 1);
-    for (let k = 0; k < n; k++) {
-      const foot = p.clone().lerp(q, k / n);
+    for (let j = 0; j < n; j++) {
+      const foot = p.clone().lerp(q, j / n);
       foot.add(middle.clone().sub(foot).setLength(Math.min(0.8, foot.distanceTo(middle) / 2)));
       w.post(foot.x, foot.y, Math.atan2(q.y - p.y, q.x - p.x), 0.25, 0.25, b.z, low + 0.01);
     }
   });
-  for (const f of THREE.ShapeUtils.triangulateShape(pts, [])) {
+  const pts = [outline, ...courts].flat();
+  for (const f of THREE.ShapeUtils.triangulateShape(outline, courts)) {
     roofs.push(...f.map((i) => at(pts[i], b.top)));
     const [p, q, s] = f.toReversed();
     w.tri(at(pts[p], low), at(pts[q], low), at(pts[s], low), [p, q, s].flatMap((i) => [pts[i].x / 4, pts[i].y / 4]));

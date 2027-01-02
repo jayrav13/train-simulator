@@ -132,7 +132,7 @@ export function region(id: string) {
   for (const b of squares.flatMap((s) => s.buildings)) if (!b.over) (b.kind === 'roof' ? roofs : buildings).add(b, ...bounds(b.p));
   /** A roof on posts, open below */
   const roofAt = (x: number, y: number) => roofs.at(x, y).find((b) => inside(x, y, b.p));
-  const buildingAt = (x: number, y: number) => buildings.at(x, y).find((b) => inside(x, y, b.p));
+  const buildingAt = (x: number, y: number) => buildings.at(x, y).find((b) => inside(x, y, b.p) && !b.courts?.some((c) => inside(x, y, c)));
 
   /** Platforms, which hide what lies behind them, with the height of their top */
   const platforms = new Near<{ p: Point[]; top: number }>(25);

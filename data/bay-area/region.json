@@ -49,5 +49,10 @@
   "endSignalMargin": { "north": -14, "south": 200 },
   "minRadius": 135,
   "wireReach": 60,
+  "shelters": { "San Bruno": 2, "Hillsdale": 3 },
+  "fittings": {
+    "Santa Clara": { "form": "skillion", "steel": "#8f7b74", "roof": "#c3c8c8" },
+    "San Mateo": { "form": "gabled", "steel": "#86a08c", "roof": "#75675b" }
+  },
   "look": { "wires": "modern", "platformHeight": 0.2, "canopyWidth": 4.6 }
 }

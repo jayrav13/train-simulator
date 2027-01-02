@@ -16,5 +16,10 @@
   "blockLength": 1830,
   "endSignalMargin": 350,
   "minRadius": 250,
+  "shelters": { "Seabrook": { "north": 1, "south": 2 }, "Odenton": { "north": 2, "south": 3 } },
+  "fittings": {
+    "Seabrook": { "steel": "#3d5876", "roof": "#c3c8c8" },
+    "Bowie State": { "steel": "#2b2d2e", "roof": "#c3c8c8" }
+  },
   "look": { "wires": "pennsylvania", "platformHeight": 1.22, "canopyWidth": 6 }
 }

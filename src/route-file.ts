@@ -80,7 +80,7 @@ export interface SquareFile {
   platforms: Platform[];
   decks: Deck[];
   /** Abutments and piers: x, y, angle of the thin side, thickness, width, bottom, top, and 1 for a pier made of columns */
-  blocks: [x: number, y: number, angle: number, thick: number, across: number, bottom: number, top: number, columns?: 1][];
+  blocks: [x: number, y: number, angle: number, thick: number, across: number, bottom: number, top: number, columns?: 0 | 1, mast?: number][];
   /** Arches and lift spans that the line runs through; only squares that have any list them */
   steel?: Steel[];
   /** Roads and paths across the rails. `gates` are the lowered arms, each [x, y, angle, length, height] from its post;
@@ -124,6 +124,8 @@ export interface Steel {
 /** Prism from height z to top */
 export interface Building {
   p: [number, number][];
+  /** Courtyards inside that outline, open to the sky. Cameras take them for part of the building, as they never go into one. */
+  courts?: [number, number][][];
   z: number;
   top: number;
   /** A `roof` is open below, on posts; a `tank` has no windows. A `depot` is the small building of a station, a `hall` a large one or one over the
@@ -158,15 +160,22 @@ export interface Platform {
   wells?: { p: [x: number, y: number, z: number][]; w: number; deep: number }[];
   /** Railings: their foot */
   rails?: [x: number, y: number, z: number][][];
-  /** x, y, angle, floor */
-  lamps?: [x: number, y: number, angle: number, z: number][];
+  /** x, y, angle with the track on the right, floor; for a lamp also 0 if it has an arm to either side */
+  lamps?: [x: number, y: number, angle: number, z: number, sides?: 0 | 1][];
   benches?: [x: number, y: number, angle: number, z: number][];
+  bins?: [x: number, y: number, angle: number, z: number][];
+  /** A ticket machine and a case for notices beside each other */
+  machines?: [x: number, y: number, angle: number, z: number][];
+  /** Colours of its roofs, and of posts, lamps and shelters, where they are known */
+  paint?: [roof: number, steel: number];
 }
 export interface PlatformRoof {
   /** Where its straight pieces meet: left x, y, right x, y, underside */
   s: [number, number, number, number, number][];
   /** 0 flat, 1 highest in the middle, 2 lowest in the middle, 3 sloping to one side */
   form: 0 | 1 | 2 | 3;
+  /** How many rows its posts stand in: each holds the whole of its width, or its half */
+  rows: 1 | 2;
   /** x, y, angle, foot, top */
   posts: [x: number, y: number, angle: number, z: number, top: number][];
 }

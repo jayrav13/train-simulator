@@ -97,7 +97,7 @@ class Trial:
 
     def keep(self, elements):
         """What of the map may matter. Tracks, platforms and points stay: the whole line is laid out as in a full build."""
-        return [e for e in elements if e["type"] != "way" or "railway" in e["tags"] or self.near(*(e["bounds"][k] for k in ("minlat", "minlon", "maxlat", "maxlon")))]
+        return [e for e in elements if e["type"] == "node" or "railway" in e["tags"] or self.near(*(e["bounds"][k] for k in ("minlat", "minlon", "maxlat", "maxlon")))]
 
     def outlines(self, found):
         """The same for the outlines of buildings from elsewhere, which are in longitude and latitude."""

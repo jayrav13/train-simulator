@@ -73,6 +73,31 @@ describe('what the panel says about the next limit', () => {
     expect(along([0, 60], [1000, 80], [1600, 70])(1050)).toEqual({ mph: 80, away: 150, clearing: true });
   });
 
+  it('passes over a rise that ends before the train could use it, from the start', () => {
+    // As before New York Penn: the train is clear 65 m before the next limit, and must brake long before that.
+    const at = along([0, 75], [5000, 90], [5268, 60]);
+    for (const front of [1000, 4900, 5100]) expect(at(front)).toEqual({ mph: 60, away: 5268 - front, clearing: false });
+    // With a few seconds for it, the rise is told, and so is one before a lower limit that is not below the one in force.
+    const long = along([0, 75], [5000, 90], [6000, 60]);
+    expect(long(4900)).toEqual({ mph: 90, away: 100, clearing: false });
+    expect(long(5100)).toEqual({ mph: 90, away: 100, clearing: true });
+    expect(long(5200)).toEqual({ mph: 60, away: 800, clearing: false });
+    expect(along([0, 60], [1000, 90], [1300, 70])(900)).toEqual({ mph: 90, away: 100, clearing: false });
+  });
+
+  it('names the limit that one must brake for first, not the nearest', () => {
+    const at = along([0, 60], [5000, 30], [5008, 15]);
+    expect(at(3000)).toEqual({ mph: 15, away: 2008, clearing: false });
+    expect(along([0, 60], [5000, 30], [6000, 15])(3000)).toEqual({ mph: 30, away: 2000, clearing: false });
+  });
+
+  it('names the limit of the note while there is one, until the front is there', () => {
+    const route = new Route({ x: [0, 1], step: 1, speedLimits: [{ s: 0, mph: 60 }, { s: 1000, mph: 50 }, { s: 3000, mph: 20 }] } as unknown as RouteData);
+    expect(nextLimit(route, 700, 900, { at: 3000 })).toEqual({ mph: 20, away: 2100, clearing: false });
+    expect(nextLimit(route, 2900, 3100, { at: 3000 })).toBeUndefined();
+    expect(nextLimit(route, 700, 900, {})).toEqual({ mph: 50, away: 100, clearing: false });
+  });
+
   it('never promises a limit that does not come, on any line', () => {
     let promised = 0;
     for (const { id, coaches } of REGIONS) {

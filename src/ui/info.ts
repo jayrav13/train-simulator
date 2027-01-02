@@ -97,7 +97,7 @@ ${about.invented ? `<p>${about.invented}</p>
 <table>${rows([
     ['Speed', 'Turns red when you are over the limit that applies.'],
     ['Signal / Track', 'Your two speed limits. The lower one applies, and is shown larger. A limit flashes when its number changes: green if it rose, orange if it fell. The signal limit keeps trains apart; the track limit comes from the line itself, such as a curve or the way through a station. The track limit rises only once the whole train has passed into the faster section.'],
-    ['Next limit', 'At the top: the next change of the track limit, and how far the front of the train is from it. Where the limit rises, the label then changes to “Once the train clears” and the distance is what is left until the last coach is through, when the Track sign changes too. A lower limit that you reach before that, or must soon brake for, is shown instead.'],
+    ['Next limit', 'At the top: the next change of the track limit, and how far the front of the train is from it. Where the limit rises, the label then changes to “Once the train clears” and the distance is what is left until the last coach is through, when the Track sign changes too. A lower limit further on is shown instead if you must brake for it first, or if a rise before it is too short to be of use. When a note says to brake for a limit ahead, this always shows the same one.'],
     ['Colored bar', 'Name of the cab signal, which sets the signal limit.'],
     ['Equal.', 'Equalizing reservoir: the pressure your brake handle is asking for.'],
     ['Pipe / Last car', 'Brake pipe pressure at the front and back. The back lags behind.'],

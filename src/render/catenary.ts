@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { share } from './free';
 import { along, toScene, type Making, type Stretch } from './geometry';
 import type { WorldData } from './load';
+import type { Beam, Place } from './sight';
 import { CROWN } from './tunnels';
 import { Wires, wireMaterial } from './wires';
 
@@ -46,7 +47,7 @@ const discs = () => mergeGeometries([0, 1, 2].map((i) => new THREE.CylinderGeome
  * Railroad built them; elsewhere, plain poles with an arm for each track. Under the roof of a station
  * made by hand (`roofs`, from and to along the northbound track) there is only the wire: the station hangs it.
  */
-export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>, roofs: [number, number][] = []): { stretches: Stretch[]; resize: (height: number) => void; /** Where each pole stands, east and north */ poles: [number, number][] } {
+export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>, roofs: [number, number][] = []): { stretches: Stretch[]; resize: (height: number) => void; /** Where each pole stands, east and north */ poles: [number, number][]; /** The poles and the beams between them, for camera 1 */ bars: Beam[] } {
   const { supports, under, tunnels } = line;
   const hung = new Map(line.hung);
   const tracks = [...Object.values(file.tracks), ...Object.values(file.paths ?? {})];
@@ -124,19 +125,31 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>, roofs
     for (const [o, side] of [[a.right, 1], [a.left, -1]]) for (const h of [BODY, CONTACT + 0.32]) hang(a.at(o + side * 0.7, h + 0.12));
   };
   /** Each track's wires hang from an arm on the nearest pole, or from a beam where that is far. */
-  const arms = (w: Wires, { s, stagger, inside, from }: Site, a: Pair) => {
+  const far = (a: Pair, o: number) => Math.min(o - a.right, a.left - o) > ARM;
+  /** What is thick of that: a double beam from pole to pole, and the posts of the arms below it */
+  const beam = ({ inside, from }: Site, a: Pair): [THREE.Vector3, THREE.Vector3, number][] => {
+    const hung = a.offsets.filter((o) => far(a, o));
+    if (!hung.length) return [];
+    return [
+      ...[MAST - 0.3, MAST - 0.9].map((h): [THREE.Vector3, THREE.Vector3, number] => [a.at(a.right, h), a.at(a.left, h), 0.09]),
+      ...(inside && !from ? [] : hung.map((o): [THREE.Vector3, THREE.Vector3, number] => {
+        const foot = o + (o - a.right < a.left - o ? -2 : 2);
+        return [a.at(foot, MAST - 0.3), a.at(foot, CONTACT + 0.2), 0.06];
+      })),
+    ];
+  };
+  const arms = (w: Wires, site: Site, a: Pair) => {
+    const { s, stagger, inside, from } = site;
     const high = CONTACT + room(s);
-    const far = (o: number) => Math.min(o - a.right, a.left - o) > ARM;
-    if (a.offsets.some(far)) for (const h of [MAST - 0.3, MAST - 0.9]) w.segment(a.at(a.right, h), a.at(a.left, h), 0.09);
+    for (const [one, other, half] of beam(site, a)) w.segment(one, other, half);
     for (const o of a.offsets) {
       const right = o - a.right < a.left - o;
       const pole = right ? a.right : a.left;
       const back = right ? -1 : 1;
       // Hung from the beam, the arm has its own short post beside the track. So it has in a tunnel, from the lining.
       const bored = inside && !from;
-      const foot = bored ? o + back * DROP : far(o) ? o + back * 2 : pole;
+      const foot = bored ? o + back * DROP : far(a, o) ? o + back * 2 : pole;
       if (bored) w.segment(a.at(foot, CROWN), a.at(foot, CONTACT + 0.2), 0.05);
-      else if (far(o)) w.segment(a.at(foot, MAST - 0.3), a.at(foot, CONTACT + 0.2), 0.06);
       w.segment(a.at(foot, high + 0.05), a.at(o, high), 0.03);
       w.segment(a.at(foot, CONTACT + 0.25), a.at(o, high), 0.035);
       w.segment(a.at(foot - back * (bored ? 0.1 : 0.6), CONTACT + 0.55), a.at(o + stagger, CONTACT + 0.02), 0.02);
@@ -214,5 +227,10 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>, roofs
   for (let first = 0; first < sites.length - 1; first += PER_MESH) {
     stretches.push({ centre: sites[Math.min(first + PER_MESH / 2, sites.length - 1)].pairs[0].at(0, 0), make: () => make(first) });
   }
-  return { stretches, poles: stand, resize: (height) => { wire.uniforms.height.value = height; } };
+  const place = (p: THREE.Vector3): Place => [p.x, -p.z, p.y];
+  const bars = sites.flatMap((a) => (a.roofed ? [] : a.pairs.flatMap((two) => [
+    ...(a.inside ? [] : [two.right, two.left].map((o): [THREE.Vector3, THREE.Vector3, number] => [two.at(o, 0), two.at(o, modern ? MAST : POLE), modern ? 0.14 : 0.17])),
+    ...(modern ? beam(a, two) : []),
+  ])).map(([from, to, half]): Beam => ({ from: place(from), to: place(to), half })));
+  return { stretches, poles: stand, bars, resize: (height) => { wire.uniforms.height.value = height; } };
 }

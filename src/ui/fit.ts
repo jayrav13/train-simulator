@@ -1,6 +1,6 @@
 /**
- * What does not fit on the screen while driving, in the menu, in Career, where a trip is chosen or where it ends: panels that overlap or leave the
- * window, and text that is cut off. For checks in development builds, where it is `sim.fit()`.
+ * What does not fit on the screen while driving, in the menu, in Career, where a trip is chosen or where it ends: panels that overlap, leave the
+ * window or are lower than they ask to be, and text that is cut off. For checks in development builds, where it is `sim.fit()`.
  */
 export function misfits(): string[] {
   const found = new Set<string>();
@@ -18,6 +18,12 @@ export function misfits(): string[] {
       if (r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1) found.add(`${name(e)} overlaps ${name(other)}`);
     }
   });
+  // A panel squeezed by its neighbours may still hold all its text. What it asks for is in the style sheet, what it got is the computed style.
+  for (const e of all('#trip, #corner, #desk')) {
+    const asked = e.computedStyleMap().get('height');
+    const got = parseFloat(getComputedStyle(e).height);
+    if (asked instanceof CSSUnitValue && asked.unit === 'px' && got < asked.value - 1) found.add(`${name(e)} is ${Math.round(got)} px high and asks for ${asked.value}`);
+  }
   for (const part of all('.levers > *, .pace, #signal, #details, #trip, .score, #menu-button, #line-map, .alerts > *, #menu')) {
     const q = part.getBoundingClientRect();
     for (const e of part.querySelectorAll<HTMLElement>(':not(svg *)')) {

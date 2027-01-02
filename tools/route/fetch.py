@@ -164,6 +164,13 @@ way["railway"="rail"]{LINE}({",".join(map(str, BBOX_LL))})->.t;way(around.t:600)
     return save("tanks.json", OVERPASS_URL, urllib.parse.urlencode({"data": q}).encode(), (b"{",))
 
 
+def fetch_courtyards() -> str:
+    """Buildings drawn as a relation, as the map does with those around a courtyard: the outlines are ways of their own, without `building`."""
+    q = f"""[out:json][timeout:120];
+way["railway"="rail"]{LINE}({",".join(map(str, BBOX_LL))})->.t;rel(around.t:400)["building"];out body geom;"""
+    return save("courtyards.json", OVERPASS_URL, urllib.parse.urlencode({"data": q}).encode(), (b"{",))
+
+
 def fetch_structures(path: list[tuple[float, float]]) -> str:
     """Outlines of buildings within 400 m of a stretch of the line, given in latitude and longitude, from USA Structures.
     The service is updated, so our copy is what makes a build repeatable."""

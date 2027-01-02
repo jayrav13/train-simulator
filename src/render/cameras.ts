@@ -28,6 +28,8 @@ const HIGH = 17.5;
 /** The chase view moves away from a building this long before it would get in the way, once that has lasted for so
  *  long, and goes back when its own has been free for longer, so that it does not change at every gap, s */
 const [FORESEEN, LASTS, BACK] = [2, 0.5, 3];
+/** Roofs over platforms count from when the train is this slow, as it stops there, until it is this fast again. For one that only passes, and on the way in, the view would swing round and back at every station, m/s */
+const [HALT, AWAY] = [3, 12];
 /** How far up a view may be, rad, and how far away, m, on which horizon.py depends too */
 export const [PITCH, DISTANCE]: [number, number][] = [[0.03, 1.5], [12, 600]];
 /** The most of a turn around the train it makes for at once, which keeps a turn to the other side slow, rad */
@@ -92,6 +94,8 @@ export class Cameras {
   /** How fast the drawn view changes, per second */
   private readonly turning: Orbit = { yaw: 0, pitch: 0, distance: 0 };
   private changeAt = Infinity;
+  /** Whether the roofs over platforms count as in the way */
+  private roofs = false;
   private last = 0;
   /** Take the first view of a trip at once */
   private fresh = true;
@@ -210,13 +214,15 @@ export class Cameras {
   }
 
   /** Keep the locomotive in sight. Waits a moment, so passing under something at speed does not jolt the view. */
-  private chase(focus: Place, behind: [number, number], ahead: number, dt: number, now: number): Orbit {
-    const best = this.wanted.distance > FAR || !this.sight ? this.wanted : clearOrbit(this.sight, focus, behind, this.wanted, false, ahead, this.changeAt && this.target !== this.wanted ? this.target : undefined);
+  private chase(focus: Place, behind: [number, number], ahead: number, speed: number, dt: number, now: number): Orbit {
+    const pace = Math.abs(speed);
+    if (this.fresh || pace < HALT || pace > AWAY) this.roofs = pace < HALT;
+    const best = this.wanted.distance > FAR || !this.sight ? this.wanted : clearOrbit(this.sight, focus, behind, this.wanted, false, ahead, this.changeAt && this.target !== this.wanted ? this.target : undefined, this.roofs);
     const same = (Object.keys(best) as (keyof Orbit)[]).every((k) => best[k] === this.target[k]);
     if (same) this.changeAt = Infinity;
     else {
       // There is time to go back only while the view in use stays clear.
-      const calm = best === this.wanted && (!this.sight || shows(this.sight.around(focus, this.target.distance + Math.abs(ahead) + 20, false), focus, behind, this.target, ahead));
+      const calm = best === this.wanted && (!this.sight || shows(this.sight.around(focus, this.target.distance + Math.abs(ahead) + 20, false, this.roofs), focus, behind, this.target, ahead));
       this.changeAt = Math.min(this.changeAt, now + (calm ? BACK : LASTS));
     }
     if (now >= this.changeAt || this.fresh) {
@@ -413,7 +419,7 @@ export class Cameras {
       const behind: [number, number] = [-heading.x / flat, heading.z / flat];
       const speed = train.speed * rate;
       const stands = Math.abs(train.speed) < STILL;
-      const orbit = this.chase(focus, behind, speed * FORESEEN, dt, now);
+      const orbit = this.chase(focus, behind, speed * FORESEEN, train.speed, dt, now);
       // How far to turn for a pole depends on how far down it is for a bridge, which in the first picture is not known yet.
       if (this.fresh && stands) this.duck(focus, behind, orbit, train, 0, 0);
       const [x, y, z] = this.duck(focus, behind, this.pole(focus, behind, orbit, stands, dt, now), train, train.speed * SOON, dt * rate);

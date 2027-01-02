@@ -31,6 +31,8 @@ RAIL_CLEAR = 2.2  # from the middle of a track to a railing, a stair or a shelte
 LAMPS = 24.0
 SHIFTS = (0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2, 3, -3)  # how far along a platform a shelter may move to where there is room, m
 BENCHES = 30.0
+PAST = 0.5  # a roof by rule ends this far behind a platform with a track on one side only, m
+PASSAGE = (3.4, 1.9)  # how much of a platform beside a train buildings leave open: one that stands partly on it, and one that stands on it, m
 
 
 def rectangle(x, y, angle, along, across):
@@ -70,6 +72,22 @@ def part(tags, shape, standing):
         if levels < 2 and (length > SLIM * width or area > SHELTER and not station(tags)):
             return "roof"
     return None
+
+
+def beside_trains(shape, standing, lines):
+    """What is left of a building that the map has lying over a part of a platform, if the way along the trains is kept open, or None if
+    nothing changes. Platforms drawn as a line on the map are made as wide as most, and run into such buildings."""
+    over = shape.intersection(standing)
+    if over.area < 0.5:
+        return None
+    # A waiting room on an island has less room around it than a building behind a platform.
+    way = PASSAGE[over.area > 0.6 * shape.area]
+    near = [x for x in lines if x.distance(shape) < 12]
+    if not near:
+        return None
+    left = shape.difference(over.intersection(unary_union(near).buffer(PLATFORM_GAP + way))).buffer(-0.3, join_style="mitre").buffer(0.3, join_style="mitre").simplify(0.1)
+    left = max(getattr(left, "geoms", [left]), key=lambda g: g.area)
+    return left if left.geom_type == "Polygon" and 12 < left.area < shape.area - 0.5 else None
 
 
 class Platform:
@@ -167,9 +185,11 @@ def along_track(p, a, b, widest):
     if len(rows) < 3:
         return None
     low, high = (float(np.median([q[k] for q in rows])) for k in (1, 2))
-    wide = min(high - low - 1.1, widest)
-    # Over an island it is in the middle, otherwise it reaches back to the edge away from the track.
+    # Over an island it is in the middle, otherwise it reaches back a little past the edge away from the track.
     sides = np.mean([[q[3], q[4]] for q in rows], axis=0) > 0.5
+    if sides[0] != sides[1]:
+        low, high = (low, high + PAST) if sides[0] else (low - PAST, high)
+    wide = min(high - low - (1.1 if sides[0] == sides[1] else 0.55), widest)
     o = (low + high) / 2 if sides[0] == sides[1] else high - wide / 2 if sides[0] else low + wide / 2
     out = []
     for v in np.linspace(a, b, max(int(np.ceil((b - a) / PIECE)), 1) + 1):
@@ -200,8 +220,22 @@ def trimmed(p, sections):
     return out if min(np.hypot(*(a - b)) for a, b in out) > 1.2 else None
 
 
-def parted(p, sections, up):
-    """A roof in pieces, with nothing where stairs that lead up from the platform pass through it or come too close below."""
+def short_of_buildings(p, sections, back):
+    """A roof by rule that reaches back past its platform, ended where a building stands close behind that. What stands further in cuts it (`parted`)."""
+    if not back:
+        return sections
+    flat = Polygon([a for a, _ in sections] + [b for _, b in sections][::-1]).buffer(0)
+    edge = LineString([s[0 if back > 0 else 1] for s in sections])
+    deep = [max(edge.distance(q) for q in map(Point, shapely.get_coordinates(inside))) for w in p.walls if w.area > 4 and (inside := flat.intersection(w)).area > 0]
+    by = max([v for v in deep if v < PAST + 0.3], default=0)
+    if not by:
+        return sections
+    return [(a - unit(a - b) * (by + 0.1), b) if back > 0 else (a, b + unit(a - b) * (by + 0.1)) for a, b in sections]
+
+
+def parted(p, sections, up, least):
+    """A roof in pieces, with nothing where stairs that lead up from the platform pass through it or come too close below, or where
+    a building stands."""
     middles = np.array([(a + b) / 2 for a, b in sections])
     line, flat = LineString(middles), Polygon([a for a, _ in sections] + [b for _, b in sections][::-1]).buffer(0)
     taken = []
@@ -218,13 +252,19 @@ def parted(p, sections, up):
         if hit.any():
             v = shapely.line_locate_point(line, shapely.points(here[hit]))
             taken.append((v.min() - f["w"] / 2 - 0.3, v.max() + f["w"] / 2 + 0.3) if np.ptp(v) < 1 else (v.min() - 0.4, v.max() + 0.4))
+    for w in p.walls:
+        if w.area > 4 and (inside := flat.intersection(w)).area > 0.3:
+            v = shapely.line_locate_point(line, shapely.points(np.vstack([shapely.get_coordinates(g) for g in getattr(inside, "geoms", [inside])])))
+            taken.append((v.min() - 0.3, v.max() + 0.3))
     if not taken:
         return [sections]
     at = shapely.line_locate_point(line, shapely.points(middles))
     free = LineString([(0, 0), (line.length, 0)]).difference(unary_union([box(a, -1, b, 1) for a, b in taken]))
     out = []
     for g in getattr(free, "geoms", [free]):
-        if g.length < 3:
+        if g.length < least:
+            if g.length > 0.5:
+                print(f"{p.name}: no room for {g.length:.1f} m of a roof beside a building or a stair")
             continue
         a, b = (c[0] for c in (g.coords[0], g.coords[-1]))
         rows = np.array([np.concatenate(s) for s in sections])
@@ -232,21 +272,23 @@ def parted(p, sections, up):
     return out
 
 
-def roof(p, sections, tags):
-    """Put a roof on posts on a platform: [left x, y, right x, y, underside] for each section, its form, and its posts."""
+def roof(p, sections, tags, back=0, least=3):
+    """Put a roof on posts on a platform: [left x, y, right x, y, underside] for each section, its form, and its posts. `back` is 1 if it
+    belongs to a platform whose edge without a track is on its left, and -1 on its right: single posts then stand nearer to that. Pieces
+    shorter than `least` are left out."""
     sections = trimmed(p, sections) if sections else None
     if not sections:
         return False
     tall = number(tags, "height")
     up = min(max(tall - ROOF_THICK, ROOF_SPAN[0]), ROOF_SPAN[1]) if tall else UNDER_ROOF
-    return sum(roof_piece(p, s, tags, up) for s in parted(p, sections, up)) > 0
+    return sum(roof_piece(p, s, tags, up, back) for s in parted(p, sections, up, least)) > 0
 
 
-def roof_piece(p, sections, tags, up):
+def roof_piece(p, sections, tags, up, back=0):
     z = [float(p.level((a + b) / 2)[0]) + up for a, b in sections]
     width = float(np.mean([np.hypot(*(a - b)) for a, b in sections]))
-    form = {"gabled": 1, "butterfly": 2, "skillion": 3}.get(tags.get("roof:shape"), 0)
-    rows = (0.0,) if width < 6 else (-0.3, 0.3)
+    form = {"gabled": 1, "butterfly": 2, "skillion": 3}.get(tags.get("roof:shape") or p.fittings.get("form"), 0)
+    rows = (0.2 * back,) if width < 6 else (-0.3, 0.3)
     posts = []
     for (a, b), (c, d), z0, z1 in zip(sections, sections[1:], z, z[1:]):
         length = np.hypot(*((c + d) / 2 - (a + b) / 2))
@@ -260,7 +302,7 @@ def roof_piece(p, sections, tags, up):
                     posts.append([*r(at), round(float(np.arctan2(*(c - a)[::-1])), 3), round(float(p.level(at)[0]), 2), round(z0 + (z1 - z0) * t, 2)])
     if not posts:
         return False
-    p.add("roofs", {"s": [[*r(a), *r(b), round(h, 2)] for (a, b), h in zip(sections, z)], "form": form, "posts": posts})
+    p.add("roofs", {"s": [[*r(a), *r(b), round(h, 2)] for (a, b), h in zip(sections, z)], "form": form, "rows": len(rows), "posts": posts})
     p.cover = [*getattr(p, "cover", []), (Polygon([a for a, _ in sections] + [b for _, b in sections][::-1]).buffer(0), up)]
     p.taken += [Point(q[:2]).buffer(0.2) for q in posts]
     return True
@@ -517,25 +559,39 @@ def railings(p, lines, ground, others, solid):
 
 
 def furniture(p):
-    """Lamps where there is no roof, and benches."""
+    """Lamps where there is no roof, benches, bins beside some of them, and one place with a ticket machine and a case for notices."""
+    def put(kind, v, size, keep=0.5, off=0.0):
+        c = p.middle(v)
+        if c is None:
+            return None
+        at, d, wide = c
+        *_, low, high = p.across(v)
+        side = 0 if low == high else 1 if low else -1  # the edge with the track is on the right of `d`, or on its left
+        at = at + d * off - left(d) * side * max(size[1] / 2 - 0.25, 0)
+        shape = rectangle(*at, float(np.arctan2(*d[::-1])), *size)
+        if not p.shape.contains(shape) or p.rails.distance(shape) < RAIL_CLEAR + 0.4 or not p.free(shape, keep) or (kind == "lamps" and np.isfinite(under(p, shape))) \
+                or wide < {"lamps": 0, "machines": 3.2}.get(kind, 2.6):
+            return None
+        # What has a front or an arm turns it to the track.
+        angle = float(np.arctan2(*(d * (side or 1))[::-1]))
+        p.add(kind, [*r(at), round(angle, 3), round(float(p.level(at)[0]), 2), *([0 if side == 0 else 1] if kind == "lamps" else [])])
+        p.taken.append(shape)
+        return at, d
+
+    long = p.end - p.start
+    if long > 60:
+        next((v for k in np.arange(0, 0.3, 0.03) for v in (p.start + long * (0.4 + k), p.start + long * (0.4 - k)) if put("machines", v, (3.0, 0.7))), None)
     for kind, step, first, size in (("lamps", LAMPS, 9.0, (0.3, 0.3)), ("benches", BENCHES, 17.0, (1.9, 0.6))):
-        for v in np.arange(p.start + first, p.end - 4, step):
-            for shift in (0, 2, -2, 4, -4):
-                c = p.middle(v + shift)
-                if c is None:
-                    continue
-                at, d, wide = c
-                shape = rectangle(*at, float(np.arctan2(*d[::-1])), *size)
-                if not p.shape.contains(shape) or p.rails.distance(shape) < RAIL_CLEAR + 0.4 or not p.free(shape, 0.5) or (kind == "lamps" and np.isfinite(under(p, shape))) or (kind == "benches" and wide < 3.2):
-                    continue
-                p.add(kind, [*r(at), round(float(np.arctan2(*d[::-1])), 3), round(float(p.level(at)[0]), 2)])
-                p.taken.append(shape)
-                break
+        for n, v in enumerate(np.arange(p.start + first, p.end - 4, step)):
+            found = next((v + shift for shift in (0, 2, -2, 4, -4) if put(kind, v + shift, size)), None)
+            if found is not None and kind == "benches" and n % 2 == 0:
+                any(put("bins", found, (0.5, 0.5), 0.15, off) for off in (1.5, -1.5))
 
 
-def furnish(platforms, found, ways, geometry, tags_of, canopies, decks, halls, ground, land, solid, widest):
-    """Everything on all platforms. `found` is what the map has on them: [kind, tags, shape]. `canopies` are roofs that are
-    known to be there although the map has none: {station: [from, to]} as shares of a platform. Adds to the description of each."""
+def furnish(platforms, found, ways, geometry, tags_of, known, side_of, decks, halls, ground, land, solid, widest):
+    """Everything on all platforms. `found` is what the map has on them: [kind, tags, shape]. `known` is what sources say
+    that the map lacks: for each station `canopies`, lists of [from, to] as shares of a platform, `shelters`, how many a platform has, both also
+    for the trains of one direction only, and `fittings`, the form and colours of its roofs and posts. Adds to the description of each."""
     if not platforms:  # in a trial away from every station
         return
     shapes = [p.shape for p, _ in platforms]
@@ -549,6 +605,14 @@ def furnish(platforms, found, ways, geometry, tags_of, canopies, decks, halls, g
     for i, (p, about) in enumerate(platforms):
         if about is None:
             continue  # only in the way of others
+        side = side_of(p.shape)
+        def source(what):
+            """What a source says about this platform"""
+            all_of = known.get(what, {}).get(p.name)
+            return all_of.get(side) if isinstance(all_of, dict) else all_of
+        p.fittings = known.get("fittings", {}).get(p.name, {})
+        if paint := [p.fittings[k] for k in ("roof", "steel") if k in p.fittings]:
+            about["paint"] = [int(c[1:], 16) for c in paint]
         p.ground, near = ground, p.shape.buffer(30)
         others = [s for k, s in enumerate(shapes) if k != i and s.distance(p.shape) < 30]
         walls = p.walls = [solid[k] for k in solids.query(near)]
@@ -562,22 +626,29 @@ def furnish(platforms, found, ways, geometry, tags_of, canopies, decks, halls, g
             return sum(ok for _, ok in done)
         roofs = placed("roof", lambda s, t: roof(p, straight(s, p), t))
         tags = tags_of(p.shape)
-        rule = canopies.get(p.name) or ([0.02, 0.98] if tags.get("covered") == "yes" else None)
-        if not roofs and rule:
-            long = p.end - p.start
-            roofs += roof(p, along_track(p, p.start + long * rule[0], p.start + long * rule[1], widest), {})
+        rule = source("canopies") or ([[0.02, 0.98]] if tags.get("covered") == "yes" else [])
+        long = p.end - p.start
+        for a, b in rule if not roofs else []:
+            c = p.across(p.start + long * (a + b) / 2)
+            back = 0 if c is None or c[5] == c[6] else 1 if c[5] else -1
+            row = along_track(p, p.start + long * a, p.start + long * b, widest)
+            roofs += roof(p, row and short_of_buildings(p, row, back), {}, back, 8)
         sheltered = placed("shelter", lambda s, _: shelter(p, *turned(s)))
-        if not roofs and not sheltered and tags.get("shelter") == "yes":
-            # The map says that there is one, but not where.
-            for v in np.linspace(p.start, p.end, 13)[[6, 7, 5, 8, 4]]:
-                if (c := p.middle(v)) and c[2] > 3:
-                    side = p.across(v)
-                    back = 0.45 if side[5] != side[6] else 0
+        # Where a source or the map says that there are some, but not where.
+        wanted = source("shelters") or (not roofs and tags.get("shelter") == "yes")
+        for k in range(sheltered, int(wanted)):
+            middle = p.start + long * (k + 1) / (int(wanted) + 1)
+            for v in middle + np.array([0, 1, -1, 2, -2, 3, -3]) * long / 40:
+                if (c := p.middle(v)) and c[2] > 2.6:
+                    edges = p.across(v)
+                    back = 0.45 if edges[5] != edges[6] else 0
                     q, _, n = p.frame(v)
                     inward = -np.sign((c[0] - q) @ n) * n * back
-                    if shelter(p, *(c[0] + inward), float(np.arctan2(*c[1][::-1])), 5.5, 1.5):
+                    if shelter(p, *(c[0] + inward), float(np.arctan2(*c[1][::-1])), 5.5, 1.5 if c[2] > 3 else 1.3):
                         sheltered += 1
                         break
+            else:
+                print(f"{p.name}: no room for a shelter that is known to be there")
         furniture(p)
         railings(p, p.lines, ground, others, walls)
         if holes := getattr(p, "holes", []):
@@ -606,6 +677,8 @@ def blocked(p):
                 "wells": lambda: LineString([q[:2] for q in t["p"]]).buffer(t["w"] / 2, cap_style="flat"),
                 "rails": lambda: LineString([q[:2] for q in t]),
                 "lamps": lambda: Point(t[:2]).buffer(0.1),
+                "bins": lambda: Point(t[:2]).buffer(0.3),
+                "machines": lambda: rectangle(*t[:3], 3.0, 0.7),
                 "benches": lambda: rectangle(*t[:3], 1.8, 0.5),
             }[kind]()
             if p.rails.distance(shape) < PLATFORM_GAP + 0.1:

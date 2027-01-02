@@ -1,5 +1,6 @@
 // One browser at a time for all checkouts on this computer, as they share its graphics card with whoever plays.
 // Each that waits has a ticket, a file named by when it came and by its process. The oldest that is still alive goes next.
+// A short run counts as if it had come `SOONER`: it goes before rides and games that came up to so long before it, and no longer one waits than that.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -11,6 +12,8 @@ const TICKETS = join(FOLDER, 'queue');
 const LOCK = join(FOLDER, 'lock');
 /** Nobody waits longer than this, ms */
 const PATIENCE = 40 * 60_000;
+/** How much earlier a short run counts as having come, ms. A long one is passed only by the short ones that come within this time after it, so that it always gets its turn. */
+export const SOONER = 10 * 60_000;
 /** A ticket or lock older than this is left over, even if a process with its number runs: numbers are given out again, ms */
 const OLD = 90 * 60_000;
 
@@ -41,9 +44,12 @@ function holder() {
   } catch { return ''; }
 }
 
+/** The name of a ticket. The time in it is all that the order goes by, so checkouts that know nothing of short runs agree. */
+export const ticketOf = (now, pid, { first = false, short = false } = {}) => `${first ? 0 : now - (short ? SOONER : 0)}-${pid}`;
+
 /** Waits for its turn. It lasts until this process ends, or until the function it gives is called. */
-export async function turn({ first = false, say = console.error } = {}) {
-  const ticket = `${first ? 0 : Date.now()}-${process.pid}`;
+export async function turn({ first = false, short = false, say = console.error } = {}) {
+  const ticket = ticketOf(Date.now(), process.pid, { first, short });
   waiting();
   writeFileSync(join(TICKETS, ticket), '');
   const leave = () => {

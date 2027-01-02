@@ -8,11 +8,11 @@
 // Needs a development server of the checkout that is looked at. Says for each picture where the train really was, and fails if it was not there.
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
-import { rolldown } from 'rolldown';
 import { addressOf, shoot, tidy } from './camera.mjs';
 import { pick, pointOf } from './pick.mjs';
 import { CAMERAS, camerasOf, chainage, every, listed, NEAR, say, SHEET, trips } from './places.mjs';
 import { turn } from './queue.mjs';
+import { lineOf } from './spots.mjs';
 
 /** After so long with the browser a ride lets others go first, if any wait, before its next part, ms */
 const TURN = 8 * 60_000;
@@ -42,15 +42,6 @@ function wanted() {
   const cameras = camerasOf(options.camera ?? 'chase');
   return [{ ways: way === 'both' ? ['north', 'south'] : [way], cameras, places: (stations) => [
     ...near.map((p) => chainage(p, stations)), ...(options.from ? every(chainage(options.from, stations), chainage(options.to, stations), Number(options.every ?? 400)) : [])] }];
-}
-
-/** The line as built: the game's own reader, made into plain JavaScript. The pictures come from the server, so both must be of one checkout. */
-async function route() {
-  const bundle = await rolldown({ input: 'src/render/world-file.ts', platform: 'node' });
-  const { output: [{ code }] } = await bundle.generate({ format: 'esm' });
-  await bundle.close();
-  const { readRoute } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
-  return readRoute(readFileSync(`public/route/${region}/route.bin`));
 }
 
 /** A place in the name of its picture: whole metres, unless another one would be called the same */
@@ -145,7 +136,7 @@ tidy();
 try {
   const all = wanted();
   const points = picks.map(pointOf);
-  const file = await route();
+  const file = await lineOf(region);
   const address = options.port ?? '5199';
   await fetch(addressOf(address), { signal: AbortSignal.timeout(20_000) }).catch(() => { throw new Error(`no development server answers on ${address}: npx vite --port ${address} --strictPort`); });
   const parts = ['north', 'south'].flatMap((direction) => {

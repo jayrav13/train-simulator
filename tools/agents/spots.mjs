@@ -1,0 +1,84 @@
+// Pictures of a place beside the line, given by x, y as `npm run roads` prints them or as `ride` writes places, without a ride: the camera is put there by hand.
+// So it also reaches what no trip passes, such as 0.5 mi before the first station. Used by camera.mjs (`--at`) and tools/route/try.mjs.
+import { readFileSync } from 'node:fs';
+import { rolldown } from 'rolldown';
+import { chainage } from './places.mjs';
+
+/** From where: as a train going north or south sees it, a little before it comes past, or from above, with north at the top */
+export const VIEWS = ['north', 'south', 'above'];
+/** The eye is this high above the rails, and from the nearest main track at least so far before the place, m */
+const [EYE, BEFORE] = [4, 25];
+/** From so high above the rails, for a picture about as many metres wide, m */
+const HIGH = 90;
+/** Pictures in one go, so that it stays a short one */
+const MOST = 24;
+
+/** The line as built: the game's own reader, made into plain JavaScript. The pictures come from the server, so both must be of one checkout. */
+export async function lineOf(region) {
+  const bundle = await rolldown({ input: 'src/render/world-file.ts', platform: 'node' });
+  const { output: [{ code }] } = await bundle.generate({ format: 'esm' });
+  await bundle.close();
+  const { readRoute } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+  return readRoute(readFileSync(`public/route/${region}/route.bin`));
+}
+
+/** Where a place is, x and y: "37947,40834", or as in `ride`, where a chainage counts in the direction that is named in it, north without one */
+export function spot(text, file) {
+  const pair = /^\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*$/.exec(text);
+  if (pair) return [Number(pair[1]), Number(pair[2])];
+  const way = /\bsouth(,|$)|^south\b/i.test(text.trim()) ? 'south' : 'north';
+  const { track, stations } = file.directions[way];
+  const { x, y } = file.paths?.[way] ?? file.tracks[track];
+  const s = chainage(text, stations) / file.step;
+  // Files have every track from south to north.
+  const i = Math.min(Math.max(Math.round(way === 'north' ? s : x.length - 1 - s), 0), x.length - 1);
+  return [x[i], y[i]];
+}
+
+/** Where the camera stands and what it looks at, each as x, y and height, for one of `VIEWS` */
+export function stand([x, y], view, file, high = HIGH) {
+  let best = { d: Infinity };
+  for (const t of Object.values(file.tracks)) for (let i = 0; i < t.x.length; i++) {
+    const d = Math.hypot(t.x[i] - x, t.y[i] - y);
+    if (d < best.d) best = { d, t, i };
+  }
+  const { d, t, i } = best;
+  // A little south of it, as a camera that looks straight down does not know where up is
+  if (view === 'above') return { eye: [x, y - 1, t.z[i] + high], to: [x, y, t.z[i]] };
+  const back = Math.round(Math.max(BEFORE, Math.min(d, 80)) / file.step) * (view === 'north' ? -1 : 1);
+  const k = Math.min(Math.max(i + back, 0), t.x.length - 1);
+  // On the track itself it looks along the rails.
+  return { eye: [t.x[k], t.y[k], t.z[k] + EYE], to: [x, y, t.z[i]] };
+}
+
+/** In the page: puts the camera there and waits until all near it has loaded */
+const js = ({ eye, to }) => `
+  const [e, t] = ${JSON.stringify([eye, to])};
+  const { camera, cameras } = sim;
+  cameras.update = () => {
+    camera.fov = 55; camera.near = 1;
+    camera.position.set(e[0], e[2], -e[1]);
+    camera.lookAt(t[0], t[2], -t[1]);
+    camera.updateProjectionMatrix();
+    cameras.subject = 0;
+  };
+  sim.still.wake();
+  const rest = (ms) => new Promise((r) => setTimeout(r, ms));
+  await rest(300);
+  for (const end = performance.now() + 30000; performance.now() < end && !sim.whole; ) await rest(100);
+  return '${eye.map((v) => v.toFixed(0)).join(', ')}' + (sim.whole ? '' : ', NOT ALL LOADED');`;
+
+/** A plan for camera.mjs: each place from each side that is asked for */
+export function spotPlan(region, file, places, views = VIEWS, { high, size = [1000, 750] } = {}) {
+  if (views.some((v) => !VIEWS.includes(v))) throw new Error(`--from ${VIEWS.join(', ')}, not "${views}"`);
+  if (!places.length || places.length * views.length > MOST) throw new Error(`From 1 to ${MOST} pictures in one go, not ${places.length * views.length}`);
+  const { stations } = file.directions.north;
+  return {
+    query: `region=${region}&from=${stations[0].id}&to=${stations[1].id}&pattern=express`, size, strict: true, sheet: views.length, most: views.length * 4,
+    before: `const look = document.createElement('style'); look.textContent = 'body * { visibility: hidden !important } #view, #view * { visibility: visible !important }'; document.head.append(look);`,
+    shots: places.flatMap((text, n) => views.map((view) => {
+      const at = spot(text, file);
+      return { name: `${n + 1}-${view}`, label: `${text}, ${view === 'above' ? 'from above' : `going ${view}`}`, js: js(stand(at, view, file, high)), wait: 500 };
+    })),
+  };
+}

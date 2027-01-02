@@ -6,9 +6,8 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { version } from '../publish/routes.mjs';
-import { atEdge, changes, elsewhere, rises, tell, worthSeeing } from './places.mjs';
+import { atEdge, builtTests, changes, elsewhere, rises, tell, worthSeeing } from './places.mjs';
 
-const TESTS = ['terrain', 'streets', 'scenery', 'station-clearance', 'stations', 'outlines', 'piers', 'signal-place', 'track-ends', 'hall', 'new-york-penn', 'cameras-line', 'cameras-low', 'cameras-stops'];
 const [region, ...near] = process.argv.slice(2);
 const asked = near.indexOf('--pictures');
 const [, folder] = asked < 0 ? [] : near.splice(asked, 2);
@@ -57,7 +56,7 @@ console.log(`\nTrial of ${region} around ${places.join(', ')}, ${squares.length}
 const list = (name) => `.cache/trial/${region}-${name}.json`;
 for (const name of ['tests', 'before', 'after', 'spots']) rmSync(list(name), { force: true });
 const [tests, before, after] = await Promise.all([
-  run('npx', ['vitest', 'run', '--reporter=json', `--outputFile=${list('tests')}`, ...TESTS.map((t) => `tests/${t}.test.ts`)], { TRIAL: region }),
+  run('npx', ['vitest', 'run', '--reporter=json', `--outputFile=${list('tests')}`, ...builtTests()], { TRIAL: region }),
   run(process.execPath, ['tools/roads/run.mjs', region, '--json', list('before')]),
   run(process.execPath, ['tools/roads/run.mjs', region, '--json', list('after'), '--spots', list('spots')], { TRIAL: region }),
 ]);

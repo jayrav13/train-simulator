@@ -38,7 +38,7 @@ export function spot(text, file) {
 }
 
 /** Where the camera stands and what it looks at, each as x, y and height, for one of `VIEWS` */
-export function stand([x, y], view, file, high = HIGH) {
+export function stand([x, y], view, file, high = HIGH, up = EYE) {
   let best = { d: Infinity };
   for (const t of Object.values(file.tracks)) for (let i = 0; i < t.x.length; i++) {
     const d = Math.hypot(t.x[i] - x, t.y[i] - y);
@@ -50,7 +50,7 @@ export function stand([x, y], view, file, high = HIGH) {
   const back = Math.round(Math.max(BEFORE, Math.min(d, 80)) / file.step) * (view === 'north' ? -1 : 1);
   const k = Math.min(Math.max(i + back, 0), t.x.length - 1);
   // On the track itself it looks along the rails.
-  return { eye: [t.x[k], t.y[k], t.z[k] + EYE], to: [x, y, t.z[i]] };
+  return { eye: [t.x[k], t.y[k], t.z[k] + up], to: [x, y, t.z[i]] };
 }
 
 /** In the page: puts the camera there and waits until all near it has loaded */
@@ -85,7 +85,8 @@ const onGlobe = (region, text) => {
 };
 
 /** A plan for camera.mjs: each place from each side that is asked for. A place is a text, or `{ text, x, y }` where it is known already. The first has the number `from`. */
-export function spotPlan(region, file, places, views = VIEWS, { high, size = [1000, 750], from = 1 } = {}) {
+export function spotPlan(region, file, places, views = VIEWS, { high, eye, size = [1000, 750], from = 1 } = {}) {
+  if (eye !== undefined && !(eye > 0 && eye < 200)) throw new Error('--eye is a number of metres above the rails, such as 15');
   if (high !== undefined && !(high > 0 && high < Infinity)) throw new Error('--high is a number of metres above the rails, such as 90');
   if (views.some((v) => !VIEWS.includes(v))) throw new Error(`--from ${VIEWS.join(', ')}, not "${views}"`);
   if (!places.length || places.length * views.length > MOST) throw new Error(`From 1 to ${MOST} pictures in one go, not ${places.length * views.length}`);
@@ -97,7 +98,7 @@ export function spotPlan(region, file, places, views = VIEWS, { high, size = [10
       const { text, x, y } = typeof place === 'string' ? { text: place } : place;
       if (x === undefined && onGlobe(region, text)) throw new Error(`"${text}" looks like latitude and longitude: give x, y as \`npm run roads\` prints them`);
       const at = x === undefined ? spot(text, file) : [x, y];
-      return { name: `${n + from}-${view}`, label: `${text}, ${view === 'above' ? 'from above' : `going ${view}`}`, js: js(stand(at, view, file, high)), wait: 500 };
+      return { name: `${n + from}-${view}`, label: `${text}, ${view === 'above' ? 'from above' : `going ${view}`}`, js: js(stand(at, view, file, high, eye)), wait: 500 };
     })),
   };
 }

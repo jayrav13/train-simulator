@@ -51,6 +51,18 @@ export function roads(id: keyof typeof known) {
       }
     });
 
+    it('have railway bridges whose girders a line of sight meets', () => {
+      const tall = r.decks.filter((d) => d.kind === 'rail' && d.walls?.[0]);
+      const met = tall.map(({ sections: [a, b] }) => {
+        // Halfway along the left girder and halfway up, seen from 15 m outside
+        const [x, y, z] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[4] + b[4]) / 2 + 0.6];
+        const wide = Math.hypot(a[0] - a[2], a[1] - a[3]);
+        return meets(r, [x + (a[0] - a[2]) / wide * 15, y + (a[1] - a[3]) / wide * 15, z + 3], [x, y, z])?.what;
+      });
+      // A platform, tree or other track can stand between
+      if (tall.length) expect(met).toContain('a girder of a railway bridge');
+    });
+
     it('have no more faults than before (npm run roads lists them)', () => {
       // A part that was not looked at would pass for one without faults.
       expect(found.filter(Boolean)).toHaveLength(PARTS);

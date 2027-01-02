@@ -1,5 +1,6 @@
 import type { Building, Deck, Direction, SquareFile } from '../../src/route-file';
 import { polesOf, routeFor } from '../../src/route-file';
+import { roofPieces } from '../../src/render/roof-shape';
 import { pairs, surface, walk } from '../../src/render/streets';
 import { TREE_FIELDS } from '../../src/render/world-file';
 import { readRegion } from '../../tests/world';
@@ -195,6 +196,10 @@ export function region(id: string) {
   /** Platforms, which hide what lies behind them, with the height of their top */
   const platforms = new Near<{ p: Point[]; hall: boolean; top: number }>(25);
   for (const q of squares.flatMap((s) => s.platforms)) platforms.add({ p: q.p, hall: !!q.hall, top: Math.max(...q.wall.map(([z]) => z)) + (q.high ?? file.look.platformHeight) }, ...bounds(q.p));
+  /** Roofs over platforms, a piece at a time */
+  const canopies = new Near<ReturnType<typeof roofPieces>[number]>(25);
+  for (const q of roofPieces(squares.flatMap((s) => s.platforms))) canopies.add(q, ...bounds(q.p));
+  const canopyAt = (x: number, y: number) => canopies.at(x, y).find((q) => inside(x, y, q.p));
   const platformAt = (x: number, y: number) => platforms.at(x, y).find((q) => inside(x, y, q.p));
 
   const trees = new Near<[number, number, number, number]>(10);
@@ -242,7 +247,7 @@ export function region(id: string) {
 
   const all = <K extends 'blocks' | 'fences' | 'crossings'>(k: K) => squares.flatMap((s) => s[k] as SquareFile[K][number][]);
   return {
-    id, file, line, route, main, open, ground, away, along, chainage, trains, reach, ways, paved, unpainted, decks, spansAt, buildingAt, over, hallAt, roofAt, platformAt, treeAt, railAt, poles, walls, walled, chains,
+    id, file, line, route, main, open, ground, away, along, chainage, trains, reach, ways, paved, unpainted, decks, spansAt, buildingAt, over, hallAt, roofAt, canopyAt, platformAt, treeAt, railAt, poles, walls, walled, chains,
     modern: file.look.wires === 'modern', blocks: all('blocks'), fences: all('fences'), crossings: all('crossings'),
   };
 }

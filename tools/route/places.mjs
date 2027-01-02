@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs';
+
 /** Faults this close to each other are one place, m */
 const TOGETHER = 30;
 /** A score that changes by less is the same to the eye */
@@ -74,3 +76,7 @@ export function atEdge(says, squares) {
   // A list that was cut off may hide one that is none of these.
   return gaps.length > 0 && !says.includes('…') && gaps.every(([, a, b]) => built(a) !== built(b));
 }
+
+/** The tests that look at the built land, so that a new one is part of a trial by itself: all that read the squares of a region (`readRegion`), and one that only needs its tracks.
+ *  Those of the roads are left to `npm run roads`, which a trial runs anyway. */
+export const builtTests = (folder = 'tests') => readdirSync(folder).filter((f) => f.endsWith('.test.ts') && (f === 'track-ends.test.ts' || /from '\.\/world'/.test(readFileSync(`${folder}/${f}`, 'utf8')))).map((f) => `tests/${f}`);

@@ -6,7 +6,7 @@ They look at the game, or do the steps around a pull request that never vary. No
 |---|---|
 | `npm run camera` | Pictures of the game, on localhost or live, in Chrome or in Safari's engine |
 | `npm run ride` | Pictures along the line, at given places, both ways, from any camera |
-| `npm run pick` | Where a point of such a picture is, later and without a ride |
+| `npm run pick` | Where a point of such a picture is, later and without a ride, and enlarged parts on one sheet |
 | `npm run play` | A game to play by hand, with keys and pointer |
 | `npm run merge` | Merge when the checks are green, and wait until it is live |
 | `npm run review` | Post what a review found, on the lines concerned |
@@ -47,9 +47,18 @@ npm run camera -- live /tmp/out plan.json --safari   # the published site, in Sa
 npm run camera -- 5199 /tmp/out --region bay-area --at -21144,10731 --at "0.5 mi before Palo Alto" --from north,above --high 60
 ```
 
-`north` and `south` stand 4 m above the nearest main track, as far before the place as that is beside it (25 to 80 m), and look at it; `above` looks straight down from `--high` metres above the rails (90), with north at the top. All three are taken if `--from` is left out, up to 12 pictures in all. Miles count from the station's own point, as in `npm run roads` and a trial; `ride` counts from where trains stop, up to 300 m away. In a tunnel, and beside a building, the first two may see only a wall. `npm run pick` works on these pictures too. `npm run route:try -- <region> --near <place> --pictures <folder>` takes them before and after a change to the map.
+`north` and `south` stand 4 m above the nearest main track, as far before the place as that is beside it (25 to 80 m), and look at it; `above` looks straight down from `--high` metres above the rails (90), with north at the top. `--eye 18` puts the first two higher than 4 m, to look over a platform or a house. All three are taken if `--from` is left out, up to 12 pictures in all. Miles count from the station's own point, as in `npm run roads` and a trial; `ride` counts from where trains stop, up to 300 m away. In a tunnel the first two may see only a wall. `npm run pick` works on these pictures too. `npm run route:try -- <region> --near <place> --pictures <folder>` takes them before and after a change to the map.
 
 Each `js` is the body of an async function, and what it returns is printed beside the name of the picture. A shot runs its `js` first, then waits, then takes the picture; `wait` is in milliseconds, 1500 if left out. Errors of the page are printed too. `"page": "profile.html"` opens another page than the game. `sheet` puts all pictures on one, so many beside each other, and what `after` returns is kept beside each picture, in `<name>.json` (both Chrome only). The published site has no `sim`. More is at the top of `camera.mjs`.
+
+**To stand at the next station,** with a plan of your own. `local` stops at each on the way, and the trip goes on beyond it, as the result would cover the picture at the last one:
+
+```json
+{ "query": "region=new-jersey&from=trenton&to=princeton-junction&pattern=local&auto",
+  "shots": [{ "name": "stands", "js": "for (let i = 0; i < 1800 && sim.world.doors === null; i++) sim.skip(1); return sim.world.next.name", "wait": 6000 }] }
+```
+
+`sim.train` has `front` (chainage, m), `speed` (m/s), `length`, `rail`, `controls` (`throttle`, `brake`, `reverser`) and `route` (`position(s)` gives x, y and z, `limitAt(s)` mph). `sim.world` is the trip: `next` (`name`, `mark`), `doors` (seconds until they close, or null), `time`, `calls`, `score`. Without panels, and at many stations, `ride` does it: `stop at`, below.
 
 **Safari's engine** is on every Mac, as WebKit belongs to the system: `webkit.swift` opens it without Safari. It needs the Swift compiler of Apple's command line tools, and is compiled once, in a few seconds. WebKit draws nothing for a page it takes for hidden, and its animations then stand still, which once looked like a fault of the limit panel. So the page has a window that is clear and far outside the screen. It is muted twice, as WebKit's own switch for it is not an official one. The game draws one pixel for each of the picture there, also on a sharp screen, and makes way for other programs as in Chrome, as long as WebKit tells the numbers of its processes. It is the engine and not Safari itself: toolbars, settings and a player's own storage are not tested.
 
@@ -69,7 +78,10 @@ Needs a development server of the checkout it is started in. The scripted driver
 both | Edison to Metuchen every 800 | chase,left
 south | 0.5 mi before Metuchen | nose
 north | s=12345 | trackside
+both | stop at Metuchen | chase,nose
 ```
+
+**`stop at` a station** has the train stand at its mark with the doors open, also at the last one, where the result would cover the picture. Such stops have trips of their own, in open mode, up to 6 in one browser, and each takes about 15 s more. Where the line begins the doors stay shut, and it says so.
 
 Places are written as in `npm run roads` and `npm run route:try`; `after` works too, and a chainage counts in the direction of travel. Up to 24 pictures are taken in one browser, so longer rides are split. Each sheet has 12 small pictures. Places a metre apart are two pictures, as needed for flicker; if the train could not move between them, it says `THE SAME SPOT`. A place takes about 4 s, each further camera there 1 s, and each part 12 s to open. The last line says how long all took, and how long it waited. `left` and `right` are not cameras of the game: they look straight out from the locomotive, and through walls in a tunnel. `--desk` keeps the panels.
 
@@ -79,7 +91,13 @@ Places are written as in `npm run roads` and `npm run route:try`; `after` works 
 npm run pick -- /tmp/out/south-036715-nose.jpg 640,400 700,380,6
 ```
 
-`ride` and `camera --at` save their camera beside each picture (`.json`), so this needs no browser. For each point, in pixels of the full picture, it says what the line of sight meets first in the built map, and where the point is if it is level with the rails, or so many metres above them: x, y, distance, side, and the chainage for both directions. It knows land, streets, buildings, also those over the line, platforms, bridges and their piers. It does not know trees, masts, walls, trains or stations made by hand, and looks through them: give the height for those. The map must be the one in the picture. `ride --pick 640,400` says it at once for every picture.
+`ride` and `camera` save their camera beside each picture (`.json`), so this needs no browser. For each point, in pixels of the full picture, it says what the line of sight meets first in the built map, and where the point is if it is level with the rails, or so many metres above them: x, y, distance, side, and the chainage for both directions. It knows land, streets, buildings, also those over the line, platforms and their roofs, roofs on posts, bridges, their girders and their piers. It does not know trees, masts, walls, trains or stations made by hand, and looks through them: give the height for those. The map must be the one in the picture. `ride --pick 640,400` says it at once for every picture. For a plan of `camera`, it needs a trip on a development server in Chrome and no `after` in the plan, and a train that stands: a moving one is a metre or two further by then.
+
+**Enlarged parts on one sheet,** up to 12, from any pictures. Around each point it takes 350 pixels of the picture, or as many as its third number says. It does not wait for the browser, as no game is drawn:
+
+```sh
+npm run pick -- --sheet /tmp/parts.jpg /tmp/out/a.jpg 640,400 700,380,200 /tmp/out/b.jpg 300,250
+```
 
 ## play
 

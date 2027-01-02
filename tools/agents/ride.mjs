@@ -3,7 +3,7 @@
 // npm run ride -- <region> <folder for the pictures> --list <file> [the same]
 // Rides past places with the scripted driver and takes a picture at each from every camera asked for, in a silent browser without a window.
 // --list is one job with many places, each with its own direction and cameras, a line for each: "south | 0.5 mi before Metuchen | nose,left" or
-// "both | Metuchen to Rahway every 500 | chase,left". The camera of each picture is saved beside it, so that `npm run pick` can say later where any
+// "both | Metuchen to Rahway every 500 | chase,left". "north | stop at Metuchen | chase" stands there with the doors open. The camera of each picture is saved beside it, so that `npm run pick` can say later where any
 // point of it is. --pick says so at once, for the same points of every picture.
 // Needs a development server of the checkout that is looked at. Says for each picture where the train really was, and fails if it was not there.
 import { join } from 'node:path';
@@ -65,7 +65,7 @@ const BEFORE = (bare) => `
   };
   const load = async (most) => { for (const end = performance.now() + most; performance.now() < end; await rest(100)) if (sim.whole) return true; return false; };
   const over = () => !!sim.world.score?.result || sim.world.atEnd;
-  window.ride = async (s, mode) => {
+  window.ride = async (s, mode, stop) => {
     const { train } = sim;
     const side = { left: 1, right: -1 }[mode];
     delete sim.cameras.update;
@@ -83,7 +83,17 @@ const BEFORE = (bare) => `
     // The last metres to the very place, while the trip is paused. Also from one place to the next, if it is as near as for flicker.
     const exact = () => { for (let i = 0; i < 40 && s - train.front > 0.02 && train.speed > 1; i++) sim.skip((s - train.front) / train.speed); };
     if (last !== undefined && s - train.front < 20) exact();
-    if (train.front < s - 0.1 && !over()) {
+    const stands = () => Math.abs(train.front - s) <= ${NEAR} && train.speed < 0.01;
+    if (stop && train.front < s - ${NEAR}) {
+      for (let t = 0; t < 7200 && s - train.front > 20 && !over(); ) { const step = Math.min(Math.max((s - train.front - 15) / 70, 0.5), 5); sim.skip(step); t += step; }
+      await pause(true);
+      await load(25_000);
+      await pause(false);
+      // The last metres as a player has them, as camera 1 turns a little when the train stands.
+      for (const end = performance.now() + 60_000; !(stands() && sim.world.doors !== null) && performance.now() < end; ) await new Promise((r) => requestAnimationFrame(r));
+      await rest(1500);
+      await pause(true);
+    } else if (!stop && train.front < s - 0.1 && !over()) {
       await pause(false);
       // Ahead in steps that cannot pass the place, up to three seconds before it. A train that stands for 15 minutes does not come.
       for (let stood = 0, was = train.front; stood < 900 && !over(); ) {
@@ -102,15 +112,19 @@ const BEFORE = (bare) => `
       await pause(true);
       exact();
     }
-    const same = last && last.s !== s && Math.abs(last.at - train.front) < 0.05;
+    if (stop) await pause(true);
+    const same = !stop && last && last.s !== s && Math.abs(last.at - train.front) < 0.05;
     window.stoodAt = { s, at: train.front };
     const whole = await load(15_000);
     await rest(700);
     const { x, y } = train.route.position(train.front);
     const off = train.front - s;
     const fact = 's ' + train.front.toFixed(1) + ', ' + Math.round(train.speed * 2.23694) + ' mph where ' + train.route.limitAt(train.front) + ' is allowed, train at ' + x.toFixed(0) + ', ' + y.toFixed(0);
+    // Where the trip begins, the autopilot may have let go of the brakes already.
+    const starts = stop && sim.world.origin.mark === s;
+    if (stop && !starts && !(stands() && sim.world.doors !== null)) throw new Error('NOT REACHED: it does not stand at its mark with the doors open (' + fact + ')');
     if (Math.abs(off) > ${NEAR}) throw new Error('NOT REACHED: the train is ' + Math.abs(off).toFixed(0) + ' m ' + (off < 0 ? 'before' : 'past') + ' it (' + fact + ')');
-    return fact + (whole ? '' : ', NOT ALL LOADED') + (same ? ', THE SAME SPOT as for the place before' : '');
+    return (starts ? 'where the trip begins, doors SHUT, ' : stop ? 'stands ' + Math.abs(off).toFixed(1) + ' m ' + (off < 0 ? 'before' : 'past') + ' its mark, doors open, ' : '') + fact + (whole ? '' : ', NOT ALL LOADED') + (same ? ', THE SAME SPOT as for the place before' : '');
   };`;
 
 /** In the page, after each picture: what it takes to say later where a point of it is. Heights and places as in the route's files. */
@@ -143,14 +157,14 @@ try {
   await fetch(addressOf(address), { signal: AbortSignal.timeout(20_000) }).catch(() => { throw new Error(`no development server answers on ${address}: npx vite --port ${address} --strictPort`); });
   const parts = ['north', 'south'].flatMap((direction) => {
     const { stations } = file.directions[direction];
-    const plan = trips(all.filter((w) => w.ways.includes(direction)).flatMap((w) => w.places(stations).map((s) => ({ s, cameras: w.cameras }))), stations);
+    const plan = trips(all.filter((w) => w.ways.includes(direction)).flatMap((w) => w.places(stations).map((s) => ({ s, cameras: w.cameras, stop: w.stop }))), stations);
     for (const s of plan.beyond) { console.log(`${direction}: FAILED: s ${s.toFixed(0)} lies outside the line, which begins at ${stations[0].name} and ends at ${stations.at(-1).name}`); process.exitCode = 1; }
     return plan.trips.map((trip) => {
       const own = trip.places.map((p) => p.s);
       return { direction, trip, taken: [], shots: trip.places.flatMap(({ s, cameras }) => cameras.map((mode) => ({
-        name: `${direction}-${nameOf(s, own)}-${mode}`,
-        label: say(s, stations),
-        js: `const said = await ride(${s}, '${mode}'); return ${JSON.stringify(`${say(s, stations)}, `)} + said;`,
+        name: `${direction}-${trip.stop ? 'stop-' : ''}${nameOf(s, own)}-${mode}`,
+        label: trip.stop ? `at ${stations.find((t) => t.mark === s).name}` : say(s, stations),
+        js: `const said = await ride(${s}, '${mode}', ${!!trip.stop}); return ${JSON.stringify(trip.stop ? '' : `${say(s, stations)}, `)} + said;`,
         wait: 100,
       }))) };
     });
@@ -168,7 +182,7 @@ try {
     try {
       await shoot({
         address, out, taken, held: true,
-        plan: { query: `region=${region}&from=${trip.from}&to=${trip.to}&pattern=express&auto`, size, strict: true, before: BEFORE(!options.desk), after: AFTER(direction), shots, sheet: shots.length > 1 ? 3 : 0, most: SHEET },
+        plan: { query: `region=${region}&from=${trip.from}&to=${trip.to}&pattern=${trip.stop ? 'open' : 'express'}&auto`, size, strict: true, before: BEFORE(!options.desk), after: AFTER(direction), shots, sheet: shots.length > 1 ? 3 : 0, most: SHEET },
       });
     } catch (e) {
       // The other parts can still be seen.

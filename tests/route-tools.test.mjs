@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { fetchBuild, version } from '../tools/publish/routes.mjs';
 import { clear, differ, sizes, table } from '../tools/route/compare.mjs';
-import { atEdge, rises, worthSeeing } from '../tools/route/places.mjs';
+import { atEdge, builtTests, rises, worthSeeing } from '../tools/route/places.mjs';
 
 it('names the kinds of which there are more spots than are known', () => {
   expect(rises({ torn: 5, hump: 3, mast: 1 }, { torn: 5, hump: 2, jagged: 9 })).toEqual([{ kind: 'hump', known: 2, now: 3 }, { kind: 'mast', known: 0, now: 1 }]);
@@ -21,6 +21,12 @@ it('knows a gap that is only where a trial meets the older build', () => {
   expect(atEdge(gap('1_0', '2_0'), [[0, 0], [1, 0]])).toBe(false);
   expect(atEdge(`${gap('1_0', '2_0')} …(3)`, [[0, 0]])).toBe(false);
   expect(atEdge('another failure', [[0, 0]])).toBe(false);
+});
+
+it('runs every test of the built land on a trial, also new ones', () => {
+  const all = builtTests();
+  for (const name of ['terrain', 'track-ends', 'cameras-wall', 'cameras-stops', 'station-clearance']) expect(all).toContain(`tests/${name}.test.ts`);
+  for (const name of ['roads-maryland', 'map-data', 'far']) expect(all).not.toContain(`tests/${name}.test.ts`);
 });
 
 it('takes pictures of what was named and of what got worse first, each place once', () => {

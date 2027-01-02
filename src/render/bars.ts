@@ -5,9 +5,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 /** Numbers kept for each box: where it stands, and its colour */
 const [PLACE, COLOR] = [16, 3];
 
-/** One box for everything, and what it is painted with */
-const box = () => made ??= { shape: share(new THREE.BoxGeometry(1, 1, 1)), paint: new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.2 }) };
-let made: { shape: THREE.BufferGeometry; paint: THREE.Material } | null = null;
+/** One box for all bars of a world, and what it is painted with. Each world needs its own: once it is on the graphics card the page lets go of its points (`keepOnCard`), and it is freed with the world. */
+export const barBox = () => ({ shape: share(new THREE.BoxGeometry(1, 1, 1)), paint: new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.2 }) });
 
 /**
  * Collects small boxes, such as the bars of railings and the slats of benches, which are all drawn as copies of one: 76 bytes for
@@ -17,6 +16,8 @@ export class Bars {
   private readonly place: number[] = [];
   private readonly color: number[] = [];
   readonly tint = new THREE.Color();
+
+  constructor(private readonly box: ReturnType<typeof barBox>) {}
 
   get empty() { return this.place.length === 0; }
   get count() { return this.place.length / PLACE; }
@@ -39,7 +40,7 @@ export class Bars {
 
   /** All of them, there up to `seen` metres from the nearest */
   mesh(seen: number) {
-    const { shape, paint } = box();
+    const { shape, paint } = this.box;
     const n = this.count;
     const m = new THREE.InstancedMesh(shape, paint, n);
     // Large coordinates lose precision on the GPU, so store them relative to the first.

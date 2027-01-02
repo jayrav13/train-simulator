@@ -80,7 +80,7 @@ export interface SquareFile {
   platforms: Platform[];
   decks: Deck[];
   /** Abutments and piers: x, y, angle of the thin side, thickness, width, bottom, top, and 1 for a pier made of columns */
-  blocks: [x: number, y: number, angle: number, thick: number, across: number, bottom: number, top: number, columns?: 1][];
+  blocks: [x: number, y: number, angle: number, thick: number, across: number, bottom: number, top: number, columns?: 0 | 1, mast?: number][];
   /** Arches and lift spans that the line runs through; only squares that have any list them */
   steel?: Steel[];
   /** Roads and paths across the rails. `gates` are the lowered arms, each [x, y, angle, length, height] from its post;
@@ -172,6 +172,8 @@ export interface PlatformRoof {
   s: [number, number, number, number, number][];
   /** 0 flat, 1 highest in the middle, 2 lowest in the middle, 3 sloping to one side */
   form: 0 | 1 | 2 | 3;
+  /** How many rows its posts stand in: each holds the whole of its width, or its half */
+  rows: 1 | 2;
   /** x, y, angle, foot, top */
   posts: [x: number, y: number, angle: number, z: number, top: number][];
 }

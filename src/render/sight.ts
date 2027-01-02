@@ -1,5 +1,6 @@
-import type { Building, Deck, Steel, Tunnel } from '../route-file';
+import type { Building, Deck, Platform, Steel, Tunnel } from '../route-file';
 import type { Route } from '../sim/route';
+import { roofPieces } from './roof-shape';
 import type { Square } from './world-file';
 
 /** A place in route coordinates: east, north, up */
@@ -22,7 +23,7 @@ const TOWERS = 9.4;
 
 /** A deck the chase camera goes under. `roof`: part of a building over the line, where it goes in also from high up, as the train would be hidden for long. Only an overview passes over. */
 type Over = Pick<Deck, 'depth' | 'sections'> & { kind?: Deck['kind']; roof?: boolean };
-interface Obstacles { buildings: Solid[]; decks: Over[]; blocks: Square['blocks']; tunnels?: Tunnel[]; steel?: Steel[]; close?: Close[] }
+interface Obstacles { buildings: Solid[]; decks: Over[]; blocks: Square['blocks']; tunnels?: Tunnel[]; steel?: Steel[]; close?: Close[]; platforms?: Pick<Platform, 'roofs'>[] }
 
 /**
  * Something slim that stands or hangs close beside a track, such as a column or the girder of a platform above:
@@ -72,7 +73,7 @@ const parted = (walls: Box[], bridges: Box[], close: Close[] = []): Whole => {
 };
 const near = (s: Bounds, x: number, y: number, reach: number) => s.x0 <= x + reach && s.x1 >= x - reach && s.y0 <= y + reach && s.y1 >= y - reach;
 
-type Box = { b: Solid; x0: number; x1: number; y0: number; y1: number; bridge: boolean; /** The middle of a piece of tunnel, from one end to the other */ bore?: [x: number, y: number, toX: number, toY: number]; hall?: boolean; open?: boolean; roof?: boolean };
+type Box = { b: Solid; x0: number; x1: number; y0: number; y1: number; bridge: boolean; /** The middle of a piece of tunnel, from one end to the other */ bore?: [x: number, y: number, toX: number, toY: number]; hall?: boolean; open?: boolean; roof?: boolean; /** A roof over a platform */ platform?: boolean };
 
 /** Finds whether buildings or bridges stand between two places. */
 export class Sight {
@@ -91,7 +92,7 @@ export class Sight {
 
   /** `crown` gives the height of a hall's ceiling above the rails where it is not that of a tunnel. */
   add(square: Obstacles, crown?: (t: Tunnel) => number | undefined) {
-    const { buildings, decks, blocks, tunnels = [], steel = [], close = [] } = square;
+    const { buildings, decks, blocks, tunnels = [], steel = [], close = [], platforms = [] } = square;
     const spans = (some: Obstacles['decks']) => some.flatMap(({ depth, sections, roof }) => sections.slice(1).map((b, i): Solid & Pick<Box, 'roof'> => {
       const a = sections[i];
       return {
@@ -133,7 +134,10 @@ export class Sight {
       return [{ ...part(0, 1, 6.9), bore: [(a[0] + a[2]) / 2, (a[1] + a[3]) / 2, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2] }, part(-beside, 0, -2), part(1, 1 + beside, -2)];
     }));
     // A rail bridge carries the tracks, so the chase camera is never under one.
-    this.groups.set(square, parted([...buildings, ...spans(decks.filter((d) => d.kind === 'rail'))].map(box(false)), [
+    this.groups.set(square, parted([
+      ...[...buildings, ...spans(decks.filter((d) => d.kind === 'rail'))].map(box(false)),
+      ...roofPieces(platforms).map((b) => ({ ...box(false)(b), platform: true })),
+    ], [
       ...spans(decks.filter((d) => d.kind !== 'rail')).map((b) => ({ ...box(true)(b), roof: b.roof })),
       ...piers.map(box(true)),
       // One sees between the bars, so they only matter to `duck`.
@@ -142,13 +146,13 @@ export class Sight {
     ], close));
   }
 
-  /** What stands within some distance, for many looks around the same place. Without `bridges`, what `clear` then looks past is left out. */
-  around([x, y]: Place, reach: number, bridges = true): Sight {
+  /** What stands within some distance, for many looks around the same place. Without `bridges`, what `clear` then looks past is left out, and so are the roofs over platforms without `roofs`. */
+  around([x, y]: Place, reach: number, bridges = true, roofs = true): Sight {
     const some = new Sight();
     const key: Obstacles = { buildings: [], decks: [], blocks: [] };
     const [walls, spans]: Box[][] = [[], []];
     for (const g of this.parts(x, y, reach)) {
-      for (const s of g.walls) if (near(s, x, y, reach)) walls.push(s);
+      for (const s of g.walls) if ((roofs || !s.platform) && near(s, x, y, reach)) walls.push(s);
       if (bridges) for (const s of g.bridges) if (near(s, x, y, reach)) spans.push(s);
     }
     some.groups.set(key, parted(walls, spans));
@@ -429,15 +433,19 @@ export function shows(sight: Sight, focus: Place, behind: [number, number], o: O
 /**
  * The wanted view if nothing is in the way, otherwise the most similar one that shows the whole locomotive.
  * With `ahead`, it must also do so once the train is that many metres further, so the view moves away in time.
- * `kept` is the view in use instead of the wanted one, which stays for as long as it does.
+ * `kept` is the view in use instead of the wanted one, which stays for as long as it does. With `roofs`, those over
+ * platforms count as well, and where nothing else is in the way the other side of the train comes first.
  */
-export function clearOrbit(sight: Sight, focus: Place, behind: [number, number], wanted: Orbit, bridges = true, ahead = 0, kept?: Orbit): Orbit {
-  const beside = sight.around(focus, wanted.distance + Math.abs(ahead) + 20, bridges);
+export function clearOrbit(sight: Sight, focus: Place, behind: [number, number], wanted: Orbit, bridges = true, ahead = 0, kept?: Orbit, roofs = true): Orbit {
+  const reach = wanted.distance + Math.abs(ahead) + 20;
+  const beside = sight.around(focus, reach, bridges, roofs);
   const good = (o: Orbit, far: number, room: number) => shows(beside, focus, behind, o, far, bridges, room);
   // Where there is no room to spare, a view that is clear for now will do.
   for (const [far, room] of [[ahead, ROOM], [0, 0]]) {
     if (good(wanted, far, room)) return wanted;
     if (kept && good(kept, far, room)) return kept;
+    const across = { ...wanted, yaw: -wanted.yaw };
+    if (roofs && good(across, far, room) && shows(sight.around(focus, reach, bridges, false), focus, behind, wanted, far, bridges, room)) return across;
     // Lower first, to look in under a building over the tracks; then closer; then from the other side.
     for (const yaw of [wanted.yaw, -wanted.yaw]) {
       for (const size of [1, 0.8, 0.6, 0.45]) {

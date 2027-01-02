@@ -878,22 +878,26 @@ def feet(masts, hung, held, ground, painted, limit, ref, step):
     """What masts stand on where the land is further down than their foundation, as beside a raised platform: a pier of concrete down to
     it, or, where that would stand in a street, a bracket out from what is beside it (`held`: platforms and bridges of the line)."""
     without, high = {s for s, _ in hung}, long_bridges(ref, step, limit)
-    at = [(Point(x - dy * o, y + dx * o), np.array([-dy, dx]) * (-1 if o > 0 else 1), (dx, dy), z) for s, x, y, dx, dy, z, *poles in masts
+    at = [(Point(x - dy * o, y + dx * o), np.array([-dy, dx]) * (-1 if o > 0 else 1), (dx, dy), z, s) for s, x, y, dx, dy, z, *poles in masts
           if round(s, 1) not in without and not high[min(int(s / step), len(high) - 1)] for o in poles[:2]]
     low = ground(*np.array([p.coords[0] for p, *_ in at]).T)
     streets, near = STRtree([p.buffer(w / 2 + 0.3) for w, p in painted]), STRtree(held)
     out = []
-    for (p, inward, d, z), foot in zip(at, low):
+    for (p, inward, d, z, s), foot in zip(at, low):
         if z - FOUNDATION - foot < 0.1:
             continue
         x, y = p.coords[0]
-        beside = held[near.nearest(p)]
-        if len(streets.query(p.buffer(0.5), "intersects")) and (off := beside.distance(p)) < 3.5:
+        (fx, fy), (tx, ty) = shapely.shortest_line(p, held[near.nearest(p)]).coords
+        reach, off = (tx - fx) * inward[0] + (ty - fy) * inward[1], float(np.hypot(tx - fx, ty - fy))
+        # A bracket runs straight across the track, to either side.
+        if len(streets.query(p.buffer(0.5), "intersects")) and off < 3.5 and abs(reach) >= 0.9 * off:
             # A little into what holds it
-            x, y = np.array([x, y]) + inward * (off + 0.3 - 0.55) / 2
-            out.append(block(x, y, d, off + 0.3 + 0.55, 1.1, z - FOUNDATION - 0.25, z - 0.08))
+            x, y = np.array([x, y]) + inward * np.sign(reach) * (off + 0.3 - 0.55) / 2
+            foot_of = block(x, y, d, off + 0.3 + 0.55, 1.1, z - FOUNDATION - 0.25, z - 0.08)
         else:
-            out.append(block(x, y, d, 1.1, 1.1, float(foot) - 0.5, z - 0.08))
+            foot_of = block(x, y, d, 1.1, 1.1, float(foot) - 0.5, z - 0.08)
+        # A station made by hand that stands its own masts takes it away by the place of this one.
+        out.append([*foot_of, 0, round(s, 1)])
     return out
 
 

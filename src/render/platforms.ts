@@ -2,14 +2,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Platform, PlatformRoof, RouteFile } from '../route-file';
 import { share } from './free';
-import { Bars } from './bars';
+import { barBox, Bars } from './bars';
 import { Builder, toScene, type Making } from './geometry';
+import { ROOF, roofProfile } from './roof-shape';
 import { concrete } from './textures';
 import { CROWN } from './tunnels';
 import type { Square } from './world-file';
 
-/** Thickness of a roof, and how much higher its one side or its edges are for each metre of its width, m */
-const [ROOF, PITCH] = [0.1, 0.11];
 /** Seams of a roof and the lamps below it stand about this far apart, m */
 const [SEAM, LIGHTS] = [0.9, 4];
 /** Height of a railing, and furthest from one of its posts to the next, m */
@@ -35,10 +34,11 @@ export function platforms(file: RouteFile): (square: Square) => Making {
     glass: new THREE.MeshStandardMaterial({ color: 0xa9c0c6, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide }),
   };
   const lamp = share(lampShape());
+  const box = barBox();
 
   return function* make(square) {
     const [slab, strip, paint, glass] = Array.from({ length: 4 }, () => new Builder());
-    const small = new Bars();
+    const small = new Bars(box);
     const lamps: { at: THREE.Matrix4; color: THREE.Color }[] = [];
     const high = file.look.platformHeight;
     for (const p of square.platforms) {
@@ -208,11 +208,9 @@ function pillars(p: Platform, high: number, paint: Builder) {
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /** A roof on posts, in straight pieces: sheets with seams on beams that get thinner towards the edges, and lamps below. */
-function roof({ s, form, posts }: PlatformRoof, look: Look, paint: Builder, small: Bars) {
+function roof({ s, form, rows, posts }: PlatformRoof, look: Look, paint: Builder, small: Bars) {
   const wide = Math.hypot(s[0][0] - s[0][2], s[0][1] - s[0][3]);
-  // How high it is at its left edge, in the middle and at its right edge
-  const rise = Math.min(wide * PITCH * (form === 1 ? 1.8 : 1), 0.9);
-  const profile = [[0, 0, 0], [0, rise, 0], [rise, 0, rise], [0, rise / 2, rise]][form];
+  const profile = roofProfile(wide, form);
   /** How much higher the underside is at a place across the roof than at its lowest */
   const under = (t: number) => (t < 0.5 ? mix(profile[0], profile[1], t * 2) : mix(profile[1], profile[2], t * 2 - 1));
   const at = ([lx, ly, rx, ry, z]: PlatformRoof['s'][number], t: number, h: number) => toScene(mix(lx, rx, t), mix(ly, ry, t), z + h);
@@ -263,7 +261,7 @@ function roof({ s, form, posts }: PlatformRoof, look: Look, paint: Builder, smal
     small.tint.copy(look.steel);
     small.post(x, y, angle, 0.38, 0.38, z, z + 0.04);
     // The beam on top of it follows the roof, up to its edges or to the middle between two posts.
-    const [from, to] = wide >= 6 ? (across < 0.5 ? [0.02, 0.5] : [0.5, 0.98]) : [0.03, 0.97];
+    const [from, to] = rows === 2 ? (across < 0.5 ? [0.02, 0.5] : [0.5, 0.98]) : [0.03, 0.97];
     const ends = [...new Set([from, across, to, ...(from < 0.5 && to > 0.5 ? [0.5] : [])])].sort((a, b) => a - b);
     const deep = (t: number) => mix(0.3, 0.12, Math.min(Math.abs(t - across) / Math.max(across - from, to - across), 1));
     for (let i = 1; i < ends.length; i++) {

@@ -220,7 +220,20 @@ def trimmed(p, sections):
     return out if min(np.hypot(*(a - b)) for a, b in out) > 1.2 else None
 
 
-def parted(p, sections, up):
+def short_of_buildings(p, sections, back):
+    """A roof by rule that reaches back past its platform, ended where a building stands close behind that. What stands further in cuts it (`parted`)."""
+    if not back:
+        return sections
+    flat = Polygon([a for a, _ in sections] + [b for _, b in sections][::-1]).buffer(0)
+    edge = LineString([s[0 if back > 0 else 1] for s in sections])
+    deep = [max(edge.distance(q) for q in map(Point, shapely.get_coordinates(inside))) for w in p.walls if w.area > 4 and (inside := flat.intersection(w)).area > 0]
+    by = max([v for v in deep if v < PAST + 0.3], default=0)
+    if not by:
+        return sections
+    return [(a - unit(a - b) * (by + 0.1), b) if back > 0 else (a, b + unit(a - b) * (by + 0.1)) for a, b in sections]
+
+
+def parted(p, sections, up, least):
     """A roof in pieces, with nothing where stairs that lead up from the platform pass through it or come too close below, or where
     a building stands."""
     middles = np.array([(a + b) / 2 for a, b in sections])
@@ -249,23 +262,26 @@ def parted(p, sections, up):
     free = LineString([(0, 0), (line.length, 0)]).difference(unary_union([box(a, -1, b, 1) for a, b in taken]))
     out = []
     for g in getattr(free, "geoms", [free]):
-        if g.length < min(8, 0.6 * line.length):
-            continue  # a scrap of a roof beside a building or a stair
+        if g.length < least:
+            if g.length > 0.5:
+                print(f"{p.name}: no room for {g.length:.1f} m of a roof beside a building or a stair")
+            continue
         a, b = (c[0] for c in (g.coords[0], g.coords[-1]))
         rows = np.array([np.concatenate(s) for s in sections])
         out.append([(row[:2], row[2:]) for v in [a, *at[(at > a + 0.5) & (at < b - 0.5)], b] for row in [np.array([np.interp(v, at, rows[:, k]) for k in range(4)])]])
     return out
 
 
-def roof(p, sections, tags, back=0):
+def roof(p, sections, tags, back=0, least=3):
     """Put a roof on posts on a platform: [left x, y, right x, y, underside] for each section, its form, and its posts. `back` is 1 if it
-    belongs to a platform whose edge without a track is on its left, and -1 on its right: single posts then stand nearer to that."""
+    belongs to a platform whose edge without a track is on its left, and -1 on its right: single posts then stand nearer to that. Pieces
+    shorter than `least` are left out."""
     sections = trimmed(p, sections) if sections else None
     if not sections:
         return False
     tall = number(tags, "height")
     up = min(max(tall - ROOF_THICK, ROOF_SPAN[0]), ROOF_SPAN[1]) if tall else UNDER_ROOF
-    return sum(roof_piece(p, s, tags, up, back) for s in parted(p, sections, up)) > 0
+    return sum(roof_piece(p, s, tags, up, back) for s in parted(p, sections, up, least)) > 0
 
 
 def roof_piece(p, sections, tags, up, back=0):
@@ -286,7 +302,7 @@ def roof_piece(p, sections, tags, up, back=0):
                     posts.append([*r(at), round(float(np.arctan2(*(c - a)[::-1])), 3), round(float(p.level(at)[0]), 2), round(z0 + (z1 - z0) * t, 2)])
     if not posts:
         return False
-    p.add("roofs", {"s": [[*r(a), *r(b), round(h, 2)] for (a, b), h in zip(sections, z)], "form": form, "posts": posts})
+    p.add("roofs", {"s": [[*r(a), *r(b), round(h, 2)] for (a, b), h in zip(sections, z)], "form": form, "rows": len(rows), "posts": posts})
     p.cover = [*getattr(p, "cover", []), (Polygon([a for a, _ in sections] + [b for _, b in sections][::-1]).buffer(0), up)]
     p.taken += [Point(q[:2]).buffer(0.2) for q in posts]
     return True
@@ -615,7 +631,8 @@ def furnish(platforms, found, ways, geometry, tags_of, known, side_of, decks, ha
         for a, b in rule if not roofs else []:
             c = p.across(p.start + long * (a + b) / 2)
             back = 0 if c is None or c[5] == c[6] else 1 if c[5] else -1
-            roofs += roof(p, along_track(p, p.start + long * a, p.start + long * b, widest), {}, back)
+            row = along_track(p, p.start + long * a, p.start + long * b, widest)
+            roofs += roof(p, row and short_of_buildings(p, row, back), {}, back, 8)
         sheltered = placed("shelter", lambda s, _: shelter(p, *turned(s)))
         # Where a source or the map says that there are some, but not where.
         wanted = source("shelters") or (not roofs and tags.get("shelter") == "yes")

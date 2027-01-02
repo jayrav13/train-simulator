@@ -21,7 +21,7 @@ const TOGETHER = 16;
 /** How much worse than others a kind looks, and the size at which it looks as bad as it can */
 const WEIGHT: Record<Kind, [number, number]> = {
   steep: [0.8, 0.5], hump: [0.8, 2.5], tilt: [0.7, 3.5], jagged: [0.7, 4], bank: [0.35, 6], mound: [0.7, 2],
-  hanging: [1, 5], sunk: [0.8, 4], loose: [0.35, 1], buried: [0.8, 2], blocked: [0.6, 3], through: [0.9, 2], pier: [0.25, 1], pole: [0.2, 1], fence: [0.8, 1], building: [0.25, 4], track: [0.25, 1], crossing: [0.7, 1],
+  hanging: [1, 5], sunk: [0.8, 4], loose: [0.35, 1], buried: [0.8, 2], wedge: [0.6, 30], blocked: [0.6, 3], through: [0.9, 2], pier: [0.25, 1], pole: [0.2, 1], fence: [0.8, 1], building: [0.25, 4], track: [0.25, 1], crossing: [0.7, 1],
   stub: [1, 4], mast: [0.8, 4], crowded: [1, 2], torn: [0.5, 8],
 };
 

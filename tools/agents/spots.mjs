@@ -82,7 +82,7 @@ export function spotPlan(region, file, places, views = VIEWS, { high, size = [10
   if (!places.length || places.length * views.length > MOST) throw new Error(`From 1 to ${MOST} pictures in one go, not ${places.length * views.length}`);
   const { stations } = file.directions.north;
   return {
-    query: `region=${region}&from=${stations[0].id}&to=${stations[1].id}&pattern=express`, size, strict: true, sheet: views.length, most: views.length * 4, after: after(region),
+    query: `region=${region}&from=${stations[0].id}&to=${stations[1].id}&pattern=express`, size, strict: true, sheet: Math.max(views.length, 2), most: views.length * 4, after: after(region),
     before: `const look = document.createElement('style'); look.textContent = 'body * { visibility: hidden !important } #view, #view * { visibility: visible !important }'; document.head.append(look);`,
     shots: places.flatMap((text, n) => views.map((view) => {
       const at = spot(text, file);

@@ -17,6 +17,7 @@ export const KINDS = {
   sunk: { limit: 1, unit: 'm', says: 'a bridge or ramp ends below the ground' },
   loose: { limit: 1, unit: 'end', says: 'a road bridge ends on the ground where no street goes on' },
   buried: { limit: 0.3, unit: 'm', says: 'the ground comes through a bridge or ramp' },
+  wedge: { limit: 4, unit: 'm2', says: 'bare land lies on the roadway of a bridge' },
   blocked: { limit: 0.5, unit: 'm', says: 'the street runs into a ramp or bridge, with no room to pass below' },
   through: { limit: 0.6, unit: 'm', says: 'two bridges run through each other' },
   pier: { limit: 1, unit: 'place', says: 'a pier or end wall of a bridge stands in the road' },
@@ -172,6 +173,7 @@ export function check(r: Region, part = 0, parts = 1): Raw[] {
       hit('sunk', x, y, z, -drop);
       if (d.kind === 'road' && Math.abs(drop) < 1.5 && ![2, 5, 8].some((by) => [-half, 0, half].some((w) => r.paved(x + ax * by - ay * w, y + ay * by + ax * w, -1.5)))) hit('loose', x, y, z, 1);
     }
+    if (d.kind === 'road') for (const { x, y, z, size } of wedges(d, r.ground, r.paved)) hit('wedge', x, y, z, size);
     d.sections.slice(1).forEach((b, i) => {
       const a = d.sections[i];
       const long = Math.hypot(m[i + 1][0] - m[i][0], m[i + 1][1] - m[i][1]);
@@ -242,6 +244,34 @@ export function check(r: Region, part = 0, parts = 1): Raw[] {
     }
   }
   return raws;
+}
+
+/** Land this far above the roadway of a bridge covers it, m. From the end of a bridge it may do so for a little: ends lie in the ground on purpose. */
+const [COVERS, AT_END] = [0.02, 2];
+/** What lies this far around a place is one wedge with it, m */
+const WEDGE = 6;
+
+/**
+ * Where bare land comes up through the roadway of a bridge from below, if only by a few centimetres: a strip of grass across the road. A point for each
+ * square metre, with the area of all that is near it. `buried` is for what stands out of it. Where a street is painted on that land, road lies on road.
+ * Ramps and footbridges run out into the land, which looks as it should.
+ */
+export function wedges({ sections }: Pick<Deck, 'sections'>, ground: (x: number, y: number) => number, paved: (x: number, y: number) => boolean) {
+  const found: { x: number; y: number; z: number; area: number }[] = [];
+  const m = sections.map(middle);
+  const ends = [m[0], m[m.length - 1]];
+  sections.slice(1).forEach((b, i) => {
+    const a = sections[i];
+    const [long, wide] = [Math.hypot(m[i + 1][0] - m[i][0], m[i + 1][1] - m[i][1]), Math.hypot(a[0] - a[2], a[1] - a[3])];
+    const [n, across] = [long, wide].map((v) => Math.max(Math.round(v), 1));
+    for (let k = 0; k < n; k++) for (let w = 0; w < across; w++) {
+      const [u, v] = [(k + 0.5) / n, (w + 0.5) / across];
+      const at = (j: 0 | 1) => { const [p, q] = [a[j] + (a[j + 2] - a[j]) * v, b[j] + (b[j + 2] - b[j]) * v]; return p + (q - p) * u; };
+      const [x, y, z] = [at(0), at(1), a[4] + (b[4] - a[4]) * u];
+      if (ground(x, y) - z > COVERS && ends.every(([p, q]) => Math.hypot(p - x, q - y) > AT_END) && !paved(x, y)) found.push({ x, y, z, area: (long / n) * (wide / across) });
+    }
+  });
+  return found.map((f) => ({ ...f, size: found.reduce((sum, g) => sum + (Math.hypot(g.x - f.x, g.y - f.y) < WEDGE ? g.area : 0), 0) }));
 }
 
 /** Whether a street at x, y runs along the middle of a ramp: then it is the one that the ramp carries, and lies hidden inside it. */

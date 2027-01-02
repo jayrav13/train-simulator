@@ -166,9 +166,10 @@ describe.each(REGIONS)('stations of $name', ({ id }) => {
 
   it('no girder of a railway bridge comes up through a platform', () => {
     const found = new Set<string>();
-    const draw = bridges();
+    const draw = bridges(file);
     for (const s of squares) {
-      const over = s.platforms.filter((p) => s.decks.some((d) => railed(d) && d.sections.some(([x, y]) => p.p.some(([u, v]) => Math.hypot(u - x, v - y) < 30))));
+      // Of all squares, as a bridge and a platform may lie in two
+      const over = platforms.filter((p) => s.decks.some((d) => railed(d) && d.sections.some(([x, y]) => p.p.some(([u, v]) => Math.hypot(u - x, v - y) < 30))));
       if (!over.length) continue;
       for (const o of draw({ ...s, decks: s.decks.filter(railed), crossings: [], blocks: [] } as typeof s)) {
         if (!(o instanceof THREE.Mesh)) continue;

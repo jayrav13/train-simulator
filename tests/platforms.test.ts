@@ -51,11 +51,11 @@ it('a station made by hand takes away what its own masts do not stand on', () =>
 it('a girder ends where a platform begins, and goes on behind it', () => {
   // Along x, 4 m wide, with its left edge at y = 2
   const bridge = { sections: [[0, 2, 0, -2, 5], [10, 2, 10, -2, 5]] } as Parameters<typeof girder>[0];
-  const beside = (x0: number, x1: number, y = 1.7) => ({ p: [[x0, y], [x1, y], [x1, 6], [x0, 6]] as [number, number][] });
-  const near = (pieces: [number, number][]) => pieces.map((p) => p.map((v) => +v.toFixed(6)));
-  expect(near(girder(bridge, 1, 0, 0.35, [beside(2, 6)]))).toEqual([[0, 0.2], [0.6, 1]]);
-  expect(girder(bridge, 1, 0, 0.35, [beside(-5, 15)])).toEqual([]);
-  // The other side of the bridge, and a platform that stands clear of it
-  expect(girder(bridge, 1, 1, 0.35, [beside(2, 6)])).toEqual([[0, 1]]);
-  expect(girder(bridge, 1, 0, 0.35, [beside(2, 6, 2.1)])).toEqual([[0, 1]]);
+  const beside = (x0: number, x1: number, y = 1.7, rail = 5.85) => ({ p: [[x0, y], [x1, y], [x1, 6], [x0, 6]] as [number, number][], wall: Array.from({ length: 4 }, (): [number, number] => [rail, 0]) });
+  const left = (k: number, ...platforms: ReturnType<typeof beside>[]) => girder(bridge, 1, k, 0.35, 1.15, platforms, 0.2).map((p) => p.map((v) => +v.toFixed(6)));
+  expect(left(0, beside(2, 6))).toEqual([[0, 0.2], [0.6, 1]]);
+  expect(left(0, beside(-5, 15))).toEqual([]);
+  // The other side of the bridge, a platform that stands clear of it, and those far above and below
+  expect(left(1, beside(2, 6))).toEqual([[0, 1]]);
+  for (const p of [beside(2, 6, 2.1), beside(2, 6, 1.7, 12), beside(2, 6, 1.7, 0)]) expect(left(0, p)).toEqual([[0, 1]]);
 });

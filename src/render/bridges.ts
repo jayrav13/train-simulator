@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { railed, type Deck, type Platform, type SquareFile } from '../route-file';
+import { railed, type Deck, type Platform, type RouteFile, type SquareFile } from '../route-file';
 import { Builder, toScene, type Making } from './geometry';
 import type { Square } from './world-file';
 import { asphalt, chainLink, concrete } from './textures';
@@ -25,12 +25,12 @@ const materials = () => ({
 });
 
 /** Road and rail bridges with their walls, supports and road markings, and level crossings. */
-export function bridges(): (square: Square) => Making {
+export function bridges(file: Pick<RouteFile, 'look'>): (square: Square) => Making {
   const m = materials();
-  return (square) => build(square, m);
+  return (square) => build(square, m, file.look.platformHeight);
 }
 
-function* build(square: Square, m: ReturnType<typeof materials>): Making {
+function* build(square: Square, m: ReturnType<typeof materials>, platformHeight: number): Making {
   const [stone, road, paint, plate, mesh, gate, panel, groove] = Array.from({ length: 8 }, () => new Builder());
   const yellow = new THREE.Color(0xd9a41c);
   const white = new THREE.Color(0xe8e6de);
@@ -65,7 +65,7 @@ function* build(square: Square, m: ReturnType<typeof materials>): Making {
         const box = (of: Four) => sides.box(of, of.map((v, n) => down(v, -(n === 0 || n === 1 ? hp : hq))), 4);
         if (!railed(d)) box(low as Four);
         // Each side runs against the other.
-        else for (const [from, to] of girder(d, i, k, thick, square.platforms)) {
+        else for (const [from, to] of girder(d, i, k, thick, high, square.platforms, platformHeight)) {
           const [u, v] = k ? [1 - to, 1 - from] : [from, to];
           box([low[0].clone().lerp(low[3], u), low[1].clone().lerp(low[2], u), low[1].clone().lerp(low[2], v), low[0].clone().lerp(low[3], v)]);
         }
@@ -191,9 +191,10 @@ function* build(square: Square, m: ReturnType<typeof materials>): Making {
 
 /**
  * Where the girder on one side of a railway bridge stands between two of its sections, from 0 at the one before `i` to 1 at it:
- * not where a platform does, as it would come up through the edge of a low one (#318). `k` is 0 for the left side and 1 for the right.
+ * not where the top of a platform lies at its height, as it would come up through the edge (#318). `k` is 0 for the left side and 1 for the right.
  */
-export function girder({ sections }: Pick<Deck, 'sections'>, i: number, k: number, thick: number, platforms: Pick<Platform, 'p'>[]): [from: number, to: number][] {
+export function girder({ sections }: Pick<Deck, 'sections'>, i: number, k: number, thick: number, tall: number, platforms: Pick<Platform, 'p' | 'wall' | 'high'>[], platformHeight: number): [from: number, to: number][] {
+  if (!platforms.length) return [[0, 1]];
   const [a, b] = [sections[i - 1], sections[i]];
   /** A line along it, so far in from the edge */
   const line = (by: number) => [a, b].map((s) => {
@@ -203,7 +204,8 @@ export function girder({ sections }: Pick<Deck, 'sections'>, i: number, k: numbe
   const lines = [0, thick / 2, thick].map(line);
   const [xs, ys] = [0, 1].map((n) => lines.flatMap((l) => l.map((q) => q[n])));
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const near = platforms.filter(({ p }) => p.some(([x]) => x >= x0) && p.some(([x]) => x <= x1) && p.some(([, y]) => y >= y0) && p.some(([, y]) => y <= y1));
+  const near = platforms.filter(({ p, wall, high = platformHeight }) => wall.some(([z]) => z + high > Math.min(a[4], b[4])) && wall.some(([z]) => z + high < Math.max(a[4], b[4]) + tall)
+    && p.some(([x]) => x >= x0) && p.some(([x]) => x <= x1) && p.some(([, y]) => y >= y0) && p.some(([, y]) => y <= y1));
   if (!near.length) return [[0, 1]];
   const cuts = [0, 1];
   for (const [[ax, ay], [bx, by]] of lines) for (const { p } of near) p.forEach(([cx, cy], j) => {

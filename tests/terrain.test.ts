@@ -27,6 +27,14 @@ describe.each(REGIONS)('$name', ({ id }) => {
       : h(1, 1) + (1 - p) * (h(0, 1) - h(1, 1)) + (1 - q) * (h(1, 0) - h(1, 1));
   }
 
+  /** The ground as it is drawn, cut where a wall stands between two tracks */
+  const at = new Map(squares.map((s, i) => [file.world.squares[i].slice(0, 2).join('_'), surface(s, [file.world.squares[i][0], file.world.squares[i][1]], file)]));
+  const size = file.world.square;
+  const asDrawn = (x: number, y: number) => {
+    const [kx, ky] = [Math.floor(x / size), Math.floor(y / size)];
+    return at.get(`${kx}_${ky}`)?.(x - kx * size, y - ky * size) ?? -Infinity;
+  };
+
   it('keeps the ground below the ties on every track', () => {
     const buried: string[] = [];
     for (const [ref, t] of Object.entries(file.tracks)) {
@@ -35,7 +43,7 @@ describe.each(REGIONS)('$name', ({ id }) => {
         const [dx, dy] = [(t.x[i] - t.x[i - 1]) / file.step, (t.y[i] - t.y[i - 1]) / file.step];
         for (const o of [-1.7, 0, 1.7]) {
           for (const w of [0, 0.5]) {
-            const above = ground(t.x[i] - dx * w * file.step - dy * o, t.y[i] - dy * w * file.step + dx * o) - t.z[i];
+            const above = asDrawn(t.x[i] - dx * w * file.step - dy * o, t.y[i] - dy * w * file.step + dx * o) - t.z[i];
             if (above > -0.4) buried.push(`track ${ref} s=${i * file.step} ${above.toFixed(2)}`);
           }
         }
@@ -48,12 +56,6 @@ describe.each(REGIONS)('$name', ({ id }) => {
     // Beyond the ends of a line nothing is seen.
     const seen = file.tracks[file.main];
     const beyond = (x: number, y: number) => [0, seen.x.length - 1].some((i) => Math.hypot(seen.x[i] - x, seen.y[i] - y) < 400);
-    const at = new Map(squares.map((s, i) => [file.world.squares[i].slice(0, 2).join('_'), surface(s, [file.world.squares[i][0], file.world.squares[i][1]], file)]));
-    const size = file.world.square;
-    const ground = (x: number, y: number) => {
-      const [kx, ky] = [Math.floor(x / size), Math.floor(y / size)];
-      return at.get(`${kx}_${ky}`)?.(x - kx * size, y - ky * size) ?? -Infinity;
-    };
     const buried: string[] = [];
     for (const [n, t] of line.sides.entries()) {
       for (let i = 1; i < t.x.length - 2; i++) {
@@ -62,7 +64,7 @@ describe.each(REGIONS)('$name', ({ id }) => {
         // Every metre, as a wedge of land can lie between two points
         for (let m = 0; m < file.step; m++) {
           const [x, y, z] = [t.x[i] + dx * m, t.y[i] + dy * m, t.z[i] + ((t.z[i + 1] - t.z[i]) * m) / file.step];
-          const over = Math.max(...[-0.7, 0, 0.7].map((o) => ground(x - dy * o, y + dx * o))) - z;
+          const over = Math.max(...[-0.7, 0, 0.7].map((o) => asDrawn(x - dy * o, y + dx * o))) - z;
           if (over > 0.1) buried.push(`side ${n} at ${x.toFixed(0)}, ${y.toFixed(0)}: ${over.toFixed(2)} m`);
         }
       }

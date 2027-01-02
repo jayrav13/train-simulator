@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { CONTACT } from '../src/render/catenary';
 import { REGIONS } from '../src/regions';
-import { wayOf } from '../src/route-file';
+import { polesOf, wayOf } from '../src/route-file';
 import { walk } from '../src/render/streets';
 import { TREE_FIELDS, type Square } from '../src/render/world-file';
 import { readRegion } from './world';
@@ -208,11 +208,7 @@ describe.each(REGIONS)('$name', ({ id }) => {
 
     it('platforms, masts and fences leave room beside every track', () => {
       for (const p of scenery.platforms) for (const [x, y] of around(p.p)) expect(nearest(x, y).distance).toBeGreaterThan(1.65);
-      const hung = new Set(line.hung.map(([s]) => s));
-      for (const [s, x, y, dx, dy, , right, left] of scenery.supports) {
-        if (hung.has(Math.round(s * 10) / 10)) continue; // these have no poles
-        for (const o of [right, left]) expect(nearest(x - dy * o, y + dx * o).distance).toBeGreaterThan(2.5);
-      }
+      for (const { x, y } of polesOf(line)) expect(nearest(x, y).distance).toBeGreaterThan(2.5);
       for (const f of scenery.fences) for (const [x, y] of f) expect(nearest(x, y).distance).toBeGreaterThan(4.5);
     });
 

@@ -137,8 +137,10 @@ class Trial:
         here = self.within(p, 0)
         mine = lambda s: bool(here[min(max(int(round(s / step)), 0), len(here) - 1)])
         out = dict(new)
-        for name, at in (("supports", lambda m: m[0]), ("hung", lambda m: m[0]), ("bare", lambda m: m[0]), ("under", lambda m: (m[0] + m[1]) / 2)):
-            out[name] = sorted([m for m in old[name] if not mine(at(m))] + [m for m in new[name] if mine(at(m))], key=lambda m: m[:2])
+        for name, at in (("supports", lambda m: m[0]), ("hung", lambda m: m[0]), ("tilted", lambda m: m[0]), ("apart", lambda m: m[0]), ("bare", lambda m: m[0]), ("under", lambda m: (m[0] + m[1]) / 2)):
+            # Two of them are only there where a track has a height of its own.
+            if name in old or name in new:
+                out[name] = sorted([m for m in old.get(name, []) if not mine(at(m))] + [m for m in new.get(name, []) if mine(at(m))], key=lambda m: m[:2])
         print(f"of the line, in those squares: {sum(mine(m[0]) for m in new['supports'])} supports of wires, {sum(map(mine, (m[0] for m in old['supports'])))} in the last full build")
         # Only whether a track runs into a building depends on what else is there.
         known = {json.dumps([t["x"], t["y"], t["z"]]): t for t in old["sides"]}

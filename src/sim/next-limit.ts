@@ -23,15 +23,19 @@ const WORTH = 5;
  * place and the limit in force, not on the speed, so the panel does not change back and forth. A rise that would be of no
  * use is passed over from the start, and the limit in force is never named. While the safety system gives `advice` for a
  * limit, that is the one, whatever the speed: the two are read together.
+ *
+ * The front goes no further than `end` on this trip, so a change that would come later is left out, unless there is advice
+ * for it. Once the front is past `end`, all count again.
  */
-export function nextLimit(route: Route, rear: number, front: number, advice: Pick<Advice, 'at'> | null = null): NextLimit | undefined {
+export function nextLimit(route: Route, rear: number, front: number, advice: Pick<Advice, 'at'> | null = null, end = Infinity): NextLimit | undefined {
   const limits = route.data.speedLimits;
+  const last = front > end ? Infinity : end;
   const ahead = (l: Limit) => ({ mph: l.mph, away: l.s - front, clearing: false });
   const advised = advice?.at === undefined ? undefined : limits.find((l) => l.s === advice.at && l.s > front);
   if (advised) return ahead(advised);
 
   const now = route.limitOver(rear, front);
-  const brake = hardest(limits, front, now);
+  const brake = hardest(limits.filter((l) => l.s <= last), front, now);
   // From the end of the last stretch under the train that holds it back
   const held = limits.findLastIndex((l, i) => l.s <= front && l.mph === now && (limits[i + 1]?.s ?? Infinity) > rear);
   for (let i = held + 1; i < limits.length; i++) {
@@ -41,6 +45,7 @@ export function nextLimit(route: Route, rear: number, front: number, advice: Pic
     if (brake && mph < now) return ahead(brake);
     /** Where the limit rises, for the front of the train */
     const from = l.s + front - rear;
+    if (from > last) return brake && ahead(brake);
     if (brake && brake.s - from <= warningDistance(now * MPH, brake.mph * MPH) + WORTH * now * MPH) return ahead(brake);
     // The limit never rises as far as that if a lower one comes before the train is clear.
     let least: Limit | undefined;

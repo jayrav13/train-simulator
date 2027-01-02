@@ -189,9 +189,9 @@ export class Hud {
     this.set('ackHow', safety.pending?.alarm === 'alerter' ? 'or move a lever to answer' : 'or brake to answer');
     this.advice(safety, rate);
 
-    const next = nextLimit(route, rear, front, safety.advice);
+    const next = nextLimit(route, rear, front, { at: safety.brakeFor }, sim.furthest);
     this.set('nextLabel', next?.clearing ? CLEARING : 'Next limit');
-    this.set('next', next ? `${next.mph} mph in ${distance(next.away)}` : 'no change ahead');
+    this.set('next', next ? `${next.mph} mph in ${distance(next.away)}` : sim.furthest < Infinity && front <= sim.furthest ? 'none on this trip' : 'no change ahead');
 
     const { origin, destination, next: call } = sim;
     this.set('trip', sim.trip.open ? `Toward ${destination.name}` : `${origin.name} to ${destination.name}`);

@@ -2,8 +2,9 @@
  * On-board protection: cab signals with speed control, civil speed and positive stop
  * enforcement (as ACSES does), and an alerter. It can only warn or apply the brakes.
  */
-import { advise, curveSpeed, overTrack, penaltySpeed, slopeTo, stopRate, urgent, willExceed, type Advice } from './advice';
+import { advise, curveSpeed, hardest, overTrack, penaltySpeed, slopeTo, stopRate, urgent, willExceed, type Advice } from './advice';
 import { SAFETY } from './config';
+import type { Limit } from './route';
 import { CAB, type CabAspect, type Signals } from './signals';
 import type { Train } from './train';
 import { clamp, MPH } from './units';
@@ -37,6 +38,11 @@ export class Safety {
   slowing: Countdown | null = null;
   /** How to avoid the automatic stop that is nearest; after a penalty, what would have */
   advice: Advice | null = null;
+
+  /** Where the lower limit begins that is coming too fast, as the alarm says, also if the brake is enough and there is no advice */
+  private soon: number | undefined;
+  /** Where the limit begins that the driver is told to brake for, if any, m */
+  get brakeFor(): number | undefined { return this.advice?.at ?? this.soon; }
 
   private unacknowledged = false;
   private sinceDowngrade = 0;
@@ -149,13 +155,17 @@ export class Safety {
       });
       if (beyond && late) penalty ??= 'track-speed';
     }
+    const coming: Limit[] = [];
     for (const l of route.data.speedLimits) {
       if (l.s <= front || l.mph >= civil) continue;
       const target = l.mph * MPH;
       const room = l.s - front;
       const early = willExceed(target, room, v, this.rising, SAFETY.notice);
       const soon = v > target && (early || v > curveSpeed(target, room, SAFETY.alarmDelay) + SAFETY.alarmOver * MPH);
-      if (soon) speed ??= 'curve';
+      if (soon) {
+        speed ??= 'curve';
+        coming.push(l);
+      }
       advised(`limit ${l.s}`, (was) => {
         const a = advise(train, 'limit', target, room, was, early);
         if (a) a.at = l.s;
@@ -167,6 +177,7 @@ export class Safety {
       }
     }
 
+    this.soon = hardest(coming, front, civil)?.s;
     this.warned = warned;
     alarm = speed ?? alarm;
 

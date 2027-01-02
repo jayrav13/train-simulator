@@ -42,7 +42,7 @@ function drive(route: Route, coaches: number, share: number, over: number, hard:
     safety.acknowledge();
     const { advice, penalty } = safety;
     if (penalty) throw new Error(`penalty: ${penalty} at ${train.front}`);
-    const next = nextLimit(route, train.rear, train.front, advice);
+    const next = nextLimit(route, train.rear, train.front, { at: safety.brakeFor });
     seen.push({
       front: train.front, names: next?.mph, force: route.limitOver(train.rear, train.front), note: advice?.cause === 'limit' ? advice.mph : undefined,
       panel: next ? `${next.mph} at ${Math.round(train.front + next.away)}` : '',

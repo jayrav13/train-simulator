@@ -1,5 +1,5 @@
 import type { Building, Deck, SquareFile } from '../../src/route-file';
-import { routeFor } from '../../src/route-file';
+import { polesOf, routeFor } from '../../src/route-file';
 import { pairs, surface, walk } from '../../src/render/streets';
 import { TREE_FIELDS } from '../../src/render/world-file';
 import { readRegion } from '../../tests/world';
@@ -156,9 +156,7 @@ export function region(id: string) {
     return { distance, z };
   };
 
-  const hung = new Set(line.hung.map(([s]) => s));
-  const poles = line.supports.flatMap(([s, x, y, dx, dy, z, right, left]) => (hung.has(Math.round(s * 10) / 10) ? []
-    : [right, left].map((o) => ({ x: x - dy * o, y: y + dx * o, z }))));
+  const poles = polesOf(line);
 
   /** Walls of the ground beside streets, by place */
   const walls = new Near<{ a: Point; b: Point; foot: number; top: number }>(10);

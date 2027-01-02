@@ -5,15 +5,15 @@
     "building": 104,
     "buried": 3,
     "hanging": 4,
-    "hump": 76,
-    "jagged": 559,
+    "hump": 57,
+    "jagged": 576,
     "loose": 1,
     "mound": 5,
     "pier": 752,
     "pole": 3,
-    "steep": 33,
+    "steep": 22,
     "through": 155,
-    "tilt": 160,
+    "tilt": 159,
     "track": 11
   },
   "maryland": {
@@ -30,14 +30,14 @@
     "building": 161,
     "buried": 17,
     "hanging": 4,
-    "hump": 45,
-    "jagged": 459,
+    "hump": 32,
+    "jagged": 510,
     "loose": 1,
     "mound": 5,
-    "pier": 433,
+    "pier": 434,
     "steep": 6,
     "through": 76,
-    "tilt": 79,
+    "tilt": 60,
     "track": 8
   }
 }

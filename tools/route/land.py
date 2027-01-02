@@ -44,6 +44,7 @@ NARROW = 9.5  # and so may one this close above another street, from edge to edg
 DROP = (0.6, 1.0)  # how much higher it has to be for a wall to begin, and to stand in full, m
 KERB = 11.0  # a sidewalk this close to the middle of a street belongs to it, m
 WALLED = 120.0  # further from a track no walls are made between streets, m
+EASED = (2.0, 3.0)  # between two streets kept high side by side no wall can stand: up to this step there is a slope, and from the second on none, m
 LOW = (0.3, 0.5)  # and the same between two streets that lie side by side, m
 UNDER = 0.25  # walls stand a little above the land behind them, but below a bridge that goes on from there they end this much lower, m
 EDGE = 0.3  # the land stays low this far beyond the edge of a platform, m
@@ -224,6 +225,7 @@ class Beds:
         """`nearest` is as for `Streets`, `fine` tells which places have the finer grid, whose squares are half as wide, and `skip`
         how much of this is left out at places, from 0 to 1."""
         self.nearest, self.fine, self.skip, self.below = nearest, fine, skip, dem.below
+        self.keepers, self.keeps = None, np.zeros(0, int)
         near = unary_union([line.buffer(WIDE, quad_segs=2) for line in lines])
         prepare(near)
         own = [(w, g, s) for w in ways if w["type"] == "way" and len(w["geometry"]) > 1 and (s := streets.shape(w["tags"])) and s[0] != streets.PATH
@@ -347,7 +349,8 @@ class Beds:
 
     def ledges(self, lines, crossed):
         """Streets that lie right beside something much lower, a track or another street, with no room for a bank between them:
-        their outlines there, for the land to be cut along, and a wall to stand."""
+        their outlines there, for the land to be cut along, and a wall to stand. Which street keeps which land high is remembered for
+        its height: seen from a place alone it could as well be one that only ends above it, as at a bridge."""
         if self.pieces is None:
             return []
         out = []
@@ -356,13 +359,14 @@ class Beds:
         levels = [np.interp(j + np.arange(0, l + 4, 4.0).clip(max=l), self.chain, self.heights) for j, l in zip(self.jump, shapely.length(self.pieces))]
         along = [shapely.line_interpolate_point(g, np.arange(0, g.length + 4, 4.0).clip(max=g.length)) for g in self.pieces]
         close = np.flatnonzero(shapely.dwithin(tracks, self.pieces, self.half + LEDGE))
-        found = []
-        for i in close:
+        found, kept = [], {}
+        for i in close.tolist():
             d, rail = self.nearest(shapely.get_coordinates(along[i]))
             # Also without a wall, where a steep bank begins right at the edge.
             gap = d - self.half[i] - ROOM
             if ((levels[i] - rail + BELOW - SLOPE * np.maximum(gap - 3, 0) > steps(gap)[0]) & (gap < LEDGE - ROOM)).any():
                 found.append(self.pieces[i].buffer(self.half[i] + VERGE, cap_style="flat"))
+                kept[i] = [found[-1]]
         if found:
             beside = unary_union([line.buffer(LEDGE + 2) for line in lines])
             keep = unary_union([line.buffer(ROOM) for line in lines] + [c.buffer(BANK) for c in crossed])
@@ -394,7 +398,44 @@ class Beds:
         near = STRtree(level)
         for i, some in mine.items():
             own = unary_union(some)
+            kept.setdefault(i, []).append(own)
             out.append(own.difference(unary_union([*lower.get(i, []), *level[np.sort(near.query(own))]])))
+        if kept:
+            self.keeps = np.array(list(kept))
+            self.keepers = STRtree([unary_union(some).difference(unary_union(lower.get(i, []))) for i, some in kept.items()])
+        return out
+
+    def wall(self, p, i, j, apart, gap, free, both=False):
+        """How much of a wall stands at places between two streets that lie so far apart in height, and this far from edge to edge, from 0 to 1.
+        There is none around where the two meet, and none for a low step where `both` are kept high. `free` is how far walls are made at all."""
+        first, full = fall(gap)
+        out = np.clip((apart - first) / (full - first), 0, 1) * np.clip((NARROW - gap) / 3, 0, 1) * free
+        sloped = out * np.where(both, np.clip((apart - EASED[0]) / (EASED[1] - EASED[0]), 0, 1), 1)
+        met_at = np.zeros(len(out), bool)
+        there = np.flatnonzero(out > 0)
+        pairs, which = np.unique(np.column_stack([i, j])[there], axis=0, return_inverse=True)
+        for n, pair in enumerate(pairs.tolist()):
+            if met := self.joint(*pair):
+                k = there[which.ravel() == n]
+                out[k] *= np.clip((np.sqrt(((p[k][:, None] - met[0]) ** 2).sum(2)).min(1) - met[1]) / 6, 0, 1)
+                met_at[k] = True
+        return np.where(met_at, out, sloped)
+
+    def keeping(self, points, i, j):
+        """Which of the streets `j` keep the land high at the place `i` of each."""
+        if self.keepers is None:
+            return np.ones(len(i), bool)
+        at, which = self.keepers.query_nearest(points)
+        return np.isin(i * len(self.pieces) + j, at * len(self.pieces) + self.keeps[which])
+
+    def keeps_itself(self, points, j):
+        """Whether the street `j` beside each place is kept high there too."""
+        own = np.full(len(self.pieces), -1)
+        own[self.keeps] = np.arange(len(self.keeps))
+        k = np.flatnonzero(own[j] >= 0)
+        out = np.zeros(len(j), bool)
+        beside = self.pieces[j[k]]
+        out[k] = shapely.intersects(self.keepers.geometries[own[j[k]]], shapely.line_interpolate_point(beside, shapely.line_locate_point(beside, points[k])))
         return out
 
     def __call__(self, p, z, upper=False):
@@ -415,27 +456,24 @@ class Beds:
         # Of two close to each other only the one on this side of the wall counts.
         ends = []
         for sign in (1, -1):
-            # A nearer one goes before one that is hardly higher, or lower.
-            order = np.lexsort((0.15 * beyond - sign * level, i))
+            # A nearer one goes before one that is hardly higher, or lower. Above a wall, only those count that keep the land there high.
+            other = ~self.keeping(points, i, j) if upper and sign > 0 else np.zeros(len(i), bool)
+            order = np.lexsort((0.15 * beyond - sign * level, other, i))
             order = order[np.concatenate([[True], np.diff(i[order]) > 0])]
             top, far, which = np.zeros(len(p)), np.zeros(len(p)), np.full(len(p), -1)
             top[i[order]], far[i[order]], which[i[order]] = level[order], beyond[order], j[order]
             ends.append((top, far, which))
         (top, a, high), (low, b, deep) = ends
         apart = top - low
-        first, full = fall(a + b)
-        walled = np.clip((apart - first) / (full - first), 0, 1) * np.clip((NARROW - a - b) / 3, 0, 1)
         # Only where the land is cut too
         away, rails = self.nearest(p)
-        walled *= self.fine(p) * np.clip((WALLED - away) / 10, 0, 1)
-        there = np.flatnonzero(walled > 0)
-        for pair in np.unique(np.column_stack([high, deep])[there], axis=0):
-            if met := self.joint(*pair.tolist()):
-                k = there[(high[there] == pair[0]) & (deep[there] == pair[1])]
-                walled[k] *= np.clip((np.sqrt(((p[k][:, None] - met[0]) ** 2).sum(2)).min(1) - met[1]) / 6, 0, 1)
-        other = (top[i] - level if upper else level - low[i]) / np.maximum(apart[i], 0.01)
+        free = self.fine(p) * np.clip((WALLED - away) / 10, 0, 1)
         # In powers, as the weight of the nearer one is a hundred times that of the other.
-        weight = weight * 1e-4 ** (walled[i] * np.clip(2 * other, 0, 1)) + 1e-9
+        if upper:
+            part = self.wall(p[i], high[i], j, np.abs(level - top[i]), beyond + a[i], free[i], self.keeps_itself(points[i], j))
+        else:
+            part = self.wall(p, high, deep, apart, a + b, free)[i] * np.clip(2 * (level - low[i]) / np.maximum(apart[i], 0.01), 0, 1)
+        weight = weight * 1e-4 ** part + 1e-9
         total, own, least = np.zeros(len(p)), np.zeros(len(p)), np.full(len(p), np.inf)
         np.add.at(total, i, weight)
         np.add.at(own, i, weight * level)

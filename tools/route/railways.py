@@ -306,7 +306,7 @@ def roofs(mouths, ground):
         for v in np.arange(0, 250, 5.0):
             p = first + way * v
             edges = np.array([p + across * a, p + across * b])
-            beside = np.array([p + across * (a + 3), p + across * (b - 3)])
+            beside = np.vstack([[p + across * (a + 3), p + across * (b - 3)], *[[p + across * o] for o in np.arange(b, a, 2.5)]])
             top, land = rail - SLOPE * v + ROOF, ground(*beside.T)
             # It ends before it dips into the land: where that is uneven, the edge between the two was ragged (#318).
             if v >= INSIDE and top < land.max() + 0.05:

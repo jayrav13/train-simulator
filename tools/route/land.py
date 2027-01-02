@@ -53,6 +53,7 @@ EASED = (2.0, 3.0)  # between two streets kept high side by side no wall can sta
 LOW = (0.15, 0.3)  # and the same right beside a track, where a low wall would stop and begin again otherwise, m
 FALL = 0.3  # and for one to begin between two streets that lie side by side: if lower, streets that meet got bumps and torn walls, m
 TIPPED = 60.0  # so close to a track, m
+SHORTEST = 20.0  # a bridge that is shorter ends at the next one, and its far end stands on the land that the wall would take away, m
 SLACK = 0.3  # the outline that the wall stands on is made simpler, so a place below it can lie this far behind, m: as high as the street, it was the tip of a cone
 AHEAD = 5.0  # its foot is as low as the land so far on, m
 SHEER_END = 2.5  # a street that ends at a bridge so far above the land below that has a wall across its end, m
@@ -481,7 +482,7 @@ class Beds:
         pieces, half, where, self.of, self.about, self.shared, self.tips = [], [], [], [], [], {}, {}
         # Which way bridges lead on from the nodes at their ends
         carried = {w["nodes"][end]: unit(g[other] - g[end]) for w in ways if w["type"] == "way" and len(w["geometry"]) > 1 and w["tags"].get("bridge", "no") != "no" and w["tags"].get("highway") in streets.CLASS
-                   for g in [geometry(w)] for end, other in ((0, 1), (-1, -2))}
+                   for g in [geometry(w)] if LineString(g).length > SHORTEST for end, other in ((0, 1), (-1, -2))}
         for w, g, _ in own:
             for k, n in enumerate(w["nodes"]):
                 # Another street goes on there too, or passes.
@@ -540,9 +541,10 @@ class Beds:
             self.shared[pair] = (self.at[both], self.half[i] + self.half[j] + 3) if both else None
         return self.shared[pair]
 
-    def abrupt(self, natural, tracks):
+    def abrupt(self, natural, tracks, taken):
         """The last metres of streets that go on as a bridge, where the land below that is much lower. The bed of the street would run out below the bridge
-        as a cone of land behind its piers (#318): it ends there instead, with a wall across."""
+        as a cone of land behind its piers (#318): it ends there instead, with a wall across. Not where
+        much of that is `taken` by a track, which would be left without a wall."""
         out, self.natural = [], natural
         for i in list(self.tips):
             kept = []
@@ -553,9 +555,12 @@ class Beds:
                     continue
                 # The paint of the street ends a little further on than its line. The end wall of the bridge stands there.
                 a = a + way * 0.6
-                kept.append((a, way))
                 more = side * (1 + VERGE / self.half[i])
-                out.append((i, Polygon([a + more, a - more, a - way * 6 - more, a - way * 6 + more])))
+                last = Polygon([a + more, a - more, a - way * 6 - more, a - way * 6 + more])
+                if last.intersection(taken).area > 0.3 * last.area:
+                    continue
+                kept.append((a, way))
+                out.append((i, last))
             self.tips[i] = kept
         self.tips = {i: some for i, some in self.tips.items() if some}
         return out
@@ -639,7 +644,7 @@ class Beds:
             kept.setdefault(i, []).append(own)
             out.append(own.difference(unary_union([*lower.get(i, []), *level[np.sort(near.query(own))]])))
         taken = unary_union([line.buffer(ROOM) for line in lines] + [c.buffer(BANK) for c in crossed])
-        for i, tip in self.abrupt(natural, tracks) if natural else ():
+        for i, tip in self.abrupt(natural, tracks, taken) if natural else ():
             kept.setdefault(i, []).append(tip)
             out.append(tip.difference(taken))
         if kept:

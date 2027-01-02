@@ -90,14 +90,14 @@ function floor(kit: Kit, look: Look, a: P, b: P, half: number, deep = 0.34) {
 
 const [HIGH, RISE] = [2.3, 0.72];
 /** A covered way with all of this, with posts down to the land where it hangs over it */
-function covered(kit: Kit, look: Look, { at, half }: Walk, land: number, open: [boolean, boolean] = [false, true]) {
+function covered(kit: Kit, look: Look, { at, half }: Walk, land: number, open: [boolean, boolean] = [false, true], [high, rise] = [HIGH, RISE]) {
   at.slice(1).forEach((b, i) => {
     const a = at[i];
     floor(kit, look, a, b, half);
-    sides(kit, look, a, b, half, HIGH);
-    vault(kit, look, a, b, half, HIGH, RISE);
-    if (i === 0 && open[0]) lip(kit, look, a, b, half, HIGH, RISE, -1);
-    if (i === at.length - 2 && open[1]) lip(kit, look, a, b, half, HIGH, RISE, 1);
+    sides(kit, look, a, b, half, high);
+    vault(kit, look, a, b, half, high, rise);
+    if (i === 0 && open[0]) lip(kit, look, a, b, half, high, rise, -1);
+    if (i === at.length - 2 && open[1]) lip(kit, look, a, b, half, high, rise, 1);
   });
   // Posts of steel below the landings.
   for (const p of at.slice(1, -1)) for (const s of [half, -half]) {
@@ -119,7 +119,7 @@ export function* stairs(site: Site, look: Look): Making {
   close(kit, look, [down - half, middle, half1], [along[0], middle, half1], half, HIGH, RISE);
   frame(kit, look, [[down - half, middle - half, half1], [along[0], middle - half, half1]], [0.12, 0.9, 1.6, HIGH], 2, look.glass, { thick: 0.085 });
   frame(kit, look, [[down - half, first[1], half1], [down - half, middle - half, half1]], [0.12, 0.9, 1.6, HIGH], 2, look.glass, { thick: 0.085 });
-  covered(kit, look, { at: [[along[0], middle, half1], [along[1], middle, half2], [to, middle, half2]], half }, FOOT, [false, false]);
+  covered(kit, look, { at: [[along[0], middle, half1], [along[1], middle, half2], [to, middle, half2]], half }, FOOT, [false, false], [1.95, 0.3]);
   for (const u of [down - half, along[1], 127.5, to - 0.2]) for (const o of [middle - half, middle + half]) kit.box(look.plain, [u - 0.1, u + 0.1], [o - 0.1, o + 0.1], [FOOT - 0.3, half2 - 0.2], HUE.steel);
   covered(kit, look, { at: [[at, last[0], half2], [at, last[1], foot]], half: 1.5 }, FOOT);
   yield;

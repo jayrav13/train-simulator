@@ -65,14 +65,14 @@ export const POLE = { out: 2.72, high: 20.5, half: 0.15, yellow: TOP + 3.25, arm
 /** Flat, towards the bus stands: the land at the foot of the bank */
 export const FOOT = -6.15;
 
-/** The covered stairs: along, half the width, and how they go down: how far out, and how high. The first is the edge of the platform */
+/** The covered stairs: along, half the width, and how they go down: how far out, and how high. The first is the edge of the platform; the landings lie just above the bank as the game has it */
 export const STAIRS: { u: number; half: number; path: Flat[] }[] = [
-  { u: 7, half: 1.15, path: [[-6.2, TOP], [-10.1, -0.95], [-11.8, -0.95], [-15.8, -3.2], [-18.4, -3.2], [-23.7, -6.15]] },
-  { u: 82.25, half: 1.15, path: [[-6.2, TOP], [-10.2, -0.95], [-12, -0.95], [-15.7, -3.2], [-18.2, -3.2], [-23.2, -5.45]] },
-  { u: 193, half: 1.25, path: [[-6.2, TOP], [-10.4, -0.95], [-12, -0.95], [-16, -3.1], [-18, -3.1], [-22.7, -5.5]] },
+  { u: 7, half: 1.15, path: [[-6.2, TOP], [-10.1, -0.85], [-11.8, -0.85], [-15.8, -2.75], [-18.4, -2.75], [-23.7, -6.1]] },
+  { u: 82.25, half: 1.15, path: [[-6.2, TOP], [-10.2, -0.72], [-12, -0.72], [-15.7, -2.45], [-18.2, -2.45], [-23.2, -5.4]] },
+  { u: 193, half: 1.25, path: [[-6.2, TOP], [-10.4, -0.9], [-12, -0.9], [-16, -3.1], [-18, -3.1], [-22.7, -5.5]] },
 ];
-/** The stair beside the clock tower goes down, along the platform, and down again */
-export const TURN = { down: 114.6, half: 1.5, first: [-6.2, -10.5] as Flat, half1: -1.2, along: [116.4, 119.9] as Flat, middle: -12, half2: -3.1, to: 133, last: [-13.6, -19.3] as Flat, at: 131.35, foot: -5.65 };
+/** The stair beside the clock tower goes down, along the platform, and down again. In the middle it passes below the bridge to the lift, so its roof is lower there */
+export const TURN = { down: 114.6, half: 1.5, first: [-6.2, -10.5] as Flat, half1: -1.05, along: [116.4, 119.9] as Flat, middle: -12, half2: -1.45, to: 133, last: [-13.6, -19.3] as Flat, at: 131.35, foot: -5.65 };
 
 /** The long bridge to the west garage: the middle of its ends, half the width, and its floor there */
 export const BRIDGE = { from: [95.6, -6.3] as Flat, to: [93.6, -49.8] as Flat, half: 1.75, floor: [TOP, 0.05] as Flat, posts: [-34.6, -46.5] };

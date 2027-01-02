@@ -18,6 +18,13 @@ export function needsReverse({ trip: { open }, next, doors, train, score }: Pick
   return train.front - next.mark > SCORE.stopNone;
 }
 
+/** The signal at stop that the train stands waiting at, if any. One behind a mark that it has yet to reach holds nobody up; at the end of the line the mark is that signal. */
+export function waitsAt({ trip: { open }, next, train, signals }: Pick<Simulation, 'next' | 'train'> & { trip: { open: boolean }; signals: Pick<Simulation['signals'], 'nextStop'> }) {
+  const held = Math.abs(train.speed) < 0.05 ? signals.nextStop(train.front) : undefined;
+  if (!held || held.s - train.front >= 60) return null;
+  return next.mark - train.front > zoneOf(open) && held.s > next.mark ? null : held;
+}
+
 /** Moving up to the mark is worth speaking of from this many points for that stop */
 const WORTH = 3;
 
@@ -52,8 +59,8 @@ export function heading(sim: Seen): Heading {
   const there = canFinish || (far <= zoneOf(open) && !stopped && Math.abs(train.speed) < CREEP);
   const unseen = there && score?.near === false;
   const finish = lastCall ? 'Full brake to finish here' : 'Full brake to open the doors';
-  // Further away than this, it is probably waiting at a signal.
-  const short = stopped && far > zoneOf(open) && far < 200 ? `Too far to ${lastCall ? 'finish' : 'open the doors'}: move up to the mark` : '';
+  // Further away than this, it probably stands there to look around. In Career `Coach` says how to go on, at any distance.
+  const short = open && stopped && far > zoneOf(open) && far < 200 && (sim.signals?.nextStop(train.front)?.s ?? Infinity) > next.mark ? 'Too far to open the doors: move up to the mark' : '';
   if (left >= 0) {
     const more = there ? rollUp(sim) : '';
     return { away, place: `to ${next.name}`, hint: unseen ? null : more ? `${more}, or ${finish.toLowerCase()}` : there ? finish : short };

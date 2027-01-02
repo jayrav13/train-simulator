@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { CONTACT } from '../src/render/catenary';
 import { REGIONS } from '../src/regions';
-import { polesOf, wayOf } from '../src/route-file';
+import { polesOf, railed, wayOf } from '../src/route-file';
 import { walk } from '../src/render/streets';
 import { TREE_FIELDS, type Square } from '../src/render/world-file';
 import { readRegion } from './world';
@@ -17,13 +17,13 @@ describe.each(REGIONS)('$name', ({ id }) => {
     ...line, decks: all('decks'), crossings: all('crossings'), platforms: all('platforms'), fences: all('fences'), blocks: all('blocks'),
   };
 
-  /** Track points by 20 m square, for quick lookups. */
-  const patches = new Map<string, [number, number, number][]>();
+  /** Track points by 20 m square, for quick lookups, and the gauge of those that belong to another railway. */
+  const patches = new Map<string, [number, number, number, number | undefined][]>();
   for (const t of [...Object.values(file.tracks), ...scenery.sides]) {
     for (let i = 1; i < t.x.length; i++) {
       if (buried(t.x[i], t.y[i])) continue;
       for (let w = 0; w < 1; w += 0.1) {
-        const p: [number, number, number] = [t.x[i - 1] + (t.x[i] - t.x[i - 1]) * w, t.y[i - 1] + (t.y[i] - t.y[i - 1]) * w, t.z[i]];
+        const p: [number, number, number, number | undefined] = [t.x[i - 1] + (t.x[i] - t.x[i - 1]) * w, t.y[i - 1] + (t.y[i] - t.y[i - 1]) * w, t.z[i], 'gauge' in t ? t.gauge : undefined];
         const key = `${Math.floor(p[0] / 20)},${Math.floor(p[1] / 20)}`;
         if (!patches.has(key)) patches.set(key, []);
         patches.get(key)!.push(p);
@@ -32,16 +32,16 @@ describe.each(REGIONS)('$name', ({ id }) => {
   }
   /** Distance to the nearest track centre, up to about 20 m, and the rail height there. */
   function nearest(x: number, y: number) {
-    let [distance, rail] = [Infinity, 0];
+    let [distance, rail, gauge]: [number, number, number | undefined] = [Infinity, 0, undefined];
     for (let a = -1; a <= 1; a++) {
       for (let b = -1; b <= 1; b++) {
         for (const p of patches.get(`${Math.floor(x / 20) + a},${Math.floor(y / 20) + b}`) ?? []) {
           const d = Math.hypot(p[0] - x, p[1] - y);
-          if (d < distance) [distance, rail] = [d, p[2]];
+          if (d < distance) [distance, rail, gauge] = [d, p[2], p[3]];
         }
       }
     }
-    return { distance, rail };
+    return { distance, rail, gauge };
   }
   const { chunk, cells, keys } = file.terrain;
   const slots = new Map(keys.map((k, i) => [k.join('_'), cells[i]]));
@@ -147,7 +147,7 @@ describe.each(REGIONS)('$name', ({ id }) => {
     it('road decks pass well above every track', () => {
       let crossings = 0;
       for (const d of scenery.decks) {
-        if (d.kind === 'rail') continue;
+        if (railed(d)) continue;
         for (let i = 1; i < d.sections.length; i++) {
           const [a, b] = [d.sections[i - 1], d.sections[i]];
           for (let u = 0; u < 1; u += 0.1) {
@@ -310,7 +310,9 @@ describe.each(REGIONS)('$name', ({ id }) => {
     it('platforms follow their track up and down', () => {
       for (const p of scenery.platforms) {
         for (const [x, y, z] of [...p.p.map(([x, y], i) => [x, y, p.wall[i][0]]), ...p.top.flat()]) {
-          const { distance, rail } = nearest(x, y);
+          const { distance, rail, gauge } = nearest(x, y);
+          // One between our track and that of another railway follows ours.
+          if (gauge && p.high === undefined) continue;
           // Other tracks can pass far below.
           if (distance < 2.5 && z - rail < 4) expect(Math.abs(z - rail), `${p.name} at ${x}, ${y}`).toBeLessThan(0.1);
         }
@@ -344,8 +346,12 @@ describe.each(REGIONS)('$name', ({ id }) => {
             gap = Math.min(gap, Math.hypot(o.x[i - 1] + dx * u - t.x[end], o.y[i - 1] + dy * u - t.y[end]));
           }
         }
+        // Out of sight, below the roof of a tunnel
+        if (t.gauge && squares.some((s) => s.lids?.some((l) => l.slice(1, 6).some(([lx, ly, rx, ry]) => Math.hypot((lx + rx) / 2 - t.x[end], (ly + ry) / 2 - t.y[end]) < Math.hypot(lx - rx, ly - ry) / 2 + 3)))) continue;
         // Either joined, or a real end standing clear. Tracks also stop where the modelled line does.
-        const edge = Object.values(file.tracks).some((m) => [0, m.x.length - 1].some((k) => Math.hypot(m.x[k] - t.x[end], m.y[k] - t.y[end]) < 150));
+        const edge = Object.values(file.tracks).some((m) => [0, m.x.length - 1].some((k) => Math.hypot(m.x[k] - t.x[end], m.y[k] - t.y[end]) < 150))
+          // and those of another railway where nobody can make them out.
+          || (t.gauge !== undefined && Object.values(file.tracks).every((m) => m.x.every((x, k) => Math.hypot(x - t.x[end], m.y[k] - t.y[end]) > 350)));
         if (!edge) expect(gap < 0.3 || gap > 2.1 || (line.hall !== undefined && buried(t.x[end], t.y[end])), `${gap.toFixed(2)} m at ${t.x[end]}, ${t.y[end]}`).toBe(true);
       }
       for (let i = 2; i <= last; i++) {

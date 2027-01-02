@@ -6,6 +6,10 @@ export interface Rails { x: number[]; y: number[]; z: number[] }
 export interface Side extends Rails {
   /** Whether the track really ends at its first and last point, where it gets buffers. Left out if neither does */
   stop?: [0 | 1, 0 | 1];
+  /** Of another railway, such as a subway beside the line: between its rails, m. Left out where it is that of our own tracks */
+  gauge?: number;
+  /** Where it has a third rail: from and to along it, m, and 1 if that is on its left or -1 on its right */
+  third?: [from: number, to: number, side: 1 | -1][];
 }
 export interface TrackFile extends Rails {
   grade: number[]; curvature: number[];
@@ -88,6 +92,11 @@ export interface SquareFile {
   blocks: [x: number, y: number, angle: number, thick: number, across: number, bottom: number, top: number, columns?: 0 | 1, mast?: number][];
   /** Arches and lift spans that the line runs through; only squares that have any list them */
   steel?: Steel[];
+  /** Roofs over the tunnels of other railways, from the mouth inwards to where the land covers them: left x, y, right x, y, top and the
+   *  foot of its walls, every few metres. Only squares that have any list them, and the next */
+  lids?: Lid[];
+  /** Low walls beside the tracks of other railways: x, y, foot and top */
+  barriers?: [x: number, y: number, foot: number, top: number][][];
   /** Roads and paths across the rails. `gates` are the lowered arms, each [x, y, angle, length, height] from its post;
    *  `tracks` the pieces of track that lie in it, along the middle at the height of the rails. */
   crossings: (Deck & { tracks: [x: number, y: number, z: number][][]; gates: [x: number, y: number, angle: number, length: number, z: number][] })[];
@@ -116,6 +125,7 @@ export interface SquareFile {
   /** `low` is the lowest ground under a tree. Each chunk: x, y and number of trees. */
   trees: { low: number; chunks: [number, number, number][] };
 }
+export type Lid = [leftX: number, leftY: number, rightX: number, rightY: number, top: number, foot: number][];
 export interface Steel {
   kind: 'arch' | 'lift';
   /** Where the span begins and ends, at the height of the rails */
@@ -148,6 +158,8 @@ export interface Platform {
   /** At each point of the outline: height of the rails beside it, and of the foot of the platform's wall */
   wall: [number, number][];
   name: string;
+  /** Above the rails, m, at a railway whose platforms are not as high as those of the line */
+  high?: number;
   /** The surface and the warning strips, cut into short pieces as they follow the track up and down: x, y and height of the rails */
   top: [number, number, number][][];
   strip: [number, number, number][][];
@@ -193,7 +205,8 @@ export interface Tunnel {
   shut?: 0 | 1;
 }
 export interface Deck {
-  kind: 'road' | 'foot' | 'ramp' | 'rail';
+  /** A `viaduct` carries a track of another railway, and is of concrete */
+  kind: 'road' | 'foot' | 'ramp' | 'rail' | 'viaduct';
   depth: number;
   /** Left x, y, right x, y, top height */
   sections: [number, number, number, number, number][];
@@ -262,3 +275,6 @@ export function directionOf(f: RouteFile, { from, to }: { from: string; to: stri
   if (a < 0 || b < 0 || a === b) throw new Error(`No trip from ${from} to ${to}`);
   return b > a ? 'north' : 'south';
 }
+
+/** Whether a deck carries tracks, of the line or of another railway, rather than a road or a path */
+export const railed = ({ kind }: { kind?: Deck['kind'] }) => kind === 'rail' || kind === 'viaduct';

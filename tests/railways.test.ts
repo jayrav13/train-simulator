@@ -65,19 +65,25 @@ describe('roofs of tunnels and low walls', () => {
   const built = (square: Partial<Square>) => [...make(square as Square)].filter((m): m is THREE.Mesh<THREE.BufferGeometry> => m instanceof THREE.Mesh);
   const hits = (meshes: THREE.Mesh[], eye: [number, number, number], way: [number, number, number]) => {
     for (const m of meshes) m.updateMatrixWorld(true);
-    return new THREE.Raycaster(new THREE.Vector3(...eye), new THREE.Vector3(...way)).intersectObjects(meshes)[0];
+    // One looks through the veils that make it dark inside.
+    const firm = meshes.filter((m) => !(m.material as THREE.Material).transparent);
+    return new THREE.Raycaster(new THREE.Vector3(...eye), new THREE.Vector3(...way)).intersectObjects(firm)[0];
   };
   // 10 m wide, 40 m long to the north, and 5 m high where it begins
   const lid = Array.from({ length: 9 }, (_, i): [number, number, number, number, number, number] => [-5, i * 5, 5, i * 5, 5 - i * 0.2, -1]);
 
-  it('shut from above and from the sides, and dark where the trains go in', () => {
+  it('shut from above and from the sides, with a frame around the way in, and darker from metre to metre behind it', () => {
     const meshes = built({ lids: [lid] });
     expect(hits(meshes, [0, 30, -20], [0, -1, 0]).point.y).toBeCloseTo(4.2, 1);
     expect(hits(meshes, [30, 1, -20], [-1, 0, 0]).point.x).toBeCloseTo(5, 1);
     expect(hits(meshes, [-30, 1, -20], [1, 0, 0]).point.x).toBeCloseTo(-5, 1);
     // From before the mouth one looks 15 m in.
     expect(hits(meshes, [0, 2, 10], [0, 0, -1]).point.z).toBeCloseTo(-15, 1);
-    expect(hits(meshes, [0, 4.8, 10], [0, 0, -1]).point.z).toBeCloseTo(0, 1);
+    for (const eye of [[0, 4.8, 10], [4.7, 2, 10], [-4.7, 2, 10]] as [number, number, number][]) expect(hits(meshes, eye, [0, 0, -1]).point.z).toBeCloseTo(0.3, 1);
+    const veils = meshes.filter((m) => (m.material as THREE.Material).transparent);
+    expect(veils).toHaveLength(1);
+    veils[0].updateMatrixWorld(true);
+    expect(new THREE.Raycaster(new THREE.Vector3(0, 2, 10), new THREE.Vector3(0, 0, -1)).intersectObjects(veils).length).toBeGreaterThan(10);
   });
 
   it('a wall is as high as the file says, on both sides', () => {

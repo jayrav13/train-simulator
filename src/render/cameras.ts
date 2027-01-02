@@ -4,7 +4,7 @@ import { Look, type Limits } from './cab/look';
 import { closest, EYE, SIGHT } from './cab/plan';
 import { place as inCab } from './cab/shape';
 import { ease } from './ease';
-import { clearOrbit, clearWires, lens, LESS, orbitPlace, runsThrough, screenedAt, sees, shows, trackside, WALLED, walledAt, type Beam, type Offset, type Orbit, type Place, type Room, type Sight, type Spot } from './sight';
+import { barred, barsNear, clearOrbit, clearWires, lens, LESS, orbitPlace, poleBefore, runsThrough, screenedAt, sees, shows, trackside, WALLED, walledAt, type Beam, type Offset, type Orbit, type Place, type Room, type Sight, type Spot } from './sight';
 import type { TrainView } from './train-view';
 
 /** Nothing closer to the camera than this is drawn, m. The less, the worse far things are told apart. */
@@ -30,13 +30,17 @@ const HIGH = 17.5;
 const [FORESEEN, LASTS, BACK] = [2, 0.5, 3];
 /** Roofs over platforms count from when the train is this slow, as it stops there, until it is this fast again. For one that only passes, and on the way in, the view would swing round and back at every station, m/s */
 const [HALT, AWAY] = [3, 12];
+/** Buildings close to the camera may take up this share of its picture beside a standing train. If it is more, and on the other side of the train it is less by `GAIN`, the view is from there, unless poles and beams of the wires take up more than `BARS` of it */
+const [COVERED, GAIN, BARS] = [0.14, 0.08, 0.01];
 /** How far up a view may be, rad, and how far away, m, on which horizon.py depends too */
 export const [PITCH, DISTANCE]: [number, number][] = [[0.03, 1.5], [12, 600]];
 /** The most of a turn around the train it makes for at once, which keeps a turn to the other side slow, rad */
 const WIDE = 0.8;
 
-/** A place for camera 3 that is far ahead from the start is kept until the train has moved on by this, m */
+/** A place for camera 3 that is far ahead from the start is kept until the train has moved on by this, and so is the side of camera 1 that was chosen for a roof, m */
 const AGAIN = 50;
+/** Where no other side was chosen, it is asked again at a stand this far from the last, as a train that stopped short rolls up to the mark, m */
+const ROLLED = 3;
 /** A train slower than this stands, m/s */
 const STILL = 0.05;
 /** A train has stood for this long before the view moves aside for the wires, s, and how quickly it does, per second */
@@ -102,6 +106,12 @@ export class Cameras {
   private changeAt = Infinity;
   /** Whether the roofs over platforms count as in the way */
   private roofs = false;
+  /** Whether the view of a standing train is from its other side, as a roof fills the picture on the player's; nothing before that was asked. Once the train moves it can only become false */
+  private other: boolean | null = null;
+  /** Whether the view in use is that one */
+  private round = false;
+  /** Where the train stood then, east and north */
+  private seenAt: [number, number] = [0, 0];
   private last = 0;
   /** Take the first view of a trip at once */
   private fresh = true;
@@ -177,6 +187,12 @@ export class Cameras {
   /** The player moved the view: follow at once, unless it is being held clear of something. `change` says to where from the view that is theirs then. */
   private turn(change: (from: Orbit) => Partial<Orbit>) {
     this.mine = true;
+    if (this.round) {
+      // On the other side because of a roof, it goes on from there, and not from over that roof.
+      Object.assign(this.wanted, this.shown);
+      this.target = this.wanted;
+      this.round = false;
+    }
     if (this.target === this.wanted) {
       // What is now seen is what the player turns on from. Another view goes back slowly to where it was.
       for (const k of PARTS) {
@@ -238,11 +254,36 @@ export class Cameras {
     return seen;
   }
 
+  /** Whether a building close to the camera takes up too much of its picture at one place, and the other is clearly better */
+  private roofed(sight: Sight, focus: Place, here: Place, there: Place): boolean {
+    const { aspect } = this.camera;
+    const now = sight.covered(here, focus, aspect);
+    if (now <= COVERED || sight.covered(there, focus, aspect, true) >= now - GAIN) return false;
+    // Not behind the wires instead
+    return !poleBefore(this.poles, focus, there) && barred(barsNear(this.bars, there), there, focus, aspect) < BARS;
+  }
+
   /** Keep the locomotive in sight. Waits a moment, so passing under something at speed does not jolt the view. */
   private chase(focus: Place, behind: [number, number], ahead: number, speed: number, dt: number, now: number): Orbit {
     const pace = Math.abs(speed);
     if (this.fresh || pace < HALT || pace > AWAY) this.roofs = pace < HALT;
-    const best = this.wanted.distance > FAR || !this.sight ? this.wanted : clearOrbit(this.sight, focus, behind, this.wanted, false, ahead, this.changeAt && this.target !== this.wanted ? this.target : undefined, this.roofs);
+    let best = this.wanted.distance > FAR || !this.sight ? this.wanted : clearOrbit(this.sight, focus, behind, this.wanted, false, ahead, this.changeAt && this.target !== this.wanted ? this.target : undefined, this.roofs);
+    const moved = Math.hypot(focus[0] - this.seenAt[0], focus[1] - this.seenAt[1]);
+    if (this.fresh || this.mine || pace > AWAY || (pace < STILL && moved > (this.other ? AGAIN : ROLLED))) this.other = null;
+    let across: Orbit | null = null;
+    // Low under a bridge the view is not above a roof. That is known from the picture before.
+    if (this.sight && !this.mine && this.wanted.distance <= FAR && best.yaw * this.wanted.yaw > 0 && (this.other ?? (pace < STILL && this.low < HALF_DOWN))) {
+      const view = { ...best, yaw: -best.yaw };
+      const free = shows(this.sight.around(focus, best.distance + Math.abs(ahead) + 20, false), focus, behind, view, ahead);
+      // Once at each stand, as moving on by a little changes what the picture shows.
+      if (this.other === null) {
+        this.seenAt = [focus[0], focus[1]];
+        this.other = free && this.roofed(this.sight, focus, this.rest(focus, behind, best), this.rest(focus, behind, view));
+      }
+      // Something is in the way there as the train leaves: back, and not to and fro.
+      else if (!free) this.other = false;
+      if (this.other) best = across = view;
+    }
     const same = (Object.keys(best) as (keyof Orbit)[]).every((k) => best[k] === this.target[k]);
     if (same) this.changeAt = Infinity;
     else {
@@ -252,6 +293,7 @@ export class Cameras {
     }
     if (now >= this.changeAt || this.fresh) {
       this.target = best;
+      this.round = best === across;
       this.changeAt = Infinity;
     }
     if (this.fresh) { Object.assign(this.shown, this.target); Object.assign(this.turning, { yaw: 0, pitch: 0, distance: 0 }); }
@@ -451,8 +493,10 @@ export class Cameras {
       const behind: [number, number] = [-heading.x / flat, heading.z / flat];
       const speed = train.speed * rate;
       const stands = Math.abs(train.speed) < STILL;
+      // How far down it is for a bridge is not known yet in the first picture.
+      if (this.fresh && stands) this.duck(focus, behind, this.wanted, train, 0, 0);
       const orbit = this.chase(focus, behind, speed * FORESEEN, train.speed, dt, now);
-      // How far to move for the wires depends on how far down it is for a bridge, which in the first picture is not known yet.
+      // How far to move for the wires depends on that, too, for the view that was chosen.
       if (this.fresh && stands) this.duck(focus, behind, orbit, train, 0, 0);
       const [x, y, z] = this.duck(focus, behind, this.wires(focus, behind, orbit, Math.abs(train.speed), dt, now), train, train.speed * SOON, dt * rate);
       this.fresh = false;

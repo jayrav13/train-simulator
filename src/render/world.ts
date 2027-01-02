@@ -126,7 +126,7 @@ export class World {
     const { square: size, squares } = file.world;
     const [stops, houses, bores] = [platforms(file), buildings(ground), tunnels(line.tunnels)];
     const makers = [
-      markings(file), cars(file), bridges(), walls(file), trackside(), steel(), bores, stops, fences, houses, (s: Square) => trees.make(s),
+      markings(file), cars(file), bridges(file), walls(file), trackside(), steel(), bores, stops, fences, houses, (s: Square) => trees.make(s),
       ...special.flatMap((l) => l.ground ?? []),
     ];
     this.sections = new Sections([

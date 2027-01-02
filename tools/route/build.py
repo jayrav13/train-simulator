@@ -43,6 +43,7 @@ from work import spread, stage
 
 STEP = 5.0  # track sample spacing
 MAX_GRADE = 0.025
+EASE_OWN = 150.0  # over which a main track comes to a height of its own, and back to that of the others, m
 SIDE_REACH = 120.0  # side tracks are drawn this far from the main ones
 KNOWN = 60.0  # every track this close to the line is in the map data, as `MORE` in fetch.py asks for it
 MAX_SHIFT = 1.5  # furthest the smoothed track may move from the OSM line
@@ -322,6 +323,7 @@ def side_tracks(ways, mains, dem, main_z, ref):
         for a, b in zip(w["nodes"], w["nodes"][1:]):
             meets.setdefault(a, set()).add(b)
             meets.setdefault(b, set()).add(a)
+    rise = np.abs(np.concatenate([t.get("rise", np.zeros(len(t["q"]))) for t in mains]))
     used = {e for t in mains for e in t["edges"]}
     main_nodes = [{n for e in t["edges"] for n in e} for t in mains]
     found = [c for c in chains(ways, used) if chainage(c[1])[-1] > 4]
@@ -424,6 +426,8 @@ def side_tracks(ways, mains, dem, main_z, ref):
             return np.zeros(b - a)
         off = gaussian_filter(np.interp(at, at[known], off[known]), 3, mode="nearest")
         u = np.clip((np.abs(off) - LEVEL[0]) / (LEVEL[1] - LEVEL[0]), 0, 1)
+        # Beside a main track on a level of its own nothing says that they are at one height.
+        u = np.maximum(u, np.clip(rise[i[a:b]] / LEVEL[0], 0, 1))
         return off * u * u * (3 - 2 * u)
 
     for (nodes, pts, both), curve in zip(found, curves):
@@ -809,6 +813,30 @@ def profile(q, away, dem):
     z = np.interp(s, at, up)
     spline = make_smoothing_spline(s, z, lam=3e6)
     return spline(s), spline.derivative()(s), z
+
+
+def own_heights(tracks, paths, dem):
+    """Main tracks that lie on a level of their own for a while, such as on a flyover (`ownHeight`): there they get a profile from the
+    survey, and so does a path that runs on them. Everywhere else they keep the one that all of them share, to the last digit."""
+    for name, ends in CONF.get("ownHeight", {}).items():
+        t = tracks[name]
+        s = np.arange(len(t["q"])) * STEP
+        a, b = sorted(nearest_s(t["q"], project(*zip(*ends)))[:, 0])
+        rails, slope, _ = profile(t["q"], t["bridge"] | t["tunnel"], dem)
+        u = np.clip(np.minimum(s - a, b - s) / EASE_OWN, 0, 1)
+        w, turn = u * u * (3 - 2 * u), 6 * u * (1 - u) / EASE_OWN * np.where(s - a < b - s, 1, -1)
+        off = rails - t["z"]
+        t["own"], t["rise"] = w > 0, w * off
+        t["z"], t["grade"] = t["z"] + w * off, t["grade"] + w * (slope - t["grade"]) + turn * off
+        print(f"track {name}: a height of its own from {a:.0f} to {b:.0f} m along it, up to {np.abs(w * off).max():.1f} m from the others, "
+              f"grade {t['grade'][t['own']].min():.2%} to {t['grade'][t['own']].max():.2%}")
+        for p in paths.values():
+            at, far = nearest_s(t["q"], p["q"]).T
+            on = (at > a) & (at < b) & (far < 1)
+            p["own"] = p.get("own", np.zeros(len(on), bool)) | on
+            p["rise"] = np.where(on, np.interp(at, s, t["rise"]), p.get("rise", 0))
+            for k in ("z", "grade"):
+                p[k] = np.where(on, np.interp(at, s, t[k]), p[k])
 
 
 def place_of(tags):
@@ -1267,10 +1295,12 @@ def main():
         t["z"], t["grade"] = zref[i], gref[i]
         # The map may have one track enter a tunnel before the other. They share one mouth, straight across.
         t["tunnel"], t["hall"] = ref["tunnel"][i], wide[i]
+    own_heights(tracks, paths, dem)
     print(f"max grade {np.abs(gref).max():.2%}, profile vs DEM: median {np.median(np.abs(zref - zraw)):.2f} m, "
           f"max {np.abs(zref - zraw).max():.2f} m, z {zref.min():.1f} to {zref.max():.1f}")
-    if np.abs(gref).max() > MAX_GRADE:
-        errors.append(f"grade {np.abs(gref).max():.2%}")
+    steepest = max(np.abs(t["grade"]).max() for t in [*tracks.values(), *paths.values()])
+    if steepest > MAX_GRADE:
+        errors.append(f"grade {steepest:.2%}")
 
     stage("map data, main tracks and their heights")
     sides = []
@@ -1701,7 +1731,7 @@ def main():
     low = unary_union([over, *scenery.low_over(road_decks, tree, all_z, 10.5)]) if conf["look"].get("wires") == "modern" else structures
     # Paths have wires of their own where they leave the tracks.
     wired = {**tracks, **paths}
-    masts, hung, ended = scenery.supports(ref, wired, low, [*near_line, *piers, *crossed], shapes, lines, STEP, conf.get("wireReach", 15), road_decks, hall, steel, halls, conf.get("longBridge", 200), piers)
+    masts, hung, ended, tilted, parted_from = scenery.supports(ref, wired, low, [*near_line, *piers, *crossed], shapes, lines, STEP, conf.get("wireReach", 15), road_decks, hall, steel, halls, conf.get("longBridge", 200), piers)
     rail_blocks += scenery.crossbeams(masts, hung, ref, STEP, conf.get("longBridge", 200))
     bare = scenery.bare(masts, wired, tracks, ended, {k: project([v], [next(iter(stops.values()))[1]])[0, 1] for k, v in conf.get("unwired", {}).items()})
     stage("supports of wires")
@@ -1716,7 +1746,8 @@ def main():
         s = np.array(deck["sections"])
         middle = (s[:, :2] + s[:, 2:4]) / 2
         return lambda p: float(s[np.hypot(*(middle - p).T).argmin(), 4])
-    posts = [Point(m[1] - m[4] * o, m[2] + m[3] * o).buffer(0.5) for m in masts for o in m[6:8]]
+    poles = scenery.poles(masts, tilted, parted_from)
+    posts = [Point(m[1] - m[4] * o, m[2] + m[3] * o).buffer(0.5) for m in poles for o in m[6:8]]
     # What stands over the line is no obstacle on a platform below it.
     in_the_way = [p for p, b in zip(footprints, buildings) if "over" not in b and wider.intersects(p)]
     ways_of = {k: LineString(paths.get(k, tracks[v])["q"]) for k, v in conf["directions"].items()}
@@ -1733,7 +1764,7 @@ def main():
     # Stairs, ramps and shelters beside the platforms
     fitted = [s for p, about in to_furnish if about is not None for s in furnishing.beside(p)]
     painted, marks, walks = streets.streets(ways, geometry, lines, [scenery.outline(d) for d in rail_decks], shapes, crossed, lifted, all_ways)
-    rail_blocks += scenery.feet(masts, hung, [*shapes, *[scenery.outline(d) for d in rail_decks]], ground, [(w, p) for _, w, p in painted], conf.get("longBridge", 200), ref, STEP)
+    rail_blocks += scenery.feet(poles, hung, [*shapes, *[scenery.outline(d) for d in rail_decks]], ground, [(w, p) for _, w, p in painted], conf.get("longBridge", 200), ref, STEP)
     stage("streets")
     fences = scenery.fences(lines, [*near_line, *shapes, *decks, *crossed, *fitted], [scenery.outline(d) for d in rail_decks], painted, ground)
     print(f"{sum(p.length for *_, p in painted) / 1000:.0f} km of streets and paths, {len(marks)} marked stretches, {len(walks)} crosswalks")
@@ -1759,7 +1790,7 @@ def main():
     solid += [("bridge support", p, b[5]) for p, b in zip(piers, road_blocks)]
     # Piece by piece, as a footbridge can come down to the land beside the line
     solid += [("road deck", MultiPoint([a[:2], a[2:4], b[:2], b[2:4]]).convex_hull, min(a[4], b[4]) - d["depth"]) for d in road_decks for a, b in zip(d["sections"], d["sections"][1:])]
-    for m in masts:
+    for m in poles:
         x, y, dx, dy = m[1:5]
         solid += [("mast", Point(x - dy * o, y + dx * o).buffer(0.4), m[5]) for o in m[6:8]]
     solid += [("fence", LineString([p[:2] for p in f]), f[0][2]) for f in fences]
@@ -1836,7 +1867,7 @@ def main():
 
     about = {
         "sides": [{"x": r(t["q"][:, 0]), "y": r(t["q"][:, 1]), "z": r(t["z"]), **({"stop": t["stop"]} if any(t.get("stop", [])) else {})} for t in sides],
-        "supports": masts, "hung": hung, "bare": bare, "under": sorted(scenery.under(ref, structures, STEP) + dark), "tunnels": dark,
+        "supports": masts, "hung": hung, **({"tilted": tilted} if tilted else {}), **({"apart": parted_from} if parted_from else {}), "bare": bare, "under": sorted(scenery.under(ref, structures, STEP) + dark), "tunnels": dark,
         **({"hall": [round(float(np.flatnonzero(hall)[0] * STEP), 1), round((len(hall) - 1) * STEP, 1)]} if hall.any() else {}),
     }
     if only:

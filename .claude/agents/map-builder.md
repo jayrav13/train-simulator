@@ -69,6 +69,7 @@ A worktree has its own `public/route` and `.cache`. After your upload the others
 - What a worker of `spread` changes in memory is lost. Return it
 - "No change gives the same bytes" does not prove a trial: it once kept every old wire support, and that looked perfect (#276). After work on `trial.py`, change a rule, build it both ways, and compare the squares
 - The colour of a building goes by its place in its square's list. New ones go to the end, or all others change colour (#290)
+- Walls between tracks follow the points of the tracks, 5 m apart, not their lines. With 6 to 7 m between two tracks the wall came out in pieces (#212)
 - A stop that moved by 2 m sent camera 3 300 m away (#273): mind the camera tests
 
 ## The pull request

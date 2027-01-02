@@ -33,6 +33,8 @@ WALL = 2.7  # from the middle of a track to the wall of a tunnel
 BEYOND = 110  # how far the hall of a station goes on past the end of the line
 APART = 9  # tracks further apart than this have a tunnel each
 SUPPORT = 80.0  # overhead line support spacing
+SPLIT = 10.5  # a main track on a level of its own this far from the others has poles of its own, m
+TILT = 0.3  # from which difference in height between tracks the wires across them slope, m
 POLE = 15.0  # a pole further than this from the outer track is only for where there is no other room
 TRUSS = 9.0  # room above the rails inside a lift span, as in src/render/steel.ts
 TREE_REACH = 350.0
@@ -131,7 +133,9 @@ def rail_bridges(tracks, dem, step, directions, steel=()):
             low = dem(xy[:, 0], xy[:, 1])
             if (z - low).max() < 2:
                 continue  # a culvert
-            decks.append(slab(xy, z - DECK, 2.15, "rail", RAIL_DEPTH, walls=outer.get(ref, [0, 0])))
+            # One that is on its own bridge has a girder on either side.
+            alone = "own" in t and "path" not in t and bool(np.interp((a + b) / 2, s, t["own"]))
+            decks.append(slab(xy, z - DECK, 2.15, "rail", RAIL_DEPTH, walls=[1, 1] if alone else outer.get(ref, [0, 0])))
             d = unit(np.gradient(xy, axis=0))
             under = z - DECK - RAIL_DEPTH + 0.05
             for i in (0, -1):
@@ -923,8 +927,10 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
     """Places for overhead line supports: [s, x, y, dx, dy, z, right pole, left pole, track offsets...].
     Offsets are metres to the left of the player track. Also those without poles: [s, height of what they hang from],
     and tracks that have ended before a support, with the offset of the player track: {s: their names}.
-    `piers` are those of bridges high above, which a beam between two poles should not run through."""
-    hung, ended = [], {}
+    `piers` are those of bridges high above, which a beam between two poles should not run through.
+    Where a track has a height of its own, also how far its poles stand above or below that z: [s, right pole, left pole], and, where there
+    is room between it and the others, a second pair of poles around it: [s, z, right pole, left pole, numbers of its tracks...]."""
+    hung, ended, tilted, parted = [], {}, [], []
     # Where each track is beside the player track, and whether it is there at all
     trees = {k: cKDTree(t["q"]).query(ref["q"]) for k, t in tracks.items()}
     gone = {k: (i % (len(tracks[k]["q"]) - 1) == 0) & (far > 60) for k, (far, i) in trees.items()}
@@ -937,6 +943,23 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
             rel = t["q"][max(0, j - 25):j + 25] - ref["q"][i]
             out.append(0.0 if gone[k][i] else float(rel[np.abs(rel @ d).argmin()] @ left(d)))
         return out
+    def risen(i):
+        """How far each track lies above the player track there, if it has a height of its own, m"""
+        up = [float(t["z"][trees[k][1][i]] - ref["z"][i]) if "own" in t and t["own"][trees[k][1][i]] else 0.0 for k, t in tracks.items()]
+        return [u if abs(u) > TILT else 0.0 for u in up]
+
+    def pairs(offsets, up):
+        """Around which tracks there are two poles, by their numbers, and how far from the outer ones each may stand at most on the right and the left"""
+        all_of, own = list(range(len(offsets))), [n for n, u in enumerate(up) if u]
+        rest = [n for n in all_of if n not in own]
+        if not own or not rest:
+            return [(all_of, reach, reach)]
+        a, b = [(min(offsets[n] for n in some), max(offsets[n] for n in some)) for some in (rest, own)]
+        gap = max(a[0] - b[1], b[0] - a[1])
+        if gap < SPLIT:
+            return [(all_of, reach, reach)]
+        right = b[1] < a[0]
+        return [(rest, gap / 2 if right else reach, reach if right else gap / 2), (own, reach if right else gap / 2, gap / 2 if right else reach)]
     low = np.array([[(a + c) / 2, (b + d) / 2, top - road["depth"]] for road in roads for a, b, c, d, top in road["sections"]])
     q, z = ref["q"], ref["z"]
     d = unit(np.gradient(q, axis=0))
@@ -975,31 +998,40 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
             if not 1 <= i < len(q) - 1 or i * step < last + 35 or (not high[i] and any(t["bridge"][trees[k][1][i]] and not gone[k][i] for k, t in tracks.items())):
                 continue
             n = left(d[i])
-            offsets = across(i, d[i])
+            offsets, up, second = across(i, d[i]), risen(i), None
             if ref["tunnel"][i]:
                 # In a tunnel the arms are fixed to its lining, and in a hall to its ceiling.
                 best = [i * step, *q[i], *d[i], z[i], min(offsets) - WALL, max(offsets) + WALL, *offsets]
                 hung.append([round(i * step, 1), CROWN - 0.2 if hall[i] else 0])
                 break
-            poles = []
-            for side, edge in ((-1, min(offsets)), (1, max(offsets))):
-                if (i, side) not in room:
-                    o = edge + side * np.arange(3.6, reach, 0.4)
+            poles, around = [], pairs(offsets, up)
+            for pair, side, edge, most in [(m, side, pick(offsets[k] for k in some), far) for m, (some, *most) in enumerate(around) for side, pick, far in ((-1, min, most[0]), (1, max, most[1]))]:
+                if (i, side, pair) not in room:
+                    o = edge + side * np.arange(3.6, most, 0.4)
                     p = shapely.buffer(points(q[i] + n * o[:, None]), 0.5)
-                    room[i, side] = o, p, ~shapely.dwithin(all_lines, p, 2.6), {}
-                o, p, good, hit = room[i, side]
+                    room[i, side, pair] = o, p, ~shapely.dwithin(all_lines, p, 2.6), {}
+                o, p, good, hit = room[i, side, pair]
                 if inside not in hit:
                     hit[inside] = np.zeros(len(p), bool)
                     hit[inside][inside.query(p, "intersects")[0]] = True
                 free = np.flatnonzero((good & ~hit[inside])[:len(np.arange(3.6, far_out, 0.4))])
                 if len(free):
                     poles.append(float(o[free[0]]))
-            if len(poles) < 2:
+            if len(poles) < 2 * len(around):
                 continue
+            if len(around) > 1:
+                second, poles = [around[1][0], *poles[2:]], poles[:2]
             span = LineString([q[i] + n * o for o in poles]).buffer(3)
             if span.intersects(structures) or (not through and len(rows_of.query(LineString([q[i] + n * o for o in poles]).buffer(0.5), "intersects"))):
                 continue
             best = [i * step, *q[i], *d[i], z[i], *poles, *offsets]
+            at = round(float(i * step), 3)
+            if second:
+                own, a, b = second
+                parted.append([at, *(round(float(v), 3) for v in (z[i] + up[own[0]], a, b)), *own])
+            elif any(up):
+                # Each pole stands as high as the track beside it.
+                tilted.append([at, *(round(up[offsets.index(edge)], 3) for edge in (min(offsets), max(offsets)))])
             break
         i = int(s / step)
         above = next((TRUSS - 0.4 for p in spans if p.contains(Point(q[i]))), None)
@@ -1024,7 +1056,18 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
         rows.append([round(float(v), 3) for v in best])
         if names := {k for k in tracks if gone[k][round(last / step)]}:
             ended[rows[-1][0]] = names
-    return rows, hung, ended
+    return rows, hung, ended, tilted, parted
+
+
+def poles(masts, tilted, parted):
+    """The poles as supports are written, but each pair or pole with the height of the rails that it stands beside."""
+    up, more = {s: v for s, *v in tilted}, {m[0]: m for m in parted}
+    out = []
+    for m in masts:
+        out += [[*m[:5], m[5] + u, o] for u, o in zip(up[m[0]], m[6:8])] if m[0] in up else [m[:8]]
+        if m[0] in more:
+            out.append([*m[:5], *more[m[0]][1:4]])
+    return out
 
 
 def under(ref, structures, step):

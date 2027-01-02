@@ -24,6 +24,8 @@ HUMP = 36.0  # what is narrower than this across a street is not part of it, but
 SAMPLE = 2.0
 TRENCH = 2.4  # from the middle of a track to the wall between it and a higher one, at most, m
 CLOSE = 7.0  # tracks this far apart have a wall between them rather than a bank
+CLOSE_OWN = 8.5  # the same beside a main track on a level of its own, whose bank would reach over the ties of the others through the grid of the ground, m
+ROUND = 30.0  # what lies this far around such a track is looked at with that, m
 BANK = 14.0  # from the middle of a track to where the land is as the survey has it, m
 HALF = 2.3  # a little less than half the way between two points of a track, m
 WING = 20.0  # from the middle of a track to where the wall at the end of a bridge ends, m
@@ -77,7 +79,14 @@ class Beside:
         q = np.vstack([t["q"] for t in laid.values()])
         own = np.concatenate([np.full(len(t["q"]), k) for k, t in enumerate(laid.values())])
         self.apart, under = np.full(len(q), np.inf), np.zeros(len(q), bool)
-        i, j = cKDTree(q).query_pairs(CLOSE, output_type="ndarray").T
+        alone = np.concatenate([t["own"] if "own" in t else np.zeros(len(t["q"]), bool) for t in laid.values()])
+        i, j = cKDTree(q).query_pairs(CLOSE_OWN if alone.any() else CLOSE, output_type="ndarray").T
+        # Beside one of those the walls are asked for anew, and by the lines of the tracks rather than their points, or they would be in pieces.
+        self.anew = cKDTree(q[alone]).query(q)[0] < ROUND if alone.any() else alone
+        self.q, self.way = q, np.vstack([np.gradient(t["q"], axis=0) for t in laid.values()])
+        self.way /= np.hypot(*self.way.T)[:, None]
+        near = (np.hypot(*(q[i] - q[j]).T) <= CLOSE) | self.anew[i]
+        i, j = i[near], j[near]
         i, j = np.where(z[i] < z[j], i, j), np.where(z[i] < z[j], j, i)
         good = (z[j] - z[i] > 0.5) & (own[i] != own[j]) & ~inside[i] & ~inside[j] & ~bridge[i]
         i, j = i[good], j[good]
@@ -108,9 +117,13 @@ class Beside:
         k = np.flatnonzero(self.low[i])
         if len(k):
             far, j = self.others.query(p[k])
+            here, close = d[k], np.full(len(k), CLOSE)
+            if (new := self.anew[i[k]]).any():
+                off = lambda m: np.abs(((p[k] - self.q[m])[:, ::-1] * self.way[m] * [1, -1]).sum(1))
+                far, here, close = np.where(new, off(self.rest[j]), far), np.where(new, off(i[k]), here), np.where(new, CLOSE_OWN, close)
             # Only from a track that is itself close. Where the gap opens it is shared halfway again, step by step, or the bank would end at once.
-            share = np.clip((CLOSE - far - d[k]) / 2, 0, 1)
-            on = (far < self.apart[i[k]] + 1) & (far - d[k] < share * CLOSE)
+            share = np.clip((close - far - here) / 2, 0, 1)
+            on = (far < self.apart[i[k]] + 1) & (far - here < share * close)
             d[k[on]], i[k[on]] = far[on], self.rest[j[on]]
         return d, i
 

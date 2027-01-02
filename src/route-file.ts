@@ -64,6 +64,11 @@ export interface LineFile {
   supports: number[][];
   /** Supports without poles, by chainage: fixed to a tunnel, or hung from a bridge this high above the rails */
   hung: [number, number][];
+  /** Where a track has a height of its own, by chainage: how far the right and the left pole of a support stand above or below its rail height */
+  tilted?: [s: number, right: number, left: number][];
+  /** And where there is room between it and the others, a second pair of poles at the same chainage: rail height there, right and left
+   *  pole as above, and the numbers of the tracks whose wires they carry. The support itself carries the rest. */
+  apart?: [s: number, z: number, right: number, left: number, ...tracks: number[]][];
   /** Where not every track has a wire: chainage of the support, then the numbers of those without. Tracks are counted
    *  as their offsets are, the paths of trains that change tracks after them */
   bare: number[][];
@@ -198,6 +203,17 @@ export interface Deck {
   walls?: [number, number];
   /** Where it runs into another deck, for each piece between two sections: 1 for no wall on the left, 2 on the right, 4 for no lines */
   open?: number[];
+}
+
+/** Every pole of the wires: the chainage of its support, its place, and the height of the rails that it stands beside */
+export function polesOf({ supports, hung, tilted, apart }: Pick<LineFile, 'supports' | 'hung' | 'tilted' | 'apart'>): { s: number; x: number; y: number; z: number }[] {
+  const without = new Set(hung.map(([s]) => s));
+  return supports.filter(([s]) => !without.has(Math.round(s * 10) / 10)).flatMap(([s, x, y, dx, dy, z, right, left]) => {
+    const [, up, over] = tilted?.find(([at]) => at === s) ?? [s, 0, 0];
+    const second = apart?.find(([at]) => at === s);
+    return [[right, z + up], [left, z + over], ...(second ? [[second[2], second[1]], [second[3], second[1]]] : [])]
+      .map(([o, height]) => ({ s, x: x - dy * o, y: y + dx * o, z: height }));
+  });
 }
 
 /** The rails a train follows one way: a track, or a path that changes from one to another. */

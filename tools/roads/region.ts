@@ -1,5 +1,6 @@
 import type { Building, Deck, Direction, SquareFile } from '../../src/route-file';
 import { polesOf, routeFor } from '../../src/route-file';
+import { roofPieces } from '../../src/render/roof-shape';
 import { pairs, surface, walk } from '../../src/render/streets';
 import { TREE_FIELDS } from '../../src/render/world-file';
 import { readRegion } from '../../tests/world';
@@ -86,9 +87,9 @@ export function joined(pieces: [Wall, Wall][]): Wall[][] {
   return lines;
 }
 
-/** A region as it is drawn, with everything that the checks ask for in lists by place */
-export function region(id: string) {
-  const { file, line, squares } = readRegion(id);
+/** A region as it is drawn, with everything that the checks ask for in lists by place. `built` is what the build made, all of it if nothing is given. */
+export function region(id: string, built = readRegion(id)) {
+  const { file, line, squares } = built;
   const size = file.world.square;
   const places = file.world.squares;
   const nth = new Map(places.map(([kx, ky], i) => [`${kx},${ky}`, i]));
@@ -196,6 +197,11 @@ export function region(id: string) {
   /** Platforms, which hide what lies behind them, with the height of their top */
   const platforms = new Near<{ p: Point[]; hall: boolean; top: number }>(25);
   for (const q of allPlatforms) platforms.add({ p: q.p, hall: !!q.hall, top: Math.max(...q.wall.map(([z]) => z)) + (q.high ?? file.look.platformHeight) }, ...bounds(q.p));
+  /** Roofs over platforms, a piece at a time */
+  const canopies = new Near<ReturnType<typeof roofPieces>[number]>(25);
+  /** The middle of each piece and its height */
+  const roofed = roofPieces(allPlatforms).map((q) => { canopies.add(q, ...bounds(q.p)); return [(q.from[0] + q.to[0]) / 2, (q.from[1] + q.to[1]) / 2, q.top] as const; });
+  const canopyAt = (x: number, y: number) => canopies.at(x, y).find((q) => inside(x, y, q.p));
   const platformAt = (x: number, y: number) => platforms.at(x, y).find((q) => inside(x, y, q.p));
 
   const trees = new Near<[number, number, number, number]>(10);
@@ -243,7 +249,7 @@ export function region(id: string) {
 
   const all = <K extends 'blocks' | 'fences' | 'crossings'>(k: K) => squares.flatMap((s) => s[k] as SquareFile[K][number][]);
   return {
-    id, file, line, route, main, open, ground, away, along, chainage, trains, reach, ways, paved, unpainted, decks, spansAt, buildingAt, buildings: squares.flatMap((s) => s.buildings), platforms: allPlatforms, over, hallAt, roofAt, platformAt, treeAt, railAt, poles, walls, walled, chains,
+    id, file, line, route, main, open, ground, away, along, chainage, trains, reach, ways, paved, unpainted, decks, spansAt, buildingAt, buildings: squares.flatMap((s) => s.buildings), platforms: allPlatforms, over, hallAt, roofAt, canopyAt, roofed, platformAt, treeAt, railAt, poles, walls, walled, chains,
     modern: file.look.wires === 'modern', blocks: all('blocks'), fences: all('fences'), crossings: all('crossings'),
   };
 }

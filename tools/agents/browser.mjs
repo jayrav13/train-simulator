@@ -15,8 +15,8 @@ export const within = (ms, promise, what) => {
 /** What is thrown when the browser is gone, which says nothing about the page */
 export class Lost extends Error {}
 
-/** Opens it. `says` is called with every error of the page, `ahead` is JavaScript that runs before the page's own, and `lost` is called if the browser ends or the page crashes before `close`. */
-export async function open({ size: [width, height], says, ahead, lost = () => {} }) {
+/** Opens it. `says` is called with every error of the page, `ahead` is JavaScript that runs before the page's own, and `lost` is called if the browser ends or the page crashes before `close`. Without `gpu` it leaves the graphics card alone. */
+export async function open({ size: [width, height], says, ahead, lost = () => {}, gpu = true }) {
   const chrome = CHROME.find((f) => f && existsSync(f));
   if (!chrome) throw new Error('Chrome is not here. Say where it is with CHROME=<path>');
   const name = join(tmpdir(), 'train-simulator-browser-');
@@ -25,7 +25,7 @@ export async function open({ size: [width, height], says, ahead, lost = () => {}
   const profile = mkdtempSync(name);
   // --mute-audio silences all of it, whatever the page's own settings are.
   const child = spawn('/usr/bin/nice', ['-n', '15', chrome, '--headless=new', '--mute-audio', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
-    ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []), '--enable-gpu', `--window-size=${width},${height}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+    ...(!gpu ? ['--disable-gpu'] : process.platform === 'darwin' ? ['--use-angle=metal', '--enable-gpu'] : ['--enable-gpu']), `--window-size=${width},${height}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
   const [to, from] = [child.stdio[3], child.stdio[4]];
   const asked = new Map();
   let ended = null;

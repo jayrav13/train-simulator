@@ -6,9 +6,8 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { version } from '../publish/routes.mjs';
-import { atEdge, changes, elsewhere, rises, tell, worthSeeing } from './places.mjs';
+import { atEdge, builtTests, changes, elsewhere, ownTests, rises, tell, worthSeeing } from './places.mjs';
 
-const TESTS = ['terrain', 'streets', 'scenery', 'station-clearance', 'stations', 'outlines', 'piers', 'signal-place', 'track-ends', 'hall', 'new-york-penn', 'cameras-line', 'cameras-low', 'cameras-stops'];
 const [region, ...near] = process.argv.slice(2);
 const asked = near.indexOf('--pictures');
 const [, folder] = asked < 0 ? [] : near.splice(asked, 2);
@@ -54,10 +53,11 @@ if (from !== version(region)) {
 }
 console.log(`\nTrial of ${region} around ${places.join(', ')}, ${squares.length} squares. ${since()}`);
 
+const networks = Object.fromEntries(readdirSync('data', { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => [d.name, JSON.parse(readFileSync(`data/${d.name}/network.json`, 'utf8'))]));
 const list = (name) => `.cache/trial/${region}-${name}.json`;
 for (const name of ['tests', 'before', 'after', 'spots']) rmSync(list(name), { force: true });
 const [tests, before, after] = await Promise.all([
-  run('npx', ['vitest', 'run', '--reporter=json', `--outputFile=${list('tests')}`, ...TESTS.map((t) => `tests/${t}.test.ts`)], { TRIAL: region }),
+  run('npx', ['vitest', 'run', '--reporter=json', `--outputFile=${list('tests')}`, '-t', ownTests(region, networks), ...builtTests()], { TRIAL: region }),
   run(process.execPath, ['tools/roads/run.mjs', region, '--json', list('before')]),
   run(process.execPath, ['tools/roads/run.mjs', region, '--json', list('after'), '--spots', list('spots')], { TRIAL: region }),
 ]);
@@ -83,7 +83,6 @@ if (!result) {
   console.log(tests.said);
   process.exit(1);
 }
-const networks = Object.fromEntries(readdirSync('data', { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => [d.name, JSON.parse(readFileSync(`data/${d.name}/network.json`, 'utf8'))]));
 const all = result.testResults.flatMap((f) => [
   ...f.assertionResults.filter((t) => t.status === 'failed').map((t) => ({ name: t.fullName, says: `${t.fullName}\n    ${t.failureMessages.join('\n').split('\n').filter((l) => !/^\s+at /.test(l)).slice(0, 14).join('\n    ')}` })),
   ...(f.status === 'failed' && !f.assertionResults.length ? [{ name: '', says: `${f.name}\n    ${f.message}` }] : []),
@@ -92,7 +91,7 @@ const all = result.testResults.flatMap((f) => [
 const own = all.filter((f) => !elsewhere(f.name, region, networks));
 const edge = own.filter((f) => atEdge(f.says, squares));
 const failed = own.filter((f) => !edge.includes(f));
-console.log(`\nTests of the built land: ${result.numPassedTests} passed, ${failed.length} failed. ${since()}`);
+console.log(`\nTests of the built land: ${result.numPassedTests} passed, ${failed.length} failed. Those of other regions are left out. ${since()}`);
 for (const f of failed) console.log(`\n  ${f.says}`);
 if (edge.length) console.log('\nHarmless: gaps between chunks only at the edge of the squares that were built, where the trial meets the older build. A full build has none.');
 if (all.length > own.length) console.log(`\n${all.length - own.length} more failed in other regions, which this trial did not touch.`);

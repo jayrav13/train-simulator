@@ -1,4 +1,4 @@
-import { SAFETY, SCORE, zoneOf } from '../sim/config';
+import { SAFETY, SCORE } from '../sim/config';
 import type { Advice } from '../sim/advice';
 import { nextLimit } from '../sim/next-limit';
 import type { Alarm, Countdown, Safety } from '../sim/safety';
@@ -7,7 +7,7 @@ import { total } from '../sim/score';
 import { MPH } from '../sim/units';
 import { Coach } from './coach';
 import { Dial } from './dial';
-import { heading, needsReverse, reverserLock } from './navigation';
+import { heading, needsReverse, reverserLock, waitsAt } from './navigation';
 import { READ, RideNotes } from './ride-notes';
 import { distance, duration } from './units';
 import { tint } from './slope';
@@ -173,10 +173,7 @@ export class Hud {
     this.set('cab', `Cab signal: ${cab.name}`);
     this.out.cab.dataset.level = cab.mph >= 125 ? 'clear' : cab.mph > 30 ? 'caution' : cab.mph > 20 ? 'approach' : 'restricting';
     const halted = Math.abs(speed) < 0.05;
-    const held = sim.signals.nextStop(front);
-    // A signal behind the mark holds nobody up who has yet to reach that.
-    const short = sim.next.mark - front > zoneOf(sim.trip.open) && !!held && held.s >= sim.next.mark;
-    const wait = halted && held && held.s - front < 60 && !short;
+    const wait = waitsAt(sim);
     const ride = this.ride.next(sim, rate);
     if (ride) this.say(ride, READ);
     // Braking hard enough answers these, although the train is still above the curve for a while.
@@ -185,7 +182,7 @@ export class Hud {
       ? `Penalty brake: ${PENALTY[safety.penalty]}. ${halted ? 'Press Z to reset' : 'Wait for the train to stop'}. ${lessonText(safety.penalty, safety)}`
       : safety.alarm && !dealtWith ? alarmText(safety.alarm, safety)
         : performance.now() < this.messageUntil ? this.message
-          : wait ? (held.kind === 'end' ? 'End of the line: this signal stays red' : 'Signal at stop: wait for it to clear') : '');
+          : wait ? (wait.kind === 'end' ? 'End of the line: this signal stays red' : 'Signal at stop: wait for it to clear') : '');
     this.out.alarm.dataset.kind = safety.penalty ? 'penalty' : safety.alarm && !dealtWith ? 'alarm' : 'info';
 
     this.countdown('ack', safety.pending, rate);

@@ -21,9 +21,12 @@ describe('the coach', () => {
     const train = at(1000);
     train.controls.brake = 1;
     expect(coach.next(sim(train), true)).toBe('');
-    expect(coach.next(sim(train), false)).toBe('Hold A to release the brake');
+    expect(coach.next(sim(train), false)).toBe('Hold A to release the brake, then W');
     train.controls.brake = 0;
     expect(coach.next(sim(train), false)).toBe('Hold W for power');
+    train.controls.reverser = -1;
+    expect(coach.next(sim(train), false)).toBe('Press R to go forward');
+    train.controls.reverser = 1;
     train.controls.throttle = 0.3;
     expect(coach.next(sim(train), false)).toBe('');
     setSpeed(train, 10);

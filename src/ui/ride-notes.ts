@@ -5,9 +5,8 @@ import type { Simulation } from '../sim/simulation';
 const COST = 1.5;
 /** Slower than this, m/s, the train is coming to a stand */
 const STANDS = 0.5;
-/** How long a note stays, and how long after one the next may come, s as the player has them */
+/** How long a note stays, and the next waits for that, s as the player has them */
 export const READ = 6;
-const GAP = 12;
 /** The brake for the last metres that no passenger feels */
 const LAST_BRAKE = 0.1;
 /** A lever this little above the gentle brake is at it */
@@ -29,10 +28,16 @@ export class RideNotes {
   private readonly cost: Record<Cause, number> = { brake: 0, power: 0, jolt: 0 };
   private readonly told = new Set<Cause>();
   private last = -Infinity;
+  /** What to say of a jolt, once the note before has been read */
+  private waiting = '';
+  /** Whether an emergency or automatic stop brought the train to a stand, which no easing of the brake would have helped */
+  private forced = false;
 
   begin() {
     this.lost = 0;
     this.last = -Infinity;
+    this.waiting = '';
+    this.forced = false;
     this.fresh(0);
   }
 
@@ -49,21 +54,38 @@ export class RideNotes {
     const more = score.lost - this.lost;
     this.lost = score.lost;
     if (score.stops.length !== this.stops) this.fresh(score.stops.length);
+    const { speed, controls: c, penalty } = train;
+    const stands = Math.abs(speed) < STANDS;
+    if (c.emergency || penalty) this.forced = true;
+    else if (!stands) this.forced = false;
     const cause = more > 0 && !autopilot ? this.cause(train) : null;
     if (cause) this.cost[cause] += more;
     // An alarm has the same place, and more to say.
-    const free = !safety.penalty && !safety.alarm && train.time - this.last >= GAP * rate;
-    for (const c of ['brake', 'power'] as const) if (free && cause === c && this.cost[c] >= COST && !this.told.has(c)) return this.say(c, sim);
+    const free = !safety.penalty && !safety.alarm && train.time - this.last >= READ * rate;
+    if (!stands || safety.alarm || safety.penalty) this.waiting = '';
+    if (this.waiting && free) {
+      const { waiting } = this;
+      this.waiting = '';
+      this.last = train.time;
+      return waiting;
+    }
+    for (const k of ['brake', 'power'] as const) if (free && cause === k && this.cost[k] >= COST && !this.told.has(k)) return this.say(k, sim);
     const { jolt } = this.cost;
     if (!jolt || score.rough) return '';
-    // It is over in a moment, so it is told then or not at all. After the last stop the result has the screen.
     this.cost.jolt = 0;
-    return free && jolt >= COST && !this.told.has('jolt') && !(sim.arrived && sim.lastCall) ? this.say('jolt', sim, jolt) : '';
+    // After the last stop the result has the screen.
+    if (jolt < COST || this.told.has('jolt') || safety.penalty || safety.alarm || (sim.arrived && sim.lastCall)) return '';
+    const { last } = this;
+    const says = this.say('jolt', sim, jolt);
+    if (free) return says;
+    this.last = last;
+    this.waiting = says;
+    return '';
   }
 
   private cause(train: Seen['train']): Cause | null {
-    const { controls: c, speed, penalty } = train;
-    if (c.emergency || penalty) return null;
+    const { controls: c, speed } = train;
+    if (this.forced) return null;
     if (c.throttle > 0) return 'power';
     if (Math.abs(speed) < STANDS) return 'jolt';
     return c.brake > gentleBrake(train) + AT ? 'brake' : null;

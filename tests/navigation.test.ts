@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { Train } from '../src/sim/train';
 import { SCORE } from '../src/sim/config';
-import { heading, needsReverse, reverserLock } from '../src/ui/navigation';
+import { heading, needsReverse, reverserLock, waitsAt } from '../src/ui/navigation';
 import { CONSIST, setSpeed, straightRoute } from './helpers';
 
 const next = { id: 'hamilton', name: 'Hamilton', s: 5000, mark: 5000, platform: [4700, 5020] as [number, number] };
@@ -96,4 +96,18 @@ it('says when a stop is too far short, and how far off it was once the doors are
   expect(stand(true, 30)).toBe('Press R, then back up to the mark');
   expect(stand(true, 3.5, 20)).toBe('Doors open, 3.5 m past. The brakes are held until they close');
   expect(stand(true, 0, 20)).toContain('Doors open, on the mark.');
+});
+
+it('waits at a signal at stop close ahead, unless the mark comes first, and always at the end of the line', () => {
+  const end = { id: 'end', name: 'the end of the line', s: 5000, mark: 5000, platform: [5000, 5000] as [number, number] };
+  const waits = (open: boolean, to: typeof next, front: number, s: number) => waitsAt({ trip: { open }, next: to, train: at(front), signals: { nextStop: () => ({ s }) as never } }) !== null;
+  expect(waits(false, next, 4000, 4020)).toBe(true);
+  expect(waits(false, next, 3900, 4020)).toBe(false);
+  expect(waits(false, next, 4945, 5002)).toBe(false);
+  expect(waits(false, next, 5000, 5020)).toBe(true);
+  expect(waits(true, end, 4960, 5000)).toBe(true);
+  // No doors can open there.
+  const hint = (to: typeof next) => heading({ trip: { open: true }, next: to, lastCall: false, doors: null, train: at(4960), canFinish: false, signals: { nextStop: () => ({ s: 5000 + (to === end ? 0 : 30) }) as never } }).hint;
+  expect(hint(end)).toBe('');
+  expect(hint(next)).toContain('Too far to open the doors');
 });

@@ -37,12 +37,22 @@ const SHORT = 1000;
 /** Slower than this, m/s, the train stands */
 const STANDS = 0.01;
 
-/** What is left to do to get going, or nothing */
-const start = ({ brake, independent, throttle }: Seen['train']['controls']) =>
-  brake > 0 ? 'hold A to release the brake' : independent > 0 ? 'hold Q to release the locomotive brake' : throttle > 0 ? '' : 'hold W for power';
+/** Whether the train rolls against the way it is set to go, as on a climb before the power holds it */
+const rollsBack = ({ speed, controls }: Seen['train']) => speed * controls.reverser < -STANDS;
+/**
+ * What is left to do to get going, or nothing. Both keys are named at once: power cannot come before the brake is off, but if it
+ * follows within about two seconds the train does not roll back on any climb of these lines.
+ */
+const start = (train: Seen['train']) => {
+  const { brake, independent, throttle, reverser } = train.controls;
+  if (reverser === -1) return 'press R to go forward';
+  if (brake > 0) return 'hold A to release the brake, then W';
+  if (independent > 0) return 'hold Q to release the locomotive brake, then W';
+  return throttle > 0 && !rollsBack(train) ? '' : 'hold W for power';
+};
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const percent = (brake: number) => `${Math.round(brake * 100)}%`;
-type Seen = Pick<Simulation, 'train' | 'trip' | 'next' | 'doors' | 'score' | 'safety' | 'autopilot' | 'signals' | 'lastCall'>;
+type Seen = Pick<Simulation, 'train' | 'trip' | 'next' | 'doors' | 'score' | 'safety' | 'autopilot' | 'signals' | 'lastCall' | 'traffic'>;
 
 /** What a driver who has never been here needs to be told: how to start, also after standing for no reason, how to leave emergency, and how to brake for a stop. */
 export class Coach {
@@ -78,13 +88,14 @@ export class Coach {
     const { train, trip, doors, score, safety, autopilot } = sim;
     const { controls: c } = train;
     const v = Math.abs(train.speed);
-    if (v > 0.5) this.moved = true;
+    if (v > 0.5 && !rollsBack(train)) this.moved = true;
     const { idle } = this;
     this.idle = null;
     if (autopilot || safety.penalty || doors !== null || score?.result) return this.quiet();
     if (c.emergency) return v < 0.01 ? 'Emergency brake: press Space to reset it' : 'Emergency brake: wait for the train to stop, then press Space';
-    if (!this.moved) return held ? '' : capital(start(c));
-    if (v < STANDS) {
+    if (!this.moved) return held ? '' : capital(start(train));
+    // Once it has been told how to go on, rolling back is no going on.
+    if (v < STANDS || (idle === -Infinity && rollsBack(train))) {
       this.quiet();
       return held ? '' : this.stuck(sim, idle, rate);
     }
@@ -92,16 +103,16 @@ export class Coach {
   }
 
   /** For a train that stands between stops although it may go on. Nobody has to go on in open mode, and near the mark `heading` speaks. */
-  private stuck({ train, trip, next: { mark }, signals, safety, lastCall }: Seen, idle: number | null, rate: number): string {
+  private stuck({ train, trip, next: { mark }, signals, safety, lastCall, traffic }: Seen, idle: number | null, rate: number): string {
     const left = mark - train.front;
     if (trip.open || left <= zoneOf(false)) return '';
-    // With the next signal at stop, or a train in the way, it waits, unless its stop comes first.
-    const { mph } = safety.cab;
-    if (mph <= CAB.restricting.mph || (mph <= CAB.approach.mph && (signals.nextStop(train.front)?.s ?? Infinity) < mark)) return '';
+    // With the next signal at stop, or a train in the same block, it waits, unless its stop comes first.
+    const ends = Math.min(signals.nextStop(train.front)?.s ?? Infinity, traffic?.rear ?? Infinity);
+    if (safety.cab.mph <= CAB.approach.mph && ends < mark) return '';
     this.idle = idle ?? train.time;
     if (train.time - this.idle < STUCK * rate) return '';
     this.idle = -Infinity;
-    const how = train.controls.reverser === -1 ? 'press R to go forward' : start(train.controls);
+    const how = start(train);
     return how && `${left < SHORT ? `Too far from the mark to ${lastCall ? 'finish' : 'open the doors'}` : 'The way is clear'}: ${how}`;
   }
 

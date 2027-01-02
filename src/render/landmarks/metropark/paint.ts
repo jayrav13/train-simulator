@@ -48,12 +48,12 @@ export const strip = () => canvas(128, 128, (c) => {
 /** Dark red sheet with raised seams that run up the picture, 1.63 m wide by 1.63 m: four to it. Faded by the sun, streaked by rain */
 export const seams = () => canvas(128, 128, (c) => {
   const r = random(9);
-  c.fillStyle = '#8c3a38'; c.fillRect(0, 0, 128, 128);
-  stains(c, r, 9, '170,104,96', 0.2, 14, 50);
+  c.fillStyle = '#6e2c2a'; c.fillRect(0, 0, 128, 128);
+  stains(c, r, 9, '128,70,64', 0.2, 14, 50);
   stains(c, r, 6, '70,28,28', 0.2, 10, 40);
   for (let i = 0; i < 20; i++) { c.fillStyle = `rgba(${i % 2 ? '60,26,26' : '186,120,110'},${(0.12 * r()).toFixed(2)})`; c.fillRect(r() * 128, 0, 1 + r() * 3, 128); }
   for (let i = 0; i < 4; i++) {
-    c.fillStyle = 'rgba(214,136,126,0.75)'; c.fillRect(i * 32 + 2, 0, 2, 128);
+    c.fillStyle = 'rgba(160,88,82,0.7)'; c.fillRect(i * 32 + 2, 0, 2, 128);
     c.fillStyle = 'rgba(46,16,16,0.75)'; c.fillRect(i * 32 + 4, 0, 3.5, 128);
   }
 });
@@ -153,16 +153,20 @@ export const fins = () => canvas(64, 256, (c) => {
  * real one: washes of colour that drift from pane to pane, upright bars like the poles of the line, and arcs like its wires.
  */
 export const art = () => canvas(512, 256, (c) => {
-  for (const [k, [top, mid, low, bar]] of ([['118,58,150', '196,64,140', '86,96,186', '150,40,120'], ['250,186,70', '226,92,48', '176,40,60', '170,24,34']] as const).entries()) {
+  for (const [k, tones] of ([[[98, 62, 128], [150, 66, 122], [72, 84, 142]], [[214, 158, 74], [184, 86, 52], [138, 42, 48]]] as const).entries()) {
     const r = random(20 + k);
     c.save(); c.translate(k * 256, 0); c.beginPath(); c.rect(0, 0, 256, 256); c.clip();
-    const g = c.createLinearGradient(0, 0, 90, 256);
-    g.addColorStop(0, `rgba(${top},0.62)`); g.addColorStop(0.45, `rgba(${mid},0.66)`); g.addColorStop(1, `rgba(${low},0.72)`);
-    c.fillStyle = g; c.fillRect(0, 0, 256, 256);
-    // Bars of several lengths, hanging and standing.
-    for (let i = 0; i < 15; i++) { const [x, l, up] = [6 + i * 17, 50 + r() * 120, r() < 0.5]; c.fillStyle = `rgba(${bar},${(0.5 + 0.4 * r()).toFixed(2)})`; c.fillRect(x, up ? 0 : 256 - l, 5, l); }
-    c.strokeStyle = 'rgba(255,244,214,0.5)'; c.lineWidth = 2;
-    for (let i = 0; i < 4; i++) { c.beginPath(); c.moveTo(0, 60 + i * 26); c.quadraticCurveTo(128, 150 + i * 30, 256, 60 + i * 26); c.stroke(); }
+    for (let pane = 0; pane < 3; pane++) {
+      // The colours of a pane are those of the one before, moved on by one.
+      const g = c.createLinearGradient(pane * 86, 0, pane * 86 + 50, 256);
+      for (const [i, at] of [0, 0.45, 1].entries()) g.addColorStop(at, `rgba(${tones[(i + pane) % 3].join()},${[0.72, 0.8, 0.86][i]})`);
+      c.fillStyle = g; c.fillRect(pane * 86, 0, 86, 256);
+      for (let i = 0; i < 9; i++) { const t = tones[Math.floor(r() * 3)]; c.fillStyle = `rgba(${t.join()},${(0.25 + 0.35 * r()).toFixed(2)})`; c.beginPath(); c.ellipse(pane * 86 + r() * 86, r() * 256, 12 + r() * 34, 20 + r() * 60, r(), 0, 7); c.fill(); }
+    }
+    // Upright bars of several lengths, and arcs that run through all three panes.
+    for (let i = 0; i < 24; i++) { const [x, l, up] = [3 + i * 10.7, 40 + r() * 130, r() < 0.5]; c.fillStyle = `rgba(${r() < 0.3 ? '236,220,190' : tones[2].map((v) => Math.round(v * 0.6)).join()},${(0.25 + 0.4 * r()).toFixed(2)})`; c.fillRect(x, up ? 0 : 256 - l, 2.5 + r() * 3, l); }
+    c.strokeStyle = 'rgba(240,226,196,0.34)'; c.lineWidth = 1.5;
+    for (let i = 0; i < 4; i++) { c.beginPath(); c.moveTo(0, 50 + i * 30); c.quadraticCurveTo(128, 130 + i * 34, 256, 50 + i * 30); c.stroke(); }
     c.restore();
   }
 });

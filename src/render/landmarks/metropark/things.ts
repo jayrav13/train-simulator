@@ -196,9 +196,9 @@ function stand(kit: Kit, look: Look, way: Way, u: number, f: 1 | -1) {
 
 /** A dark drum with its light below and a thin red ring, hung from `h` */
 function lamp(kit: Kit, look: Look, u: number, o: number, h: number, out = false) {
-  round(kit, look.plain, [u, o, h - 0.3], [u, o, h - 0.02], 0.19, HUE.steel, 12);
-  round(kit, look.plain, [u, o, h - 0.325], [u, o, h - 0.285], 0.215, HUE.red, 12);
-  disk(kit, out ? look.plain : look.lamp, u, o, h - 0.31, 0.19, out ? 0x6a6b66 : 0xffffff);
+  round(kit, look.plain, [u, o, h - 0.3], [u, o, h - 0.02], 0.16, HUE.steel, 12);
+  round(kit, look.plain, [u, o, h - 0.325], [u, o, h - 0.29], 0.18, HUE.red, 12);
+  disk(kit, out ? look.plain : look.lamp, u, o, h - 0.31, 0.16, out ? 0x6a6b66 : 0xffffff);
 }
 function disk(kit: Kit, m: THREE.Material, u: number, o: number, h: number, r: number, tint: number, up = false) {
   for (let i = 0; i < 12; i++) {
@@ -213,9 +213,9 @@ function post(kit: Kit, look: Look, u: number, o: number) {
   const top = TOP + 3.75;
   round(kit, look.plain, [u, o, TOP], [u, o, top], 0.065, HUE.steel, 8);
   kit.box(look.plain, [u - 0.13, u + 0.13], [o - 0.13, o + 0.13], [TOP, TOP + 0.06], HUE.steel);
-  kit.bar(look.plain, [u, o + 0.1, top - 0.06], [u, o - 1.05, top + 0.08], 0.08, HUE.steel);
+  kit.bar(look.plain, [u, o + 0.1, top - 0.06], [u, o - 0.8, top + 0.08], 0.08, HUE.steel);
   kit.bar(look.plain, [u, o, top - 0.6], [u, o - 0.55, top - 0.02], 0.045, HUE.steel);
-  lamp(kit, look, u, o - 0.85, top + 0.03);
-  disk(kit, look.plain, u, o - 0.85, top - 0.005, 0.19, HUE.steel, true);
+  lamp(kit, look, u, o - 0.68, top + 0.03);
+  disk(kit, look.plain, u, o - 0.68, top - 0.005, 0.16, HUE.steel, true);
 }
 export const lampSpots = () => { const all = [-8]; for (let u = LAMPS.from; u < LAMPS.to; u += LAMPS.every) all.push(u); return all; };

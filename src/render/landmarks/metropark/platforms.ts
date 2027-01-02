@@ -1,6 +1,6 @@
 import type * as THREE from 'three';
 import type { Making } from '../../geometry';
-import { Kit, meshes, type P } from '../san-francisco/kit';
+import { Kit, meshes, round, type P } from '../san-francisco/kit';
 import { HUE, type Look } from './look';
 import { BAY, EDGE, GLASS, HALL, LINKWAY, LOW, NARROW, RAMP, ROOF, STRIP, TOP, TWO, type Flat } from './plan';
 import { uv } from './sheet';
@@ -290,7 +290,17 @@ function room(kit: Kit, look: Look, way: Way, [a, b]: Flat, n: number) {
   kit.floor(look.plain, [a + 0.1, b - 0.1], span(way, front + 0.05, back - 0.1), h, -1, 0xd8d8d2);
   for (const x of [a + 3, m, b - 3]) kit.floor(look.lamp, [x - 0.6, x + 0.6], span(way, 6.9, 7.1), h - 0.012, -1);
   for (const x of [m - 3, m + 3]) bench(kit, look, x, o(back - 0.75), f, 2.2);
+  // Menlo Park is just up the road.
+  if (way === 'one' && n === 5) bulb(kit, look, m, o(7.2), h);
   if (n % 2) { kit.box(look.plain, [m - 0.5, m + 0.5], [o(back - 0.5) - 0.03, o(back - 0.5) + 0.03], [TOP + 0.75, TOP + 2], HUE.black); kit.wall(look.sheet, [m - 0.46, m + 0.46], o(back - 0.5) + f * 0.036, [TOP + 0.79, TOP + 1.96], f, 0xffffff, uv('times')); }
+}
+
+/** A lamp of the oldest kind, on a long wire */
+function bulb(kit: Kit, look: Look, u: number, o: number, h: number) {
+  round(kit, look.plain, [u, o, h], [u, o, h - 0.62], 0.008, HUE.black, 5);
+  round(kit, look.plain, [u, o, h - 0.62], [u, o, h - 0.7], 0.03, 0x9a7a3a, 8);
+  for (const d of [-1, 1]) { kit.bar(look.lamp, [u, o + d * 0.006, h - 0.7], [u, o + d * 0.024, h - 0.83], 0.006); kit.bar(look.lamp, [u, o + d * 0.024, h - 0.83], [u, o, h - 0.86], 0.006); }
+  for (const [a, b, r] of [[0.69, 0.74, 0.035], [0.74, 0.8, 0.06], [0.8, 0.87, 0.066], [0.87, 0.91, 0.045]]) round(kit, look.glass, [u, o, h - a], [u, o, h - b], r, 0xffffff, 10);
 }
 
 /** The way down to the tunnel: a stair behind a railing, with a painted wall at its foot, and the shaft of the lift. */

@@ -107,7 +107,7 @@ export function make({ file, line }: WorldData): Landmark {
       ],
       close: [
         ...POLES.flatMap((u) => (['one', 'two'] as const).map((way) => slim([u, across(way, POLE.out)], [u, across(way, POLE.out)], POLE.half + 0.02, [-1, POLE.high]))),
-        ...lampSpots().map((u) => slim([u, across('two', NARROW - 1.1)], [u, across('two', NARROW - 0.1)], 0.15, [TOP, TOP + 3.9])),
+        ...lampSpots().map((u) => slim([u, across('two', NARROW - 0.9)], [u, across('two', NARROW - 0.1)], 0.12, [TOP, TOP + 3.9])),
         slim([NAMES.across.one, across('one', 5.2)], [NAMES.across.one, across('one', 3)], 0.1, [TOP + 2, TOP + 3.4]),
         slim([NAMES.across.two, across('two', 2.7)], [NAMES.across.two, across('two', 4.4)], 0.1, [TOP, TOP + 2.7]),
       ],

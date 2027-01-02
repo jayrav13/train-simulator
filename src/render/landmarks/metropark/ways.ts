@@ -26,10 +26,10 @@ function vault(kit: Kit, look: Look, a: P, b: P, half: number, high: number, ris
     const [d0, h0] = ring(i, half + 0.16, 0.06);
     const [d1, h1] = ring(i + 1, half + 0.16, 0.06);
     // The ribs run over the arch: the picture goes along the way, its seams across it.
-    kit.quad(look.seams, shift(b, side, d0, h0), shift(a, side, d0, h0), shift(a, side, d1, h1), shift(b, side, d1, h1), 0xffffff, [0, i / 4, long / 0.9, (i + 1) / 4]);
+    kit.quad(look.seams, shift(a, side, d0, h0), shift(b, side, d0, h0), shift(b, side, d1, h1), shift(a, side, d1, h1), 0xffffff, [0, i / 4, long / 0.9, (i + 1) / 4]);
     const [e0, g0] = ring(i, half + 0.1, 0);
     const [e1, g1] = ring(i + 1, half + 0.1, 0);
-    kit.quad(look.plain, shift(a, side, e0, g0), shift(b, side, e0, g0), shift(b, side, e1, g1), shift(a, side, e1, g1), 0xbfc0bc);
+    kit.quad(look.plain, shift(b, side, e0, g0), shift(a, side, e0, g0), shift(a, side, e1, g1), shift(b, side, e1, g1), 0xbfc0bc);
   }
 }
 /** The red band around the open end of an arch. `way`: 1 if it is seen by who stands beyond `b`. */
@@ -40,7 +40,7 @@ function lip(kit: Kit, look: Look, a: P, b: P, half: number, high: number, rise:
   for (let i = 0; i < n; i++) {
     const at = (t: number, wide: number, lift: number): P => { const x = -Math.cos((t / n) * Math.PI); return shift(p, side, x * wide, high + lift + Math.sin((t / n) * Math.PI) ** 0.85 * rise); };
     const q = [at(i, half + 0.02, -0.14), at(i + 1, half + 0.02, -0.14), at(i + 1, half + 0.17, 0.08), at(i, half + 0.17, 0.08)];
-    if (way < 0) kit.quad(look.plain, q[0], q[1], q[2], q[3], HUE.red); else kit.quad(look.plain, q[1], q[0], q[3], q[2], HUE.red);
+    if (way > 0) kit.quad(look.plain, q[0], q[1], q[2], q[3], HUE.red); else kit.quad(look.plain, q[1], q[0], q[3], q[2], HUE.red);
   }
 }
 
@@ -64,7 +64,7 @@ function floor(kit: Kit, look: Look, a: P, b: P, half: number, deep = 0.34) {
       const h = a[2] - (drop * (i + 1)) / n;
       const [p, q] = [at(t0, h), at(t1, h)];
       kit.quad(look.plain, edge(p, -half, 0), edge(q, -half, 0), edge(q, half, 0), edge(p, half, 0), 0xb0aea7);
-      kit.quad(look.plain, edge(p, half, 0), edge(p, -half, 0), edge(p, -half, drop / n), edge(p, half, drop / n), 0x85837d);
+      kit.quad(look.plain, edge(p, -half, 0), edge(p, half, 0), edge(p, half, drop / n), edge(p, -half, drop / n), 0x85837d);
     }
     // A black handrail down the middle.
     kit.bar(look.plain, [a[0], a[1], a[2] + 0.92], [b[0], b[1], b[2] + 0.92], 0.05, HUE.black);

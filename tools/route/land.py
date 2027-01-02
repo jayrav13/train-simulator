@@ -327,8 +327,8 @@ class Abutments:
     so that a wall stands around it. The bank ends where the survey has it end, or halfway between two points of the track."""
 
     def __init__(self, laid, bridge, dem, skip, even):
-        """`even` is the land as the grid of the ground takes it: what is left low goes by that, or walls would stand where the two differ (#318)."""
-        self.dem, self.parts = even, []
+        """`even` is the land as the grid of the ground takes it: where what is left low ends it goes by that, or walls would stand where the two differ (#318)."""
+        self.dem, self.even, self.parts = dem, even, []
         q = np.vstack([t["q"] for t in laid.values()])
         low, high, lines, ends, start = [], [], [], [], 0
         for t in laid.values():
@@ -373,8 +373,15 @@ class Abutments:
     def floor(self, p):
         """The survey has the foot of a sheer end a little further on than its top, so near the wall the land is as high as it is there."""
         i = self.near.query(p)[1]
-        r = np.clip(4 - 0.8 * shapely.distance(self.lines[i], shapely.points(p)), 0, 3)
-        return np.minimum(self.dem(*p.T), self.dem(*(p + self.ends[i, 2:] * r[:, None]).T))
+        off, away = shapely.distance(self.lines[i], shapely.points(p)), p - self.ends[i, :2]
+        r = np.clip(4 - 0.8 * off, 0, 3)
+        z = np.minimum(self.dem(*p.T), self.dem(*(p + self.ends[i, 2:] * r[:, None]).T))
+        # At the wall itself the survey as it is: smoothed, its foot rises out of the street below.
+        edge = np.maximum(np.clip((off - 4) / 2.5, 0, 1), np.clip((np.abs(away[:, 0] * self.ends[i, 3] - away[:, 1] * self.ends[i, 2]) - WING + 3.5) / 2.5, 0, 1))
+        k = np.flatnonzero(edge)
+        if len(k):
+            z[k] += (self.even(*p[k].T) - z[k]) * edge[k]
+        return z
 
 
 def unit(v):

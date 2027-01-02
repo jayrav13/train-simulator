@@ -35,7 +35,7 @@ def region(tracks, streets):
     beds = land.Beds(ways, at, lines, dem, near, lambda p: np.ones(len(p), bool), lambda p: np.zeros(len(p)))
     bank = lambda p: np.where((d := near(p))[0] < 14, d[1] - land.BELOW, dem(*p.T))
     low = land.Streets(ways, at, lines, [], dem, near, land.Beside(laid, np.concatenate([t["z"] for t in laid.values()]), none, none),
-                       land.Abutments(laid, none, dem, none), nobody, beds, lambda x, y: bank(np.column_stack([x, y])), [])
+                       land.Abutments(laid, none, dem, none, dem), nobody, beds, lambda x, y: bank(np.column_stack([x, y])), [])
     cuts = lambda chunk: low.cuts(chunk, 500, 2.5, lambda x, y: bank(np.column_stack([x, y])), shapely.Polygon())[:2]
     return low, lambda p: low(p, beds(p, bank(p))), cuts
 

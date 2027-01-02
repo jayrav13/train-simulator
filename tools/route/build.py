@@ -1050,7 +1050,8 @@ def height(tags, area):
     if tags["building"] in ("garage", "garages", "shed", "carport"):
         return 3.0
     if tags["building"] == "roof":
-        return 5.0 if area > 60 else 3.5
+        # One over people who wait is low, however long: a bus stop of 50 m looked like a frame without a purpose (#318).
+        return 5.0 if area > 60 and tags.get("amenity") != "shelter" else 3.5
     if furnishing.station(tags) and area <= DEPOT:
         return 4.4  # one floor below a pitched roof
     return 9.0 if area > 2000 else 7.0 if area > 60 else 3.5

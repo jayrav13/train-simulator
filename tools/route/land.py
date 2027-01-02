@@ -110,6 +110,7 @@ class Beside:
                     pieces.append(LineString(t["q"][k:k + 2]).buffer(wide, cap_style="flat"))
             start += len(t["q"])
         # The outer side of a bend would have notches.
+        # As this is made simpler as one, a new track anywhere moves a few corners all along the line, here and in the other outlines of this file (#305).
         whole = unary_union(pieces).buffer(0.2).buffer(-0.2).simplify(0.05)
         self.parts = [p for p in shapely.get_parts(whole) if p.geom_type == "Polygon" and p.area > 4]
         self.area = unary_union(self.parts).buffer(0.02)

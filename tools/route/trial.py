@@ -148,7 +148,11 @@ class Trial:
         # Only whether a track runs into a building depends on what else is there.
         known = {json.dumps([t["x"], t["y"], t["z"]]): t for t in old["sides"]}
         ends = [self.within(np.column_stack([t["x"], t["y"]])[[0, -1]], 0).any() for t in new["sides"]]
-        out["sides"] = [t if near else known.get(json.dumps([t["x"], t["y"], t["z"]]), t) for t, near in zip(new["sides"], ends)]
+        def ended(t):
+            o = known.get(json.dumps([t["x"], t["y"], t["z"]]), t)
+            stop = {"stop": o["stop"]} if "stop" in o else {}
+            return {**{k: t[k] for k in "xyz"}, **stop, **{k: v for k, v in t.items() if k not in ("x", "y", "z", "stop")}}
+        out["sides"] = [t if near else ended(t) for t, near in zip(new["sides"], ends)]
         return out
 
     def index(self, new):

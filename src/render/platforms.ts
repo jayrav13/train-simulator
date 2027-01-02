@@ -40,9 +40,9 @@ export function platforms(file: RouteFile): (square: Square) => Making {
     const [slab, strip, paint, glass] = Array.from({ length: 4 }, () => new Builder());
     const small = new Bars(box);
     const lamps: { at: THREE.Matrix4; color: THREE.Color }[] = [];
-    const high = file.look.platformHeight;
     for (const p of square.platforms) {
       const look: Look = { roof: new THREE.Color(p.paint?.[0] ?? PAINT.roof).multiplyScalar(0.82), steel: new THREE.Color(p.paint?.[1] ?? PAINT.steel) };
+      const high = p.high ?? file.look.platformHeight;
       surface(p, high, slab, strip, small);
       yield;
       if (p.hall) pillars(p, high, paint);

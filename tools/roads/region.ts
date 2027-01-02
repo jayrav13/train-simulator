@@ -194,7 +194,7 @@ export function region(id: string) {
 
   /** Platforms, which hide what lies behind them, with the height of their top */
   const platforms = new Near<{ p: Point[]; hall: boolean; top: number }>(25);
-  for (const q of squares.flatMap((s) => s.platforms)) platforms.add({ p: q.p, hall: !!q.hall, top: Math.max(...q.wall.map(([z]) => z)) + file.look.platformHeight }, ...bounds(q.p));
+  for (const q of squares.flatMap((s) => s.platforms)) platforms.add({ p: q.p, hall: !!q.hall, top: Math.max(...q.wall.map(([z]) => z)) + (q.high ?? file.look.platformHeight) }, ...bounds(q.p));
   const platformAt = (x: number, y: number) => platforms.at(x, y).find((q) => inside(x, y, q.p));
 
   const trees = new Near<[number, number, number, number]>(10);

@@ -1,4 +1,4 @@
-import type { Deck } from '../../src/route-file';
+import { railed, type Deck } from '../../src/route-file';
 import { beside } from './beside';
 import { middle, topOf, WIDE, type Point, type Region, type Span } from './region';
 
@@ -55,7 +55,7 @@ export function check(r: Region, part = 0, parts = 1): Raw[] {
   };
   /** Whether there is paint, and no building or ramp over it */
   const seen = (x: number, y: number) => !r.unpainted(x, y) && !r.buildingAt(x, y) && !r.spansAt(x, y).some((q) => q.deck.kind === 'ramp' && topOf(q, x, y) > r.ground(x, y));
-  const isRoad = (d: Deck) => d.kind !== 'rail';
+  const isRoad = (d: Deck) => !railed(d);
 
   for (const [n, w] of r.ways.entries()) {
     if (n % parts !== part) continue;
@@ -92,7 +92,7 @@ export function check(r: Region, part = 0, parts = 1): Raw[] {
       const joins = near(0) || near(1);
       for (const q of spans) {
         if (q.deck.kind === 'ramp' && carries(q, x, y, dx, dy)) continue;
-        const [top, rail] = [topOf(q, x, y), q.deck.kind === 'rail'];
+        const [top, rail] = [topOf(q, x, y), railed(q.deck)];
         const under = top - (q.deck.kind === 'ramp' ? Infinity : q.deck.depth);
         if (top - z[i] > 0.5 && z[i] + ROOM > under && (!joins || rail)) hit('blocked', x, y, z[i], rail ? z[i] + ROOM - under : Math.min(top - z[i], z[i] + ROOM - under));
       }

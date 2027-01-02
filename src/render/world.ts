@@ -18,6 +18,7 @@ import { berths, choose, keyOf, ParkedView, solids, type Parked, type Berth, typ
 import { platforms } from './platforms';
 import { AT_ONCE, Sections, WAIT, type Part } from './sections';
 import { Sight, type Beam } from './sight';
+import { trackside } from './trackside';
 import { depth, tunnels } from './tunnels';
 import { markings } from './streets';
 import { track } from './track';
@@ -125,7 +126,7 @@ export class World {
     const { square: size, squares } = file.world;
     const [stops, houses, bores] = [platforms(file), buildings(ground), tunnels(line.tunnels)];
     const makers = [
-      markings(file), cars(file), bridges(), walls(file), steel(), bores, stops, fences, houses, (s: Square) => trees.make(s),
+      markings(file), cars(file), bridges(), walls(file), trackside(), steel(), bores, stops, fences, houses, (s: Square) => trees.make(s),
       ...special.flatMap((l) => l.ground ?? []),
     ];
     this.sections = new Sections([

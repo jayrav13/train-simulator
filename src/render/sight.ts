@@ -249,6 +249,26 @@ export class Sight {
     return taken / (looks.length * ACROSS.length * UPWARD.length);
   }
 
+  /** Which share of the picture of camera 1 the buildings close to it take up, also those below it: from just above a roof, that hides what is beside the train */
+  covered(eye: Place, focus: Place, aspect: number): number {
+    const solids: Box[] = [];
+    for (const g of this.parts(eye[0], eye[1], WALL)) for (const s of g.walls) if (near(s, eye[0], eye[1], WALL)) solids.push(s);
+    if (!solids.length) return 0;
+    const [dx, dy, dz] = [focus[0] - eye[0], focus[1] - eye[1], focus[2] - eye[2]];
+    const flat = Math.hypot(dx, dy) || 1;
+    const far = Math.hypot(flat, dz);
+    let taken = 0;
+    for (const u of ACROSS) for (const v of LEVELS) {
+      const [across, up] = [u * TALL * aspect, v * TALL];
+      // Ahead on the map and up, for a metre along the middle of the picture
+      const [on, rise] = [(flat - dz * up) / far, (dz + flat * up) / far];
+      const reach = WALL / Math.hypot(1, across, up);
+      const to: Place = [eye[0] + ((dx * on + dy * across) / flat) * reach, eye[1] + ((dy * on - dx * across) / flat) * reach, eye[2] + rise * reach];
+      if (solids.some((s) => crosses(s.b, eye, to))) taken++;
+    }
+    return taken / (ACROSS.length * LEVELS.length);
+  }
+
   /** Whether something slim, which `clear` looks past, stands between two places */
   screened(from: Place, to: Place): boolean {
     const [x0, x1] = [Math.min(from[0], to[0]), Math.max(from[0], to[0])];
@@ -704,6 +724,8 @@ const FURTHEST = 250;
 
 /** Something higher than camera 3 and within this of it takes up its picture, m; where in the picture that is looked for, as shares of half its width and height; and how much wider than high a window usually is */
 const [WALL, ACROSS, UPWARD, WINDOW] = [20, [-0.9, -0.7, -0.5, -0.3, -0.1, 0.1, 0.3, 0.5, 0.7, 0.9], [-0.5, 0, 0.5], 1.6];
+/** The same as `UPWARD` for camera 1, which looks down on what is close to it */
+const LEVELS = [-0.9, -0.7, -0.5, -0.3, -0.1, 0.1, 0.3, 0.5, 0.7, 0.9];
 /** More of the picture than this behind such things is too much, if another place has less by so much */
 export const [WALLED, LESS] = [0.1, 0.05];
 /** A place for a train on its way is looked for this far ahead of it, and matters until the locomotive is so far past: then the coaches still go by, m */

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Deck, SquareFile } from '../route-file';
+import { railed, type Deck, type Platform, type RouteFile, type SquareFile } from '../route-file';
 import { Builder, toScene, type Making } from './geometry';
 import type { Square } from './world-file';
 import { asphalt, chainLink, concrete } from './textures';
@@ -25,12 +25,12 @@ const materials = () => ({
 });
 
 /** Road and rail bridges with their walls, supports and road markings, and level crossings. */
-export function bridges(): (square: Square) => Making {
+export function bridges(file: Pick<RouteFile, 'look'>): (square: Square) => Making {
   const m = materials();
-  return (square) => build(square, m);
+  return (square) => build(square, m, file.look.platformHeight);
 }
 
-function* build(square: Square, m: ReturnType<typeof materials>): Making {
+function* build(square: Square, m: ReturnType<typeof materials>, platformHeight: number): Making {
   const [stone, road, paint, plate, mesh, gate, panel, groove] = Array.from({ length: 8 }, () => new Builder());
   const yellow = new THREE.Color(0xd9a41c);
   const white = new THREE.Color(0xe8e6de);
@@ -62,7 +62,13 @@ function* build(square: Square, m: ReturnType<typeof materials>): Making {
         // The walls of a ramp run out where it meets the ground.
         const end = (n: number) => (d.kind === 'ramp' ? Math.min((at.length - 1 - n) / 3, 1) * high + 0.03 : high);
         const [hp, hq] = k ? [end(i), end(i - 1)] : [end(i - 1), end(i)];
-        sides.box(low, low.map((v, n) => down(v, -(n === 0 || n === 1 ? hp : hq))), 4);
+        const box = (of: Four) => sides.box(of, of.map((v, n) => down(v, -(n === 0 || n === 1 ? hp : hq))), 4);
+        if (!railed(d)) box(low as Four);
+        // Each side runs against the other.
+        else for (const [from, to] of girder(d, i, k, thick, high, square.platforms, platformHeight)) {
+          const [u, v] = k ? [1 - to, 1 - from] : [from, to];
+          box([low[0].clone().lerp(low[3], u), low[1].clone().lerp(low[2], u), low[1].clone().lerp(low[2], v), low[0].clone().lerp(low[3], v)]);
+        }
         if (d.kind === 'road' || d.kind === 'foot') {
           const [m, n] = [p.clone().lerp(pi, 0.5), q.clone().lerp(qi, 0.5)];
           mesh.quad(down(m, -high), down(n, -high), down(n, -high - SCREEN), down(m, -high - SCREEN), [run / 3, 0, (run + length) / 3, 1]);
@@ -182,6 +188,51 @@ function* build(square: Square, m: ReturnType<typeof materials>): Making {
     [panel, m.panel, true], [groove, m.groove, false], [plate, m.plate, true], [mesh, screenMaterial(), false], [gate, m.gate, true],
   ] as const) if (!b.empty) yield b.mesh(material, shadows);
 }
+
+/**
+ * Where the girder on one side of a railway bridge stands between two of its sections, from 0 at the one before `i` to 1 at it:
+ * not where the top of a platform lies at its height, as it would come up through the edge (#318). `k` is 0 for the left side and 1 for the right.
+ */
+export function girder({ sections }: Pick<Deck, 'sections'>, i: number, k: number, thick: number, tall: number, platforms: Pick<Platform, 'p' | 'wall' | 'high'>[], platformHeight: number): [from: number, to: number][] {
+  if (!platforms.length) return [[0, 1]];
+  const [a, b] = [sections[i - 1], sections[i]];
+  /** A line along it, so far in from the edge */
+  const line = (by: number) => [a, b].map((s) => {
+    const u = by / Math.hypot(s[2] - s[0], s[3] - s[1]);
+    return [0, 1].map((n) => s[n] + (s[n + 2] - s[n]) * (k ? 1 - u : u));
+  });
+  const lines = [0, thick / 2, thick].map(line);
+  const [xs, ys] = [0, 1].map((n) => lines.flatMap((l) => l.map((q) => q[n])));
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const near = platforms.filter(({ p, wall, high = platformHeight }) => wall.some(([z]) => z + high > Math.min(a[4], b[4])) && wall.some(([z]) => z + high < Math.max(a[4], b[4]) + tall)
+    && p.some(([x]) => x >= x0) && p.some(([x]) => x <= x1) && p.some(([, y]) => y >= y0) && p.some(([, y]) => y <= y1));
+  if (!near.length) return [[0, 1]];
+  const cuts = [0, 1];
+  for (const [[ax, ay], [bx, by]] of lines) for (const { p } of near) p.forEach(([cx, cy], j) => {
+    const [dx, dy] = p[(j + 1) % p.length];
+    const across = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
+    if (!across) return;
+    const t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / across;
+    const u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / across;
+    if (t > 0 && t < 1 && u >= 0 && u <= 1) cuts.push(t);
+  });
+  cuts.sort((m, n) => m - n);
+  const free: [number, number][] = [];
+  for (let c = 1; c < cuts.length; c++) {
+    const [from, to] = [cuts[c - 1], cuts[c]];
+    const u = (from + to) / 2;
+    if (to - from < 1e-6 || lines.some(([m, n]) => near.some(({ p }) => within(m[0] + (n[0] - m[0]) * u, m[1] + (n[1] - m[1]) * u, p)))) continue;
+    const last = free[free.length - 1];
+    if (last?.[1] === from) last[1] = to; else free.push([from, to]);
+  }
+  return free;
+}
+
+const within = (x: number, y: number, p: [number, number][]) => p.reduce((odd, [ax, ay], i) => {
+  const [bx, by] = p[(i + 1) % p.length];
+  return (ay > y) !== (by > y) && x < ((bx - ax) * (y - ay)) / (by - ay) + ax ? !odd : odd;
+}, false);
+
 type Four = [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
 
 /** Distance from a point to a straight piece of track, m */

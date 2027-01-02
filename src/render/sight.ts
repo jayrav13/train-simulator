@@ -99,7 +99,7 @@ const parted = (walls: Box[], bridges: Box[], close: Close[] = [], full: Box[] =
 };
 const near = (s: Bounds, x: number, y: number, reach: number) => s.x0 <= x + reach && s.x1 >= x - reach && s.y0 <= y + reach && s.y1 >= y - reach;
 
-type Box = { b: Solid; x0: number; x1: number; y0: number; y1: number; bridge: boolean; /** The middle of a piece of tunnel, from one end to the other */ bore?: [x: number, y: number, toX: number, toY: number]; hall?: boolean; open?: boolean; roof?: boolean; /** A roof over a platform, or stairs up from one */ platform?: boolean };
+type Box = { b: Solid; x0: number; x1: number; y0: number; y1: number; bridge: boolean; /** The middle of a piece of tunnel, from one end to the other */ bore?: [x: number, y: number, toX: number, toY: number]; hall?: boolean; open?: boolean; roof?: boolean; /** A roof over a platform, or stairs up from one */ platform?: boolean; /** A railway bridge or viaduct */ deck?: boolean };
 
 /** Finds whether buildings or bridges stand between two places. */
 export class Sight {
@@ -161,7 +161,8 @@ export class Sight {
     }));
     // A rail bridge carries the tracks, so the chase camera is never under one, nor under the viaduct of another railway beside them.
     this.groups.set(square, parted([
-      ...[...buildings, ...spans(decks.filter(railed)), ...lids.flatMap(covered)].map(box(false)),
+      ...[...buildings, ...lids.flatMap(covered)].map(box(false)),
+      ...spans(decks.filter(railed)).map((b) => ({ ...box(false)(b), deck: true })),
       ...[...roofPieces(platforms), ...platforms.flatMap(stairs)].map((b) => ({ ...box(false)(b), platform: true })),
     ], [
       ...spans(decks.filter((d) => !railed(d))).map((b) => ({ ...box(true)(b), roof: b.roof })),
@@ -247,6 +248,36 @@ export class Sight {
       }
     }
     return taken / (looks.length * ACROSS.length * UPWARD.length);
+  }
+
+  /**
+   * Which share of the picture of camera 1 the buildings close to it take up, also those below it: from just above a roof, that hides what is beside the train.
+   * With `all`, for a place to go to, standing trains, road bridges and what is slim count as well.
+   */
+  covered(eye: Place, focus: Place, aspect: number, all = false): number {
+    const solids: Solid[] = [];
+    for (const g of this.parts(eye[0], eye[1], WALL)) {
+      // The bridge that carries the train is no roof.
+      for (const s of g.walls) if (near(s, eye[0], eye[1], WALL) && !(s.deck && s.b.top < focus[2])) solids.push(s.b);
+      if (!all) continue;
+      for (const s of g.full) if (near(s, eye[0], eye[1], WALL)) solids.push(s.b);
+      for (const s of g.bridges) if (!s.open && near(s, eye[0], eye[1], WALL)) solids.push(s.b);
+      for (const c of g.close) if (Math.hypot((c.from[0] + c.to[0]) / 2 - eye[0], (c.from[1] + c.to[1]) / 2 - eye[1]) < WALL + Math.hypot(c.to[0] - c.from[0], c.to[1] - c.from[1]) / 2) solids.push(slab(c));
+    }
+    if (!solids.length) return 0;
+    const [dx, dy, dz] = [focus[0] - eye[0], focus[1] - eye[1], focus[2] - eye[2]];
+    const flat = Math.hypot(dx, dy) || 1;
+    const far = Math.hypot(flat, dz);
+    let taken = 0;
+    for (const u of ACROSS) for (const v of LEVELS) {
+      const [across, up] = [u * TALL * aspect, v * TALL];
+      // Ahead on the map and up, for a metre along the middle of the picture
+      const [on, rise] = [(flat - dz * up) / far, (dz + flat * up) / far];
+      const reach = WALL / Math.hypot(1, across, up);
+      const to: Place = [eye[0] + ((dx * on + dy * across) / flat) * reach, eye[1] + ((dy * on - dx * across) / flat) * reach, eye[2] + rise * reach];
+      if (solids.some((s) => crosses(s, eye, to))) taken++;
+    }
+    return taken / (ACROSS.length * LEVELS.length);
   }
 
   /** Whether something slim, which `clear` looks past, stands between two places */
@@ -626,6 +657,9 @@ const [TURNS, LIFTS, SIZES] = [[0, 0.08, -0.08, 0.16, -0.16, 0.24, -0.24, 0.32, 
 /** What moving costs: a whole `TURN`, or as much of the other two, against 1% of the picture behind bars */
 const [UP, SIZE, PERCENT] = [0.25, 0.4, 0.3];
 
+/** Those that reach within some distance of a place, m, by the middle of each, as a beam can be long */
+export const barsNear = (bars: Beam[], [x, y]: Place, reach = CLOSE) => bars.filter(({ from, to }) => Math.hypot((from[0] + to[0]) / 2 - x, (from[1] + to[1]) / 2 - y) < reach + Math.hypot(to[0] - from[0], to[1] - from[1]) / 2);
+
 /** Which share of the picture of camera 1 bars close to the lens take up. `aspect`: how much wider than high the window is */
 export function barred(bars: Beam[], eye: Place, focus: Place, aspect: number): number {
   const broad = TALL * aspect;
@@ -667,8 +701,7 @@ export function clearWires(sight: Sight, poles: [number, number][], bars: Beam[]
   const aside: Orbit = { yaw: turnAside(sight, poles, focus, behind, view, drawn), pitch: 0, distance: 0 };
   const moved = (by: Orbit): Orbit => ({ yaw: view.yaw + by.yaw, pitch: view.pitch + by.pitch, distance: view.distance + by.distance });
   const reach = view.distance * 1.3 + CLOSE;
-  // A beam can be long, and its middle far away.
-  const near = bars.filter(({ from, to }) => Math.hypot((from[0] + to[0]) / 2 - focus[0], (from[1] + to[1]) / 2 - focus[1]) < reach + Math.hypot(to[0] - from[0], to[1] - from[1]) / 2);
+  const near = barsNear(bars, focus, reach);
   const now = barred(near, drawn(moved(aside)), focus, aspect);
   if (now < BARRED) return aside;
   const close = poles.filter(([x, y]) => Math.hypot(x - focus[0], y - focus[1]) < reach);
@@ -704,6 +737,8 @@ const FURTHEST = 250;
 
 /** Something higher than camera 3 and within this of it takes up its picture, m; where in the picture that is looked for, as shares of half its width and height; and how much wider than high a window usually is */
 const [WALL, ACROSS, UPWARD, WINDOW] = [20, [-0.9, -0.7, -0.5, -0.3, -0.1, 0.1, 0.3, 0.5, 0.7, 0.9], [-0.5, 0, 0.5], 1.6];
+/** The same as `UPWARD` for camera 1, which looks down on what is close to it */
+const LEVELS = [-0.9, -0.7, -0.5, -0.3, -0.1, 0.1, 0.3, 0.5, 0.7, 0.9];
 /** More of the picture than this behind such things is too much, if another place has less by so much */
 export const [WALLED, LESS] = [0.1, 0.05];
 /** A place for a train on its way is looked for this far ahead of it, and matters until the locomotive is so far past: then the coaches still go by, m */

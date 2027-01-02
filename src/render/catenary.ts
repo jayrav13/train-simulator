@@ -153,7 +153,7 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>, roofs
       w.segment(a.at(foot, high + 0.05), a.at(o, high), 0.03);
       w.segment(a.at(foot, CONTACT + 0.25), a.at(o, high), 0.035);
       w.segment(a.at(foot - back * (bored ? 0.1 : 0.6), CONTACT + 0.55), a.at(o + stagger, CONTACT + 0.02), 0.02);
-      if (bored) continue; // the camera passes too close for these, as they do not fade like wires
+      if (bored) continue; // the camera passes so close to these that they would fade in and out all the way
       hang(a.at(foot - back * 0.4, high + 0.2));
       hang(a.at(foot - back * 0.4, CONTACT + 0.65));
     }

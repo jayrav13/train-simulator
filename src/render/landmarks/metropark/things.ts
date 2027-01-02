@@ -2,7 +2,7 @@ import type * as THREE from 'three';
 import { CONTACT } from '../../catenary';
 import type { Making } from '../../geometry';
 import type { WorldData } from '../../load';
-import { Wires } from '../../wires';
+import { early, Wires } from '../../wires';
 import { Kit, meshes, round, type P } from '../san-francisco/kit';
 import { HUE, type Look } from './look';
 import { BAY, EDGE, HELD, LAMPS, NAMES, NARROW, POLE, POLES, SIGNS, TOP, type Flat, type Turn } from './plan';
@@ -56,7 +56,7 @@ export function* poles(site: Site, look: Look, line: WorldData['line'], material
       }
       for (const s of [-1, 1]) kit.bar(look.plain, [u, o, arms[0] - 1], [u, o + s * 1.5, arms[0] - 0.08], 0.06, HUE.pole);
       const inside = facing(way);
-      for (const h of [7.75, CONTACT + 0.32]) round(kit, look.plain, [u, o + inside * 0.35, h], [u, o + inside * 0.75, h], 0.07, HUE.insulator, 8);
+      for (const h of [7.75, CONTACT + 0.32]) round(kit, look.glaze, [u, o + inside * 0.35, h], [u, o + inside * 0.75, h], 0.07, HUE.insulator, 8);
     }
     // Across all four tracks: one that hangs, one that is straight, and one that holds the lowest in place.
     const [a, b] = [across('one', out), across('two', out)];
@@ -84,7 +84,7 @@ export function* poles(site: Site, look: Look, line: WorldData['line'], material
     for (let i = 1; i < at.length; i++) w.hanging(at[i - 1], at[i], 1.3, 0.012, 10);
   }
   yield;
-  yield* meshes(kit, 'Metropark wire poles');
+  yield* early(meshes(kit, 'Metropark wire poles'), look.glaze);
   const m = w.mesh(material);
   m.name = 'Metropark wires';
   yield m;

@@ -9,7 +9,7 @@ const c = new THREE.Color();
 const light = ({ r, g, b }: THREE.Color) => r + g + b;
 
 describe('the tint of a tree', () => {
-  it.each([['blue', 0x141a3c], ['purple', 0x30183a], ['almost black', 0x0f001f], ['teal', 0x0095a7]])('is that of leaves where the photo is %s', (_, photo) => {
+  it.each([['blue', 0x141a3c], ['purple', 0x30183a], ['almost black', 0x0f001f], ['black', 0], ['teal', 0x0095a7]])('is that of leaves where the photo is %s', (_, photo) => {
     const { r, g, b } = colorOf(photo, c);
     expect(b).toBeLessThan(g * 0.63);
     expect(r).toBeLessThan(g * 1.3);

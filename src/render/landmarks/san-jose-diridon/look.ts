@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fading } from '../../wires';
 import * as paint from './paint';
 import { sheet } from './sheet';
 
@@ -20,6 +21,8 @@ export function* lookOf() {
   const matt = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ roughness: 0.92, vertexColors: true, ...o });
   return {
     plain: matt({ roughness: 0.68 }),
+    /** What hangs on wires, and fades with them close to the camera */
+    glaze: fading(matt({ roughness: 0.68 })),
     paving: matt({ map: map.paving }),
     domes: matt({ map: map.domes, roughness: 0.8 }),
     deck: matt({ map: map.deck, roughness: 0.75 }),

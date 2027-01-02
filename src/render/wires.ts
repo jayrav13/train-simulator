@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Making } from './geometry';
 
 /** How much is there of a wire, or of what hangs on one, so close to the camera: `at` is the place from it, m */
 const there = (at: string) => `smoothstep(1.0, 5.0, length(${at}))`;
@@ -48,13 +49,22 @@ export function wireMaterial() {
   });
 }
 
-/** Has insulators fade right in front of the camera as their wires do, or they would hang in the air there. They still hide what is behind them, so they need no order among themselves. */
+/** Has insulators fade right in front of the camera as their wires do, or they would hang in the air there. They still hide what is behind them, so they need no order among themselves, until so little is left of them that wires behind would seem cut. */
 export function fading<M extends THREE.MeshStandardMaterial>(material: M): M {
   material.transparent = true;
+  material.alphaTest = 0.25;
   material.onBeforeCompile = (s) => {
     s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.a *= ${there('vViewPosition')};`);
   };
   return material;
+}
+
+/** Has what is made of a fading material drawn before glass and wires, which blend over it as over all that is solid */
+export function* early(pieces: Making, material: THREE.Material): Making {
+  for (const o of pieces) {
+    if (o instanceof THREE.Mesh && o.material === material) o.renderOrder = -1;
+    yield o;
+  }
 }
 
 export class Wires {

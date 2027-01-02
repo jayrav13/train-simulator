@@ -7,6 +7,8 @@ import { ease } from './ease';
 import { barred, barsNear, clearOrbit, clearWires, lens, LESS, orbitPlace, poleBefore, ROW, runsThrough, screenedAt, sees, shows, trackside, WALLED, walledAt, type Beam, type Offset, type Orbit, type Place, type Room, type Sight, type Spot } from './sight';
 import type { TrainView } from './train-view';
 
+/** A train that leaves comes this close to camera 3 at the edge of its track before that takes another place, m */
+const ARM = 25;
 /** Nothing closer to the camera than this is drawn, m. The less, the worse far things are told apart. */
 export const NEAR = 0.5;
 /** And nothing that lies further ahead than this, m. What tools/route/horizon.py leaves out of the far land depends on it */
@@ -140,7 +142,7 @@ export class Cameras {
   /** Whether the train stood in the last picture of camera 3 */
   private stood = false;
   /** The place of camera 3, as a chainage and a position, and where the train was when it was picked */
-  private spot: { s: number; from: number; position: THREE.Vector3 } | null = null;
+  private spot: { s: number; from: number; edge?: boolean; position: THREE.Vector3 } | null = null;
   private readonly focus = new THREE.Vector3();
 
   /** Chainages of the wire supports, in order */
@@ -435,8 +437,8 @@ export class Cameras {
   }
 
   /** Camera 3 goes to a place, picked with the train at `from` */
-  private stand({ s, place: [x, y, z] }: Spot, from: number) {
-    this.spot = { s, from, position: new THREE.Vector3(x, z, -y) };
+  private stand({ s, place: [x, y, z], edge }: Spot, from: number) {
+    this.spot = { s, from, edge, position: new THREE.Vector3(x, z, -y) };
   }
 
   /** `rate`: how much faster than life the trip runs */
@@ -511,14 +513,17 @@ export class Cameras {
       const lost = came && !sees(this.sight!, train.route, came, s);
       const shut = came && !lost ? walledAt(this.sight!, train.route, came, s) : 0;
       this.stood = stands;
-      if (!this.spot || lost || s > this.spot.s + train.length + 60 || (s < this.spot.s - 400 && Math.abs(s - this.spot.from) > AGAIN)) {
+      // Coaches at arm's length would fill the picture, so it leaves the edge of a track once before the train comes by.
+      const passes = this.spot?.edge && !stands && s > this.spot.s - ARM;
+      if (!this.spot || lost || passes || s > this.spot.s + train.length + 60 || (s < this.spot.s - 400 && Math.abs(s - this.spot.from) > AGAIN)) {
         this.stand(trackside(this.sight!, train.route, s + 180, this.masts, this.toTrack, stands ? s : undefined), s);
       } else if (came && (shut > WALLED || screenedAt(this.sight!, train.route, came, s) >= ROW)) {
         const other = trackside(this.sight!, train.route, s + 180, this.masts, this.toTrack, s);
         const [now, then] = [came, other.place].map((place) => screenedAt(this.sight!, train.route, place, s));
         const wall = walledAt(this.sight!, train.route, other.place, s);
-        // Not behind a row of columns instead, but out from behind one
-        if (then <= now && sees(this.sight!, train.route, other.place, s) && (wall <= shut - LESS || (now - then >= ROW && wall <= WALLED))) this.stand(other, s);
+        // Never to a view that is just as hidden: with less of a wall and no row of columns, or out from behind such a row
+        const open = then <= now - 2;
+        if (then <= now && sees(this.sight!, train.route, other.place, s) && ((shut > WALLED && wall <= shut - LESS && (then < ROW || open)) || (now >= ROW && open && wall <= WALLED))) this.stand(other, s);
       }
       camera.position.copy(this.spot!.position);
       view.centre(this.focus).y += 2;

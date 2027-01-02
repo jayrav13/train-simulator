@@ -90,6 +90,63 @@ describe('camera 3 and what stands close to it', () => {
     expect(at(wall(2000, 2010, 4, 9))).toEqual([expect.closeTo(-11), false]);
   });
 
+  it('goes on to the next place from a wall, if that shows the train only a little later', () => {
+    // At 2040 a house hides the train on its way from the right, and there is a wall on both sides up to 2085.
+    const both = [wall(1700, 2085, -30, -12.5), wall(1700, 2085, 12.5, 30)];
+    const { sight, place } = look([wall(1850, 1860, -3, -1.6), wall(1850, 1860, 1.6, 3), ...both]);
+    expect(walledAt(sight, route, place, 1820)).toBeLessThanOrEqual(0.1);
+    expect(place[0]).toBeGreaterThan(2085);
+  });
+
+  const columns = (y: number) => Array.from({ length: 400 }, (_, i) => ({ from: [1600 + i * 2, y] as [number, number], to: [1600 + i * 2, y] as [number, number], half: 0.6, z: -1, top: 8 }));
+  const hall = (...rows: number[]) => { const sight = new Sight(); sight.add({ buildings: [], decks: [], blocks: [], close: rows.flatMap(columns) }); return sight; };
+
+  it('takes the free side of the track rather than its edge, where columns stand on one side only', () => {
+    const sight = hall(-8);
+    const spot = trackside(sight, route, 2080, masts, (_, y) => Math.abs(y), 1900);
+    expect(spot.place[1]).toBeCloseTo(11);
+    expect(spot.edge).toBeUndefined();
+  });
+
+  /** Camera 3 on a train that comes to a stand at 1900 and leaves again: where it is, for each metre of the train's way */
+  const halt = (sight: Sight) => {
+    vi.stubGlobal('performance', { now: () => 1000 });
+    const cameras = new Cameras(new THREE.PerspectiveCamera(), { addEventListener() { /* no player */ } } as unknown as HTMLElement);
+    cameras.begin(masts, sight, (_, y) => Math.abs(y), []);
+    cameras.mode = 'trackside';
+    return (front: number, speed: number) => {
+      cameras.update({ front, speed, length: 200, route } as unknown as Train, {
+        loco: new THREE.Object3D(), nose: () => ({ position: at(route, front), ahead: at(route, front + 30) }), centre: (v: THREE.Vector3) => v.copy(at(route, front - HALF)),
+      } as unknown as TrainView, 0);
+      const { x, y, z } = cameras.camera.position;
+      return [x, -z, y] as Place;
+    };
+  };
+
+  it('leaves the edge of the track once, before the train that moves off comes by', () => {
+    const step = halt(hall(8, -8));
+    let last = step(1900, 0);
+    expect(Math.abs(last[1])).toBeLessThan(4.1);
+    let cuts = 0;
+    for (let s = 1901; s < 2100; s++) {
+      const now = step(s, 8);
+      if (now.some((v, i) => Math.abs(v - last[i]) > 0.01)) cuts++;
+      last = now;
+      if (Math.abs(now[1]) < 4.1) expect(now[0] - s).toBeGreaterThan(20);
+    }
+    expect(cuts).toBe(1);
+  });
+
+  it('does not cut to a view that is just as hidden when the train stops', () => {
+    // Columns close to both sides of the track, so that its edge has no room either
+    const sight = hall(2.6, -2.6, 8, -8);
+    const step = halt(sight);
+    const before = step(1880, 20);
+    const after = step(1900, 0);
+    expect(screenedAt(sight, route, before, 1900)).toBeGreaterThanOrEqual(3);
+    expect(after).toEqual(before);
+  });
+
   it('stands on the platform, ahead of a train that a row of columns hides from beside the line', () => {
     const sight = new Sight();
     const row = (y: number) => Array.from({ length: 400 }, (_, i) => ({ from: [1600 + i * 2, y] as [number, number], to: [1600 + i * 2, y] as [number, number], half: 0.6, z: -1, top: 8 }));
@@ -97,7 +154,7 @@ describe('camera 3 and what stands close to it', () => {
     const away = (_: number, y: number) => Math.abs(y);
     const { s, place } = trackside(sight, route, 2080, masts, away, 1900);
     expect(s).toBeGreaterThan(1930);
-    expect(s).toBeLessThan(2001);
+    expect(s).toBeLessThan(2021);
     expect(Math.abs(place[1])).toBeLessThan(4.1);
     expect(screenedAt(sight, route, place, 1900)).toBe(0);
     // Not for a train on its way, which would rush by so close

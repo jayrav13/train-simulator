@@ -296,7 +296,7 @@ const BOTH = 1.9;
 /** Tint from the aerial photo, kept in the range of living leaves: its brightness, and its hue, as a photo of dark trees is blue or purple. */
 export function colorOf(photo: number, c: THREE.Color) {
   const { clamp } = THREE.MathUtils;
-  c.setHex(photo, THREE.SRGBColorSpace);
+  c.setHex(photo || 0x0c100a, THREE.SRGBColorSpace); // black has no hue: a dark leaf
   const light = c.r + c.g + c.b;
   const l = clamp(light * 1.9, 0.42, 0.85) / Math.max(light, 0.01);
   c.multiplyScalar(l * 1.15);

@@ -39,17 +39,23 @@ def within(ring, other):
 
 
 def pieces(relation, buildings):
-    """The parts of a relation as (outline, courtyards), each a list of (latitude, longitude). `buildings` are the ids of ways that
-    are buildings themselves: an outline that is one of them is there already."""
+    """The parts of a relation as (outline, courtyards), each a list of (latitude, longitude), and the courtyards of outlines that are
+    there already, by the id of their way. `buildings` are the ids of ways that are buildings themselves."""
     if relation["tags"].get("type") != "multipolygon":
-        return []  # a `site` or a `building` only names what belongs together: its parts are buildings of their own
-    drawn = {"outer": [], "inner": []}
+        return [], {}  # a `site` or a `building` only names what belongs together: its parts are buildings of their own
+    drawn, known = {"outer": [], "inner": []}, {}
     for m in relation["members"]:
         role = m["role"] or "outer"
-        if m["type"] == "way" and "geometry" in m and role in drawn and not (role == "outer" and m["ref"] in buildings):
-            drawn[role].append([(p["lat"], p["lon"]) for p in m["geometry"]])
+        if m["type"] != "way" or "geometry" not in m or role not in drawn:
+            continue
+        line = [(p["lat"], p["lon"]) for p in m["geometry"]]
+        if role == "outer" and m["ref"] in buildings:
+            known[m["ref"]] = line
+        else:
+            drawn[role].append(line)
     outer, inner = rings(drawn["outer"]), rings(drawn["inner"])
-    return [(o, [i for i in inner if within(i, o)]) for o in outer]
+    courts = lambda o: [i for i in inner if within(i, o)]
+    return [(o, courts(o)) for o in outer], {k: courts(o) for k, line in known.items() for o in rings([line]) if courts(o)}
 
 
 def apart(shape, others, roads):
@@ -66,8 +72,12 @@ def apart(shape, others, roads):
     there = unary_union([o for o in others if o.intersection(shape).area > 1])
     if there.intersection(shape).area > 0.5 * shape.area:
         return []
-    left = shape.difference(there).difference(unary_union([line.buffer(width / 2 + ROOM, cap_style="square") for line, width in through]))
-    # Opened a little, as slivers stay beside outlines that were not drawn along the same wall
-    parts = [p for g in getattr(left, "geoms", [left]) if not g.is_empty for o in [g if left is shape else g.buffer(-0.3, join_style="mitre").buffer(0.3, join_style="mitre")]
-             for p in getattr(o, "geoms", [o])]
+    gone = unary_union([there, *(line.buffer(width / 2 + ROOM, cap_style="square") for line, width in through)])
+    left = shape
+    if gone.intersection(shape).area > 0:
+        left = shape.difference(gone)
+        # Slivers stay beside outlines that were not drawn along the same wall. Walls as thin elsewhere are the map's own.
+        thin = left.difference(left.buffer(-0.3, join_style="mitre").buffer(0.3, join_style="mitre")).intersection(gone.buffer(1))
+        left = left.difference(unary_union([p for p in getattr(thin, "geoms", [thin]) if p.area > 0.01]))
+    parts = getattr(left, "geoms", [left])
     return [shapely.make_valid(p) for p in parts if p.geom_type == "Polygon" and p.area > SMALL]

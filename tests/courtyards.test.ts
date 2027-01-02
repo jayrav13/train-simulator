@@ -24,7 +24,7 @@ const SHAPES = 'tools/route/.venv/bin/python';
 const made = (ways: [role: string, points: [number, number][]][], buildings: number[] = [], type = 'multipolygon') => python(`
 e = {"tags": {"type": "${type}", "building": "yes"}, "members": [{"type": "way", "ref": n + 1, "role": role, "geometry": [{"lat": a, "lon": b} for a, b in points]}
      for n, (role, points) in enumerate(json.loads('${JSON.stringify(ways)}'))]}
-print(json.dumps([[sorted(set(o)), [sorted(set(i)) for i in inner]] for o, inner in pieces(e, {*json.loads('${JSON.stringify(buildings)}')})]))`) as [[number, number][], [number, number][][]][];
+print(json.dumps([[sorted(set(o)), [sorted(set(i)) for i in inner]] for o, inner in pieces(e, {*json.loads('${JSON.stringify(buildings)}')})[0]]))`) as [[number, number][], [number, number][][]][];
 const box = (x: number, y: number, side: number): [number, number][] => [[x, y], [x + side, y], [x + side, y + side], [x, y + side], [x, y]];
 const corners = (p: [number, number][]) => p.slice(0, -1).sort(([a, b], [c, d]) => a - c || b - d);
 
@@ -49,6 +49,38 @@ describe('buildings that the map draws as relations', () => {
     expect(made([['outer', box(0, 0, 10)], ['outer', box(20, 0, 10)]], [1])).toEqual([[corners(box(20, 0, 10)), []]]);
     expect(made([['', box(0, 0, 10)]], [], 'site')).toEqual([]);
   });
+
+  it('hand their courtyards to an outline that is a building of its own', () => {
+    expect(python(`
+way = lambda n, role, x, side: {"type": "way", "ref": n, "role": role, "geometry": [{"lat": a, "lon": b} for a, b in [(x, x), (x + side, x), (x + side, x + side), (x, x + side), (x, x)]]}
+e = {"tags": {"type": "multipolygon"}, "members": [way(1, "outer", 0, 10), way(2, "inner", 3, 4), way(3, "outer", 20, 10), way(4, "inner", 22, 2)]}
+new, known = pieces(e, {1})
+print(json.dumps([[o[0], [i[0] for i in inner]] for o, inner in new] + [[k, [i[0] for i in inner]] for k, inner in known.items()]))`)).toEqual([[[20, 20], [[22, 22]]], [1, [[3, 3]]]]);
+  });
+
+  it.skipIf(!existsSync(SHAPES))('keep thin walls, also where something else was cut off', () => {
+    // A courtyard 0.4 m behind the wall, and a neighbour that is drawn 0.2 m short of another wall
+    const left = (others: string) => python(`
+from shapely import box
+print(json.dumps([[round(p.area, 1), len(p.interiors)] for p in apart(box(0, 0, 40, 40).difference(box(0.4, 10, 20, 30)), [${others}], [])]))`, SHAPES);
+    expect(left('')).toEqual([[1208, 1]]);
+    // The strip of 0.2 m beyond the neighbour goes, the wall of 0.4 m stays.
+    expect(left('box(30, 0, 39.8, 40)')).toEqual([[1208 - 10 * 40, 1]]);
+  });
+
+  it.skipIf(!existsSync(SHAPES))('look alike on both sides of a street that cuts them', () => {
+    const about = python(`
+import contextlib, io
+import build, numpy as np
+geo = lambda pts: [dict(zip(("lat", "lon"), build.to_utm.transform(x + build.OX, y + build.OY, direction="INVERSE"))) for x, y in pts]
+e = {"id": 1, "tags": {"type": "multipolygon", "building": "yes"}, "members": [{"type": "way", "ref": 2, "role": "outer", "geometry": geo([(0, 0), (60, 0), (60, 30), (0, 30), (0, 0)])}]}
+w = {"type": "way", "tags": {"highway": "service"}, "geometry": geo([(6, -20), (6, 50)])}
+with contextlib.redirect_stdout(io.StringIO()):
+    out = build.around_courtyards([e], [], [w])
+sizes = [build.measure(g, courts, whole)[1:] for _, _, g, courts, whole in out]
+print(json.dumps([[build.use(e["tags"], *s), build.height(e["tags"], s[0])] for s in sizes]))`, SHAPES);
+    expect(about).toEqual([['commercial', 7], ['commercial', 7]]);
+  }, 30_000);
 
   it.skipIf(!existsSync(SHAPES))('leave out what is there as another building, and make way for a street that passes through', () => {
     const areas = (others: string, roads = '') => python(`

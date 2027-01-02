@@ -12,7 +12,7 @@ One folder per region, listed in `src/regions.ts`.
 - `map.json`: the line, streets, side tracks and water for the maps in the game, beside the train and in Career. Made by the route build or by `npm run route:map -- <region>`; never edit it.
 - `about.json`: what the Info page says about this region only. Each field is HTML.
 
-Buildings come from the map, where most are a way of their own. Those around a courtyard are relations: `tools/route/fetch.py` keeps them in `courtyards.json` in the cache, beside `osm.json`, and `tools/route/courtyards.py` makes outlines with courtyards of them. Where a part is also a way with `building`, the way stays and the relation gives only the rest. Where `structures` adds buildings from USA Structures, the map wins, relations too.
+Buildings come from the map, where most are a way of their own. Those around a courtyard are relations: `tools/route/fetch.py` keeps them in `courtyards.json` in the cache, beside `osm.json`, and `tools/route/courtyards.py` makes outlines with courtyards of them. Where a part is also a way with `building`, the way stays, with the courtyards of the relation, and the relation gives only the rest. Where `structures` adds buildings from USA Structures, the map wins, relations too.
 
 | Field in `about.json` | What it says |
 | --- | --- |

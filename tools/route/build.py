@@ -1032,24 +1032,40 @@ def unmapped(found, mapped, keep, ways, bridges, dem, skip):
 
 
 def around_courtyards(relations, found, ways):
-    """Buildings that the map has as relations, as (id, tags, outline, courtyards) in metres, without what `found` has of them."""
-    there = [make_valid(Polygon(g)) for _, _, g, _ in found if len(g) > 3]
+    """Buildings that the map has as relations, in the form of `found`: (id, tags, outline, courtyards, whole) in metres. `whole` is None,
+    or the outline and the courtyards before something was cut off, so that all pieces get the same look and height. What `found` has
+    of them is left out, and gets its courtyards there."""
+    ids, parts = {name: k for k, (name, *_) in enumerate(found)}, []
+    for e in relations:
+        new, known = courtyards.pieces(e, ids)
+        parts.append((e, new))
+        for name, inner in known.items():
+            k = ids[name]
+            found[k] = (*found[k][:3], [project(*zip(*i)) for i in inner], None)
+    there = [make_valid(Polygon(g, courts)) for _, _, g, courts, _ in found if len(g) > 3]
     index = shapely.STRtree(there)
     roads = [(LineString(geometry(w)), s[1]) for w in ways if w["type"] == "way" and len(w["geometry"]) > 1 and "highway" in w["tags"]
              and (s := streets.shape(w["tags"])) and s[0] != streets.PATH and w["tags"].get("layer", "0") >= "0"]
     crossing = shapely.STRtree([line for line, _ in roads])
-    ids, out, twice = {name for name, *_ in found}, [], 0
-    for e in relations:
-        parts = courtyards.pieces(e, ids)
-        twice += not parts
-        for o, inner in parts:
-            whole = make_valid(Polygon(project(*zip(*o)), [project(*zip(*i)) for i in inner]))
+    out, twice = [], 0
+    for e, new in parts:
+        twice += not new
+        for o, inner in new:
+            uncut = project(*zip(*o)), [project(*zip(*i)) for i in inner]
+            whole = make_valid(Polygon(*uncut))
             left = courtyards.apart(whole, [there[k] for k in index.query(whole)], [roads[k] for k in crossing.query(whole)])
             twice += not left
-            out += [(f"relation {e['id']}", e["tags"], np.array(p.exterior.coords), [np.array(y.coords) for y in p.interiors])
+            out += [(f"relation {e['id']}", e["tags"], np.array(p.exterior.coords), [np.array(y.coords) for y in p.interiors], uncut)
                     for g in left for p in scenery.steady([q for q in getattr(g, "geoms", [g]) if q.geom_type == "Polygon" and q.area > courtyards.SMALL])]
-    print(f"{len(out)} buildings from {len(relations)} relations, of which {sum(bool(y) for *_, y in out)} have courtyards; {twice} are there as ways or too small")
+    print(f"{len(out)} buildings from {len(relations)} relations, of which {sum(bool(y) for *_, y, _ in out)} have courtyards; {twice} are there as ways or too small")
     return out
+
+
+def measure(g, courts, whole=None):
+    """The outline that says how high a building is and what it looks like, its area without courtyards, and the area of those."""
+    g, courts = whole or (g, courts)
+    in_courts = sum(Polygon(y).area for y in courts)
+    return g, abs(np.dot(g[:-1, 0], g[1:, 1]) - np.dot(g[1:, 0], g[:-1, 1])) / 2 - in_courts, in_courts
 
 
 def outline_of(b):
@@ -1511,20 +1527,18 @@ def main():
              if e["id"] not in on_map and e["tags"].get("location") != "underground" and tank(e["tags"])]
     mapped = []  # outlines of all buildings on the map
     found = [e for e in [*osm, *tanks] if e["type"] == "way" and "geometry" in e and "building" in e["tags"] and e["tags"].get("railway") != "platform"]
-    found = [(e["id"], e["tags"], geometry(e), []) for e in found]
+    found = [(e["id"], e["tags"], geometry(e), [], None) for e in found]
     relations = json.loads((CACHE / "courtyards.json").read_text())["elements"]
     with_courts = around_courtyards(only.keep(relations) if only else relations, found, ways)
     added = []  # in the files after all others, whose colours go by their place in the list
-    far, at = tree.query(np.vstack([np.zeros((0, 2)), *(g for _, _, g, _ in [*found, *with_courts])]))
-    of = np.cumsum([len(g) for _, _, g, _ in [*found, *with_courts]])[:-1]
-    for n, ((name, t, g, courts), d, i) in enumerate(zip([*found, *with_courts], np.split(far, of), np.split(at, of))):
+    far, at = tree.query(np.vstack([np.zeros((0, 2)), *(g for _, _, g, *_ in [*found, *with_courts])]))
+    of = np.cumsum([len(g) for _, _, g, *_ in [*found, *with_courts]])[:-1]
+    for n, ((name, t, g, courts, whole), d, i) in enumerate(zip([*found, *with_courts], np.split(far, of), np.split(at, of))):
         if d.min() > 1000 or len(g) < 4:
             continue
-        area = abs(np.dot(g[:-1, 0], g[1:, 1]) - np.dot(g[1:, 0], g[:-1, 1])) / 2
-        in_courts = sum(Polygon(y).area for y in courts)
-        area -= in_courts
+        about, area, in_courts = measure(g, courts, whole)
         mapped.append(make_valid(Polygon(g, courts)))
-        ground_z = round(float(np.nanmin(dem(g[:, 0], g[:, 1]))), 1)
+        ground_z = round(float(np.nanmin(dem(about[:, 0], about[:, 1]))), 1)
         shape = mapped[-1] if d.min() < 100 else None
         kind = use(t, area, in_courts)
         if shape is not None and (what := furnishing.part(t, shape, standing)):

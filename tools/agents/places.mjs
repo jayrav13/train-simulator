@@ -43,27 +43,59 @@ export function say(s, stations) {
   return `${((s - last.mark) / MILE).toFixed(2)} mi after ${last.name}`;
 }
 
-/** Trips begin and end at least this far from the places, where there is a station for it, as a train that leaves or stops shows less than one that passes, m */
-const [OUT, ON] = [400, 2000];
-/** So many pictures fit in the time of one browser */
-export const MOST = 12;
+/** The cameras of the game, and two that it does not have: from above the locomotive straight out to either side */
+export const CAMERAS = ['chase', 'front', 'trackside', 'nose', 'left', 'right'];
+export const camerasOf = (text) => {
+  const own = text.split(',').map((c) => c.trim());
+  if (own.some((c) => !CAMERAS.includes(c))) throw new Error(`Cameras are ${CAMERAS.join(', ')}, not "${text}"`);
+  return own;
+};
 
 /**
- * Splits places into trips, each for one browser: where it starts, where it ends, and the places on the way. It starts at the last station
- * that lies well before its first place. What no trip can reach is given back in `beyond`.
+ * A list of what to look at, a line for each place or stretch: "both | Metuchen to Rahway every 500 | chase,left" or "south | 0.5 mi before Metuchen | nose".
+ * Without cameras it is `chase`. Lines that begin with # are left out. Gives each with `places`, which finds the chainages with the stations of a direction.
  */
-export function trips(places, stations, cameras = 1) {
-  const all = [...new Set(places)].sort((a, b) => a - b);
+export function listed(text) {
+  return text.split('\n').map((line, i) => ({ line: line.trim(), nr: i + 1 })).filter(({ line }) => line && !line.startsWith('#')).map(({ line, nr }) => {
+    try {
+      const [way, where, cameras = 'chase', ...more] = line.split('|').map((t) => t.trim());
+      if (!['north', 'south', 'both'].includes(way) || !where || more.length) throw new Error('write north, south or both | a place, or "A to B every 500" | cameras');
+      const stretch = /^(.+) to (.+) every ([\d.]+)$/i.exec(where);
+      return {
+        ways: way === 'both' ? ['north', 'south'] : [way], cameras: camerasOf(cameras),
+        places: (stations) => (stretch ? every(chainage(stretch[1], stations), chainage(stretch[2], stations), Number(stretch[3])) : [chainage(where, stations)]),
+      };
+    } catch (e) { throw new Error(`line ${nr} of the list, "${line}": ${e.message}`, { cause: e }); }
+  });
+}
+
+/** Trips begin and end at least this far from the places, where there is a station for it, as a train that leaves or stops shows less than one that passes, m */
+const [OUT, ON] = [400, 2000];
+/** So many pictures are taken in one browser, and so many fit on a sheet */
+export const [MOST, SHEET] = [24, 12];
+
+/**
+ * Splits places, each `{ s, cameras }`, into trips, each for one browser: where it starts, where it ends, and the places on the way. It starts at the
+ * last station that lies well before its first place. A place that is asked for twice is passed once. What no trip can reach is given back in `beyond`.
+ */
+export function trips(places, stations) {
+  const at = new Map();
+  for (const { s, cameras } of places) at.set(s, [...new Set([...at.get(s) ?? [], ...cameras])]);
+  const all = [...at].map(([s, cameras]) => ({ s, cameras })).sort((a, b) => a.s - b.s);
   const [first, last] = [stations[0], stations[stations.length - 1]];
-  const beyond = all.filter((s) => s < first.mark - 1 || s > last.mark + 1);
-  const left = all.filter((s) => !beyond.includes(s));
-  const most = Math.max(Math.floor(MOST / cameras), 1);
+  const out = ({ s }) => s < first.mark - 1 || s > last.mark + 1;
   const found = [];
-  while (left.length) {
-    const own = left.splice(0, most);
-    const from = stations.filter((t) => t.mark <= own[0] - OUT).at(-1) ?? first;
-    const to = stations.find((t) => t.mark >= own[own.length - 1] + ON) ?? last;
-    found.push({ from: from.id, to: to.id, places: own });
+  let pictures = Infinity;
+  for (const place of all.filter((p) => !out(p))) {
+    if (pictures + place.cameras.length > MOST) { found.push({ places: [] }); pictures = 0; }
+    found[found.length - 1].places.push(place);
+    pictures += place.cameras.length;
   }
-  return { trips: found, beyond };
+  return {
+    trips: found.map(({ places: own }) => ({
+      from: (stations.filter((t) => t.mark <= own[0].s - OUT).at(-1) ?? first).id,
+      to: (stations.find((t) => t.mark >= own[own.length - 1].s + ON) ?? last).id, places: own,
+    })),
+    beyond: all.filter(out).map(({ s }) => s),
+  };
 }

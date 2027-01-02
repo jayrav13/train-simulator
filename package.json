@@ -21,6 +21,7 @@
     "roads": "node tools/roads/run.mjs",
     "camera": "node tools/agents/camera.mjs",
     "ride": "node tools/agents/ride.mjs",
+    "pick": "node tools/agents/pick.mjs",
     "play": "node tools/agents/play.mjs",
     "merge": "node tools/agents/merge.mjs",
     "review": "node tools/agents/review.mjs",

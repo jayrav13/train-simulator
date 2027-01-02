@@ -8,12 +8,14 @@
     "hump": 76,
     "jagged": 559,
     "loose": 1,
+    "mast": 2,
     "mound": 5,
     "pier": 752,
     "pole": 3,
     "steep": 33,
     "through": 155,
     "tilt": 160,
+    "torn": 285,
     "track": 11
   },
   "maryland": {
@@ -22,7 +24,8 @@
     "hump": 9,
     "jagged": 101,
     "pier": 6,
-    "tilt": 3
+    "tilt": 3,
+    "torn": 237
   },
   "new-jersey": {
     "bank": 43,
@@ -36,8 +39,10 @@
     "mound": 5,
     "pier": 433,
     "steep": 6,
+    "stub": 3,
     "through": 76,
     "tilt": 79,
+    "torn": 274,
     "track": 8
   }
 }

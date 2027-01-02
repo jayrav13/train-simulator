@@ -1,4 +1,4 @@
-import type { Building, Deck, SquareFile } from '../../src/route-file';
+import type { Building, Deck, Direction, SquareFile } from '../../src/route-file';
 import { routeFor } from '../../src/route-file';
 import { pairs, surface, walk } from '../../src/render/streets';
 import { TREE_FIELDS } from '../../src/render/world-file';
@@ -30,6 +30,8 @@ type Section = Deck['sections'][number];
 export interface Span { deck: Deck; i: number; p: Point[]; a: Section; b: Section }
 /** A piece of a street that is painted on the ground */
 interface Strip { way: Way; ax: number; ay: number; bx: number; by: number }
+/** A point on the line of a wall: the street at its foot, and the land at its top */
+export interface Wall { x: number; y: number; foot: number; top: number }
 /** Kind 0 is a street and 1 a driveway or car park. Paths are left out: they may climb a bank and end anywhere. */
 export interface Way { kind: number; half: number; points: ReturnType<typeof walk>; /** Whether it really begins and ends where its points do, and not at the edge of a square */ ends: [boolean, boolean]; square: number }
 
@@ -48,6 +50,33 @@ export function topOf({ a, b }: Span, x: number, y: number) {
   const [[ax, ay], [bx, by]] = [middle(a), middle(b)];
   const w = Math.min(Math.max(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1), 0), 1);
   return a[4] + (b[4] - a[4]) * w;
+}
+
+/** Pieces of wall put together into lines, each piece going on where the one before ends */
+export function joined(pieces: [Wall, Wall][]): Wall[][] {
+  // To a tenth of a metre, as the files round each end for itself.
+  const key = (x: number, y: number) => `${Math.round(x * 10)},${Math.round(y * 10)}`;
+  const from = new Map<string, number[]>();
+  pieces.forEach(([p], i) => { const k = key(p.x, p.y); const own = from.get(k); if (own) own.push(i); else from.set(k, [i]); });
+  const done = new Set<number>();
+  const next = ({ x, y }: Wall) => {
+    for (const a of [0, -0.1, 0.1]) for (const b of [0, -0.1, 0.1]) {
+      const i = from.get(key(x + a, y + b))?.find((k) => !done.has(k));
+      if (i !== undefined) return i;
+    }
+    return -1;
+  };
+  const ends = new Set(pieces.map(([, q]) => key(q.x, q.y)));
+  const lines: Wall[][] = [];
+  const follow = (first: number) => {
+    const line = [pieces[first][0]];
+    for (let i = first; i >= 0; i = next(line[line.length - 1])) { done.add(i); line.push(pieces[i][1]); }
+    lines.push(line);
+  };
+  pieces.forEach(([p], i) => { if (!done.has(i) && !ends.has(key(p.x, p.y))) follow(i); });
+  // What is left goes round in a circle.
+  pieces.forEach((_, i) => { if (!done.has(i)) follow(i); });
+  return lines;
 }
 
 /** A region as it is drawn, with everything that the checks ask for in lists by place */
@@ -90,6 +119,15 @@ export function region(id: string) {
     const k = Math.min(at, main.x.length - 2);
     const left = (main.x[k + 1] - main.x[k]) * (y - main.y[k]) - (main.y[k + 1] - main.y[k]) * (x - main.x[k]) > 0;
     return { s: at * file.step, left };
+  };
+
+  const trains = { north: route, south: routeFor(file, 'south') };
+  /** Chainage of the nearest point of the way that trains take in a direction, which changes tracks in places */
+  const chainage = (x: number, y: number, direction: Direction) => {
+    const { x: u, y: v, step } = trains[direction].data;
+    let [best, at] = [Infinity, 0];
+    for (let i = 0; i < u.length; i++) { const d = (u[i] - x) ** 2 + (v[i] - y) ** 2; if (d < best) [best, at] = [d, i]; }
+    return at * step;
   };
 
   // Streets on the ground, without what lies on top of a wall, where nothing is painted
@@ -135,8 +173,8 @@ export function region(id: string) {
   const buildingAt = (x: number, y: number) => buildings.at(x, y).find((b) => inside(x, y, b.p) && !b.courts?.some((c) => inside(x, y, c)));
 
   /** Platforms, which hide what lies behind them, with the height of their top */
-  const platforms = new Near<{ p: Point[]; top: number }>(25);
-  for (const q of squares.flatMap((s) => s.platforms)) platforms.add({ p: q.p, top: Math.max(...q.wall.map(([z]) => z)) + file.look.platformHeight }, ...bounds(q.p));
+  const platforms = new Near<{ p: Point[]; hall: boolean; top: number }>(25);
+  for (const q of squares.flatMap((s) => s.platforms)) platforms.add({ p: q.p, hall: !!q.hall, top: Math.max(...q.wall.map(([z]) => z)) + file.look.platformHeight }, ...bounds(q.p));
   const platformAt = (x: number, y: number) => platforms.at(x, y).find((q) => inside(x, y, q.p));
 
   const trees = new Near<[number, number, number, number]>(10);
@@ -161,6 +199,7 @@ export function region(id: string) {
     : [right, left].map((o) => ({ x: x - dy * o, y: y + dx * o, z }))));
 
   /** Walls of the ground beside streets, by place */
+  const pieces: [Wall, Wall][] = [];
   const walls = new Near<{ a: Point; b: Point; foot: number; top: number }>(10);
   const { chunk } = file.terrain;
   const cells = new Map(file.terrain.keys.map((k, i) => [k.join('_'), file.terrain.cells[i]]));
@@ -169,6 +208,7 @@ export function region(id: string) {
     for (const n of list) {
       const [x, y] = [cx * chunk + n[0] * cell, cy * chunk + n[1] * cell];
       const [a, b]: Point[] = [[x + n[2] / 100, y + n[3] / 100], [x + n[6] / 100, y + n[7] / 100]];
+      pieces.push([{ x: a[0], y: a[1], foot: n[4] / 100, top: n[5] / 100 }, { x: b[0], y: b[1], foot: n[8] / 100, top: n[9] / 100 }]);
       walls.add({ a, b, foot: Math.min(n[4], n[8]) / 100, top: Math.max(n[5], n[9]) / 100 }, ...bounds([a, b], 3));
     }
   }
@@ -180,9 +220,11 @@ export function region(id: string) {
     return side(a, b, x, y) * side(a, b, u, v) <= 0 && side([x, y], [u, v], ...a) * side([x, y], [u, v], ...b) <= 0;
   });
 
+  const chains = joined(pieces);
+
   const all = <K extends 'blocks' | 'fences' | 'crossings'>(k: K) => squares.flatMap((s) => s[k] as SquareFile[K][number][]);
   return {
-    id, file, line, route, main, open, ground, away, along, ways, paved, unpainted, decks, spansAt, buildingAt, roofAt, platformAt, treeAt, railAt, poles, walls, walled,
+    id, file, line, route, main, open, ground, away, along, chainage, ways, paved, unpainted, decks, spansAt, buildingAt, roofAt, platformAt, treeAt, railAt, poles, walls, walled, chains,
     modern: file.look.wires === 'modern', blocks: all('blocks'), fences: all('fences'), crossings: all('crossings'),
   };
 }

@@ -20,6 +20,7 @@ const TOGETHER = 16;
 const WEIGHT: Record<Kind, [number, number]> = {
   steep: [0.8, 0.5], hump: [0.8, 2.5], tilt: [0.7, 3.5], jagged: [0.7, 4], bank: [0.35, 6], mound: [0.7, 2],
   hanging: [1, 5], sunk: [0.8, 4], loose: [0.35, 1], buried: [0.8, 2], blocked: [0.6, 3], through: [0.9, 2], pier: [0.25, 1], pole: [0.2, 1], fence: [0.8, 1], building: [0.25, 4], track: [0.25, 1], crossing: [0.7, 1],
+  stub: [1, 4], mast: [0.8, 4], crowded: [1, 2], torn: [0.5, 8],
 };
 
 /** Joins what belongs together, and puts what looks worst from a train first. */
@@ -74,7 +75,7 @@ function join(r: Region, group: Raw[]): Fault {
   const long = Math.hypot(...box);
   const seen = view(r, worst);
   // What is uneven catches the eye where it goes on for a while. A street that breaks off needs little, and a bridge that ends in the air nothing.
-  const enough = { jagged: 35, tilt: 35, bank: 35, mound: 20, hump: 5, steep: 5 }[group[0].kind as string];
+  const enough = { jagged: 35, tilt: 35, bank: 35, mound: 20, torn: 20, hump: 5, steep: 5 }[group[0].kind as string];
   const wide = enough ? 0.4 + 0.6 * Math.min(long / enough, 1) : 1;
   return { ...worst, long, seen, score: 100 * top * bad(worst) * wide * (seen ? 0.15 + 0.85 * seen : 0), ...r.along(worst.x, worst.y) };
 }
@@ -116,6 +117,19 @@ function view(r: Region, h: Raw): number {
     if (clear) free++;
   }
   return free / Math.max(all, 1);
+}
+
+/**
+ * The chainages at which trains of either direction pass a place. `beyond` is how far it lies past the stop where all trips begin or end, m, and 0
+ * where one passes: from there it is seen from afar at most.
+ */
+export function passed(r: Region, x: number, y: number): { north: number; south: number; beyond: number } {
+  const at = { north: r.chainage(x, y, 'north'), south: r.chainage(x, y, 'south') };
+  const over = (['north', 'south'] as const).map((way) => {
+    const marks = r.file.directions[way].stations.map((t) => t.mark);
+    return Math.max(Math.min(...marks) - at[way], at[way] - Math.max(...marks), 0);
+  });
+  return { ...at, beyond: Math.round(Math.min(...over)) };
 }
 
 /** Where a player says it is: miles before the next station, and the side of the train. */

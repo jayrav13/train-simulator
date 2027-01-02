@@ -1,36 +1,48 @@
-// npm run ride -- <region> north|south|both <folder for the pictures> [--port 5199] [--near "0.5 mi before Trenton" …]
-//   [--from <place> --to <place> --every <metres>] [--camera chase,front,trackside,nose,left,right] [--desk] [--size 1200x750] [--pick 640,400[,6]] [--first]
+// npm run ride -- <region> north|south|both <folder for the pictures> [--near "0.5 mi before Trenton" …] [--from <place> --to <place> --every <metres>]
+//   [--camera chase,front,trackside,nose,left,right] [--port 5199] [--desk] [--size 1200x750] [--pick 640,400[,6] …] [--first]
+// npm run ride -- <region> <folder for the pictures> --list <file> [the same]
 // Rides past places with the scripted driver and takes a picture at each from every camera asked for, in a silent browser without a window.
-// --pick says where a point of the picture is, in metres east and north, if it lies at the height of the rails or so many metres above.
+// --list is one job with many places, each with its own direction and cameras, a line for each: "south | 0.5 mi before Metuchen | nose,left" or
+// "both | Metuchen to Rahway every 500 | chase,left". The camera of each picture is saved beside it, so that `npm run pick` can say later where any
+// point of it is. --pick says so at once, for the same points of every picture.
 // Needs a development server of the checkout that is looked at. Says for each picture where the train really was, and fails if it was not there.
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { rolldown } from 'rolldown';
 import { addressOf, shoot, tidy } from './camera.mjs';
-import { chainage, every, NEAR, say, trips } from './places.mjs';
+import { pick, pointOf } from './pick.mjs';
+import { CAMERAS, camerasOf, chainage, every, listed, NEAR, say, SHEET, trips } from './places.mjs';
+import { turn } from './queue.mjs';
 
-/** The cameras of the game, and two that it does not have: from above the locomotive straight out to either side */
-const CAMERAS = ['chase', 'front', 'trackside', 'nose', 'left', 'right'];
-const usage = (why) => { console.error(`${why}\nUsage: npm run ride -- <region> north|south|both <folder> [--port 5199] --near "0.5 mi before Trenton" … | --from <place> --to <place> --every <metres> [--camera chase,front,trackside,nose,left,right] [--desk] [--size 1200x750] [--pick x,y[,height]] [--first]`); process.exit(1); };
+/** After so long with the browser a ride lets others go first, if any wait, before its next part, ms */
+const TURN = 8 * 60_000;
+const usage = (why) => { console.error(`${why}\nUsage: npm run ride -- <region> north|south|both <folder> --near "0.5 mi before Trenton" … | --from <place> --to <place> --every <metres> [--camera ${CAMERAS.join(',')}]\n       npm run ride -- <region> <folder> --list <file>\n       both with [--port 5199] [--desk] [--size 1200x750] [--pick x,y[,height]] [--first]`); process.exit(1); };
 
 const args = process.argv.slice(2);
-const near = [], rest = [], options = {};
+const near = [], rest = [], picks = [], options = {};
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
   if (a === '--desk' || a === '--first') options[a.slice(2)] = true;
   else if (a === '--near') near.push(args[++i]);
-  else if (['--port', '--from', '--to', '--every', '--camera', '--size', '--pick'].includes(a)) options[a.slice(2)] = args[++i];
+  else if (a === '--pick') picks.push(args[++i]);
+  else if (['--port', '--from', '--to', '--every', '--camera', '--size', '--list'].includes(a)) options[a.slice(2)] = args[++i];
   else if (a.startsWith('--')) usage(`${a}: not known`);
   else rest.push(a);
 }
+if (options.list) rest.splice(1, 0, 'both');
 const [region, way, out] = rest;
-if (!out || !['north', 'south', 'both'].includes(way)) usage('Say which region, which way and where the pictures go.');
-const cameras = (options.camera ?? 'chase').split(',');
-if (cameras.some((c) => !CAMERAS.includes(c))) usage(`Cameras are ${CAMERAS.join(', ')}.`);
-if (!near.length && !(options.from && options.to)) usage('Say --near a place, or --from and --to.');
-const pick = options.pick?.split(',').map(Number);
-if (pick && (pick.length < 2 || pick.some(Number.isNaN))) usage('--pick is a point of the picture in pixels, and a height above the rails if it is not about level with them: 640,400 or 640,400,6.');
+if (!out || rest.length > 3 || !['north', 'south', 'both'].includes(way)) usage('Say which region, which way (not with --list) and where the pictures go.');
+if (!options.list && !near.length && !(options.from && options.to)) usage('Say --near a place, --from and --to, or --list.');
+if (options.list && (near.length || options.from || options.camera)) usage('Places and cameras are in the list.');
 const size = (options.size ?? '1200x750').split('x').map(Number);
+
+/** What to look at, each with its directions, its cameras and a function that finds its places */
+function wanted() {
+  if (options.list) return listed(readFileSync(options.list, 'utf8'));
+  const cameras = camerasOf(options.camera ?? 'chase');
+  return [{ ways: way === 'both' ? ['north', 'south'] : [way], cameras, places: (stations) => [
+    ...near.map((p) => chainage(p, stations)), ...(options.from ? every(chainage(options.from, stations), chainage(options.to, stations), Number(options.every ?? 400)) : [])] }];
+}
 
 /** The line as built: the game's own reader, made into plain JavaScript. The pictures come from the server, so both must be of one checkout. */
 async function route() {
@@ -61,16 +73,6 @@ const BEFORE = (bare) => `
     throw new Error('could not ' + (on ? 'pause' : 'go on'));
   };
   const load = async (most) => { for (const end = performance.now() + most; performance.now() < end; await rest(100)) if (sim.whole) return true; return false; };
-  // Where a point of the picture is, if it lies so high above the rails. Good near the train, and poor towards the horizon.
-  window.pick = (px, py, high = 0) => {
-    const eye = sim.camera.position, { train } = sim;
-    sim.camera.updateMatrixWorld();
-    const far = eye.clone().set(px / innerWidth * 2 - 1, 1 - py / innerHeight * 2, 0.5).unproject(sim.camera);
-    const k = (train.route.position(train.front).z + high - eye.y) / (far.y - eye.y);
-    if (!(k > 0)) return ', that point is above the horizon';
-    const [x, y] = [eye.x + (far.x - eye.x) * k, -(eye.z + (far.z - eye.z) * k)];
-    return ', that point is at ' + x.toFixed(0) + ', ' + y.toFixed(0) + ', ' + Math.hypot(x - eye.x, y + eye.z).toFixed(0) + ' m from the camera';
-  };
   const over = () => !!sim.world.score?.result || sim.world.atEnd;
   window.ride = async (s, mode) => {
     const { train } = sim;
@@ -120,38 +122,64 @@ const BEFORE = (bare) => `
     return fact + (whole ? '' : ', NOT ALL LOADED') + (same ? ', THE SAME SPOT as for the place before' : '');
   };`;
 
+/** In the page, after each picture: what it takes to say later where a point of it is. Heights and places as in the route's files. */
+const AFTER = (direction) => `
+  const { camera: c, train } = sim;
+  c.updateMatrixWorld();
+  const { x, y, z } = train.route.position(train.front);
+  return { region: '${region}', direction: '${direction}', s: train.front, x, y, rail: z, eye: [c.position.x, -c.position.z, c.position.y], back: c.matrixWorld.clone().multiply(c.projectionMatrixInverse).elements.slice() };`;
+
+/** The browser for all parts of this ride: asked for once, and given back for a moment when others have waited for long */
+let leave = null, since = 0, waited = 0, worked = 0;
+async function hold() {
+  if (leave && Date.now() - since < TURN) return;
+  give();
+  const asked = Date.now();
+  leave = await turn({ first: options.first });
+  since = Date.now();
+  waited += since - asked;
+}
+function give() { if (leave) { leave(); worked += Date.now() - since; leave = null; } }
+
 tidy();
 try {
+  const all = wanted();
+  const points = picks.map(pointOf);
   const file = await route();
   const address = options.port ?? '5199';
   await fetch(addressOf(address), { signal: AbortSignal.timeout(20_000) }).catch(() => { throw new Error(`no development server answers on ${address}: npx vite --port ${address} --strictPort`); });
-  for (const direction of way === 'both' ? ['north', 'south'] : [way]) {
+  const parts = ['north', 'south'].flatMap((direction) => {
     const { stations } = file.directions[direction];
-    const places = [...near.map((p) => chainage(p, stations)), ...(options.from ? every(chainage(options.from, stations), chainage(options.to, stations), Number(options.every ?? 400)) : [])];
-    const plan = trips(places, stations, cameras.length);
+    const plan = trips(all.filter((w) => w.ways.includes(direction)).flatMap((w) => w.places(stations).map((s) => ({ s, cameras: w.cameras }))), stations);
     for (const s of plan.beyond) { console.log(`${direction}: FAILED: s ${s.toFixed(0)} lies outside the line, which begins at ${stations[0].name} and ends at ${stations.at(-1).name}`); process.exitCode = 1; }
-    for (const trip of plan.trips) {
-      console.log(`\n${direction}, from ${trip.from} to ${trip.to}`);
-      const shots = trip.places.flatMap((s) => cameras.map((mode) => ({
-        name: `${direction}-${nameOf(s, trip.places)}-${mode}`,
-        label: say(s, stations),
-        js: `const said = await ride(${s}, '${mode}'); return ${JSON.stringify(`${say(s, stations)}, `)} + said${pick ? ` + pick(${pick.join(', ')})` : ''};`,
-        wait: 100,
-      })));
-      const taken = [];
-      try {
-        await shoot({
-          address, out, first: options.first, taken,
-          plan: { name: `sheet-${shots[0].name}`, query: `region=${region}&from=${trip.from}&to=${trip.to}&pattern=express&auto`, size, strict: true, before: BEFORE(!options.desk), shots, sheet: shots.length > 1 ? 3 : 0 },
-        });
-      } catch (e) {
-        // The other parts can still be seen.
-        console.log(`FAILED: ${e.message}. Not seen: ${shots.filter((t) => !taken.includes(t.name)).map((t) => `${t.label} (${t.name})`).join(', ') || 'nothing, but there is no sheet'}`);
-        process.exitCode = 1;
-      }
+    return plan.trips.map((trip) => ({ direction, stations, trip }));
+  });
+  let pictures = 0;
+  for (const [i, { direction, stations, trip }] of parts.entries()) {
+    await hold();
+    console.log(`\n${i + 1} of ${parts.length}: ${direction}, from ${trip.from} to ${trip.to}`);
+    const every = trip.places.map((p) => p.s);
+    const shots = trip.places.flatMap(({ s, cameras }) => cameras.map((mode) => ({
+      name: `${direction}-${nameOf(s, every)}-${mode}`,
+      label: say(s, stations),
+      js: `const said = await ride(${s}, '${mode}'); return ${JSON.stringify(`${say(s, stations)}, `)} + said;`,
+      wait: 100,
+    })));
+    const taken = [];
+    try {
+      await shoot({
+        address, out, taken, held: true,
+        plan: { query: `region=${region}&from=${trip.from}&to=${trip.to}&pattern=express&auto`, size, strict: true, before: BEFORE(!options.desk), after: AFTER(direction), shots, sheet: shots.length > 1 ? 3 : 0, most: SHEET },
+      });
+    } catch (e) {
+      // The other parts can still be seen.
+      console.log(`FAILED: ${e.message}. Not seen: ${shots.filter((t) => !taken.some((o) => o.name === t.name)).map((t) => `${t.label} (${t.name})`).join(', ') || 'nothing, but there is no sheet'}`);
+      process.exitCode = 1;
     }
+    pictures += taken.length;
+    for (const { name } of points.length ? taken : []) console.log(`${name}\n${(await pick(join(out, `${name}.jpg`), points)).join('\n')}`);
   }
-  if (process.exitCode) console.log('\nNot every picture could be taken: what FAILED above was not looked at.');
-  else console.log(`\nAll pictures are in ${join(out)}`);
+  give();
+  console.log(`\n${pictures} pictures in ${(worked / 60_000).toFixed(1)} min, after waiting ${(waited / 60_000).toFixed(1)} min for the browser. ${process.exitCode ? 'Not every picture could be taken: what FAILED above was not looked at.' : `All are in ${join(out)}`}`);
 } catch (e) { console.error(`failed: ${e.message}`); process.exitCode = 1; }
 process.exit();

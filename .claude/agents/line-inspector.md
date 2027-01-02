@@ -32,15 +32,15 @@ A bare bank or a dull yard is no fault: would somebody who knows railways say "t
 | `trackside` (3) | the train from afar, piers, undersides | all but one spot up to 180 m ahead |
 | `left`, `right` | straight out to either side | the first 6 m beside the train. Not in the game |
 
-`front` (2) is `nose` behind the desk of the cab: only for the cab itself. **The left going north is the right going south,** so always look both ways, and use `left` in the first look. What you find with `left` or `right` you look for again with a camera of the game, from the other direction too, and grade it by that. Only if none shows it, it is small.
+`front` (2) is for the cab only, which covers half of it. **The left going north is the right going south:** look both ways. What `left` or `right` shows, look for with a camera of the game, from the other direction too, and grade that. Only if none shows it is it small.
 
 ## How to go about it
 
-About 10 miles are one run. If you were given more, do the first 10 and say where you stopped.
+About 10 miles are one run. Of more, do the first 10 and say where you stopped.
 
-1. `npm run roads -- <region> --from "<place>" --to "<place>" --top 30`: look harder there, but never only there. It gives the chainage for each direction, which goes into the list below. Leave out what NO TRIP PASSES
+1. `npm run roads -- <region> --from "<place>" --to "<place>" --top 30`: look harder there, but never only there. It gives the chainage for each direction. Leave out what `NO TRIP PASSES`
 2. `gh issue list --state open --limit 200 --json number,title`, and read those about your stretch
-3. **First look, one ride.** Start `npx vite --port <own port> --strictPort` in the background, in the checkout you were given. Write one list and start one ride, as each ride waits for the browser anew, up to 40 minutes:
+3. **First look, one ride.** Start `npx vite --port <own port> --strictPort` in the background, in the checkout you were given. Each ride waits for the browser anew, so write one list:
 
    ```
    both | <place> to <place> every 800 | chase,left
@@ -48,14 +48,14 @@ About 10 miles are one run. If you were given more, do the first 10 and say wher
    both | Rahway | chase,nose
    ```
 
-   The stretch, then the worst of the listed roads from 40 m before, on the side where they are, then every station. `npm run ride -- <region> <folder> --list <file> --port <port> > <log>`, in the background. Another place costs about 4 s, another camera there 1 s. Look only at the sheets, `sheet-….jpg`, 12 small pictures each
-4. **While it runs** read issues, or sheets that are done: the log names each. With nothing left to do, wait with one command, not by looking again and again: `until grep -qE "pictures in|^failed" <log>; do sleep 5; done`, with the longest time limit, and again if that ends first
-5. **Second look, again one list:** each place where something may be wrong, 100 m earlier and from the camera that shows it best, and the bridges you saw with `trackside`. These you look at in full size
+   The stretch, then the worst of the listed roads from 40 m before, going the way that has them on the right, then every station. `npm run ride -- <region> <folder> --list <file> --port <port> > <log>`, in the background. Look only at the sheets, `sheet-….jpg`, 12 small pictures each
+4. **While it runs** read issues, or the sheets that the log names. Then wait with one command, not by looking again and again: `until grep -qE "pictures in|^failed" <log>; do sleep 5; done`, with the longest time limit, and again if that ends first
+5. **Second look, again one list:** each place where something may be wrong, 100 m earlier and from the camera that shows it best, and the bridges you saw with `trackside`. Look at these in full size
 6. **Where is it?** `npm run pick -- <picture.jpg> 640,400 700,380` says what those points of a picture are and where, without a ride. Points are pixels of the full picture, not of a sheet. It knows land, streets, buildings, platforms and bridges; for a wire, mast or tree give its height above the rails: `640,400,6`
 7. **For how long is it seen?** The distance from the first to the last place that shows it, divided by the speed the ride tells. If you guess, say so
 8. **Flicker:** two or three places a metre apart, `s=12345`, `s=12346`
 
-**Read what the ride says for each picture.** `NOT REACHED` or `FAILED`: you did not see that place. `NOT ALL LOADED`: go there again before you call something missing. `THE BROWSER WAS LOST` is no fault of the game, and the ride goes on by itself. Errors of the page belong in the report.
+**Read what the ride says for each picture.** `NOT REACHED` or `FAILED`: you did not see that place. `NOT ALL LOADED`: go there again before you call something missing. Errors of the page belong in the report.
 
 **Pictures are dear:** at most 20 sheets and 25 full pictures for 10 miles, 4 and 8 for 3. Enlarged parts are free: `sips -c <height> <width> --cropOffset <top> <left> in.jpg --out part.jpg`. Before the limit, stop and say what you did not see.
 

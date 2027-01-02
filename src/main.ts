@@ -41,6 +41,7 @@ import { Loading } from './ui/loading';
 import { Log } from './ui/log';
 import { LineMap } from './ui/map/line-map';
 import { Menus } from './ui/menus';
+import { Newcomer } from './ui/newcomer';
 import { reverserLock } from './ui/navigation';
 import { SignalPanel } from './ui/signal-panel';
 import { nextTrip, TripChooser } from './ui/trip-chooser';
@@ -135,6 +136,7 @@ async function main() {
   const menus = new Menus();
   const lineMap = new LineMap();
   const career = new Career(REGIONS);
+  const newcomer = new Newcomer(career);
   const sounds = new Sounds();
   for (const event of ['keydown', 'click']) addEventListener(event, () => void sounds.wake(), true);
   document.addEventListener('visibilitychange', () => { if (document.hidden) sounds.sleep(); else void sounds.wake(); });
@@ -262,6 +264,7 @@ async function main() {
   const drive = (choice: Journey) => {
     // A trip picked in the menu or in Career is yours to drive.
     auto = false;
+    newcomer.starts(regionOf(choice.region), choice);
     begin(choice);
   };
   type Run = {
@@ -295,7 +298,7 @@ async function main() {
   }, () => career.look(), drive, (open) => {
     // Without a trip in the address, reloading shows the main menu again.
     history.replaceState(null, '', open ? location.pathname : writeAddress(run!.choice, auto));
-  }, (journey) => openCareer(journey), (journey) => expect(journey && journey.region));
+  }, (journey) => openCareer(journey), (journey) => expect(journey && journey.region), () => newcomer.here);
   const openMenu = () => { if (run!.sim.score?.result || run!.sim.atEnd) chooser.next(run!.choice); else chooser.change(); };
   const done = new DoneScreen(() => begin(run!.choice), openMenu, () => {
     const { choice, saved } = run!;

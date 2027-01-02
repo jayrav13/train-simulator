@@ -236,6 +236,9 @@ export const SCORE = {
   settle: 2,
 };
 
+/** Slower than this, m/s, the train is as good as standing */
+export const CREEP = 0.25;
+
 /** How far from the mark a stop counts, either side, m. Open mode has no points to lose, so it asks for a good stop. */
 export const zoneOf = (open: boolean) => (open ? SCORE.stopNone : SCORE.finishWithin);
 

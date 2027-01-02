@@ -23,7 +23,7 @@ const TOWERS = 9.4;
 
 /** A deck the chase camera goes under. `roof`: part of a building over the line, where it goes in also from high up, as the train would be hidden for long. Only an overview passes over. */
 type Over = Pick<Deck, 'depth' | 'sections'> & { kind?: Deck['kind']; roof?: boolean };
-interface Obstacles { buildings: Solid[]; decks: Over[]; blocks: Square['blocks']; tunnels?: Tunnel[]; steel?: Steel[]; close?: Close[]; platforms?: Pick<Platform, 'roofs'>[] }
+interface Obstacles { buildings: Solid[]; decks: Over[]; blocks: Square['blocks']; tunnels?: Tunnel[]; steel?: Steel[]; close?: Close[]; platforms?: Pick<Platform, 'roofs'>[]; /** Where no camera may be, though it may look past: the room around trains that stand at a station */ full?: Solid[] }
 
 /**
  * Something slim that stands or hangs close beside a track, such as a column or the girder of a platform above:
@@ -37,15 +37,17 @@ export interface Room { left: number; right: number }
 
 type Bounds = { x0: number; x1: number; y0: number; y1: number };
 /** What came with one square or station, or a part of it, and the rectangle it all lies in, so that what is far away is passed over at once */
-type Group = Bounds & { walls: Box[]; bridges: Box[]; close: Close[] };
+type Group = Bounds & { walls: Box[]; bridges: Box[]; close: Close[]; full: Box[] };
 /** All of one square or station, and the same in parts, so that only those near a place are searched */
 type Whole = Bounds & { parts: Group[] };
+/** Room around a camera that stands on a platform, m */
+const ELBOW = 2.5;
 /** How long and wide a part is, m */
 const PART = 100;
 
 /** `walls` hide the train from anywhere, `bridges` are what the low camera goes under. */
-const group = (walls: Box[], bridges: Box[], close: Close[] = []): Group => {
-  const g: Group = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, walls, bridges, close };
+const group = (walls: Box[], bridges: Box[], close: Close[] = [], full: Box[] = []): Group => {
+  const g: Group = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, walls, bridges, close, full };
   const widen = (x0: number, x1: number, y0: number, y1: number) => {
     if (x0 < g.x0) g.x0 = x0;
     if (x1 > g.x1) g.x1 = x1;
@@ -54,21 +56,23 @@ const group = (walls: Box[], bridges: Box[], close: Close[] = []): Group => {
   };
   for (const s of walls) widen(s.x0, s.x1, s.y0, s.y1);
   for (const s of bridges) widen(s.x0, s.x1, s.y0, s.y1);
+  for (const s of full) widen(s.x0, s.x1, s.y0, s.y1);
   for (const { from: [ax, ay], to: [bx, by] } of close) widen(Math.min(ax, bx), Math.max(ax, bx), Math.min(ay, by), Math.max(ay, by));
   return g;
 };
 /** The same in parts of `PART` by where each thing begins. Every part is as wide as what is in it. */
-const parted = (walls: Box[], bridges: Box[], close: Close[] = []): Whole => {
-  const cells = new Map<string, [Box[], Box[], Close[]]>();
+const parted = (walls: Box[], bridges: Box[], close: Close[] = [], full: Box[] = []): Whole => {
+  const cells = new Map<string, [Box[], Box[], Close[], Box[]]>();
   const cell = (x: number, y: number) => {
     const key = `${Math.floor(x / PART)} ${Math.floor(y / PART)}`;
-    if (!cells.has(key)) cells.set(key, [[], [], []]);
+    if (!cells.has(key)) cells.set(key, [[], [], [], []]);
     return cells.get(key)!;
   };
   for (const s of walls) cell(s.x0, s.y0)[0].push(s);
   for (const s of bridges) cell(s.x0, s.y0)[1].push(s);
   for (const s of close) cell(...s.from)[2].push(s);
-  const { x0, x1, y0, y1 } = group(walls, bridges, close);
+  for (const s of full) cell(s.x0, s.y0)[3].push(s);
+  const { x0, x1, y0, y1 } = group(walls, bridges, close, full);
   return { x0, x1, y0, y1, parts: [...cells.values()].map((c) => group(...c)) };
 };
 const near = (s: Bounds, x: number, y: number, reach: number) => s.x0 <= x + reach && s.x1 >= x - reach && s.y0 <= y + reach && s.y1 >= y - reach;
@@ -92,7 +96,7 @@ export class Sight {
 
   /** `crown` gives the height of a hall's ceiling above the rails where it is not that of a tunnel. */
   add(square: Obstacles, crown?: (t: Tunnel) => number | undefined) {
-    const { buildings, decks, blocks, tunnels = [], steel = [], close = [], platforms = [] } = square;
+    const { buildings, decks, blocks, tunnels = [], steel = [], close = [], platforms = [], full = [] } = square;
     const spans = (some: Obstacles['decks']) => some.flatMap(({ depth, sections, roof }) => sections.slice(1).map((b, i): Solid & Pick<Box, 'roof'> => {
       const a = sections[i];
       return {
@@ -143,20 +147,47 @@ export class Sight {
       // One sees between the bars, so they only matter to `duck`.
       ...frames.map((b) => ({ ...box(true)(b), open: true })),
       ...hills.map((h) => ({ ...box(true)(h), bore: h.bore, hall: h.hall })),
-    ], close));
+    ], close, full.map(box(false))));
   }
 
   /** What stands within some distance, for many looks around the same place. Without `bridges`, what `clear` then looks past is left out, and so are the roofs over platforms without `roofs`. */
   around([x, y]: Place, reach: number, bridges = true, roofs = true): Sight {
     const some = new Sight();
     const key: Obstacles = { buildings: [], decks: [], blocks: [] };
-    const [walls, spans]: Box[][] = [[], []];
+    const [walls, spans, full]: Box[][] = [[], [], []];
     for (const g of this.parts(x, y, reach)) {
       for (const s of g.walls) if ((roofs || !s.platform) && near(s, x, y, reach)) walls.push(s);
       if (bridges) for (const s of g.bridges) if (near(s, x, y, reach)) spans.push(s);
+      for (const s of g.full) if (near(s, x, y, reach)) full.push(s);
     }
-    some.groups.set(key, parted(walls, spans));
+    some.groups.set(key, parted(walls, spans, [], full));
     return some;
+  }
+
+  /** Whether a camera at a place would be in a standing train, or so close that it fills the picture */
+  filled([x, y, z]: Place): boolean {
+    for (const g of this.parts(x, y, 0)) {
+      if (g.full.some((s) => s.x0 <= x && s.x1 >= x && s.y0 <= y && s.y1 >= y && z <= s.b.top && crosses(s.b, [x, y, z], [x, y, z + 0.01]))) return true;
+    }
+    return false;
+  }
+
+  /** Whether trains stand at a station within some distance */
+  trains({ x, y }: { x: number; y: number }, reach: number): boolean {
+    return this.parts(x, y, reach).some((g) => g.full.some((s) => near(s, x, y, reach)));
+  }
+
+  /** Whether something slim, such as a column or a lamp, stands so close to a place that a camera there would look at nothing else */
+  crowded([x, y, z]: Place): boolean {
+    for (const g of this.parts(x, y, ELBOW)) {
+      for (const { from: [ax, ay], to: [bx, by], half, z: foot, top } of g.close) {
+        if (z < foot || z > top) continue;
+        const [dx, dy] = [bx - ax, by - ay];
+        const u = Math.min(Math.max(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0), 1);
+        if (Math.hypot(ax + dx * u - x, ay + dy * u - y) < half + ELBOW) return true;
+      }
+    }
+    return false;
   }
 
   /** `bridges` off looks past road and foot bridges, which the chase camera goes under by itself. */
@@ -425,6 +456,7 @@ export function shows(sight: Sight, focus: Place, behind: [number, number], o: O
   const flat = Math.hypot(x, y) || 1;
   return [0, ahead].every((on) => [-8, 0, 8].every((d) => [-room, 0, room].every((side) => {
     const [u, v] = [behind[0] * -on, behind[1] * -on];
+    if (!d && !side && sight.filled([camera[0] + u, camera[1] + v, camera[2]])) return false;
     const from: Place = [focus[0] + u + behind[0] * d, focus[1] + v + behind[1] * d, focus[2]];
     return sight.clear(from, [camera[0] + u - (y / flat) * side, camera[1] + v + (x / flat) * side, camera[2]], bridges);
   })));
@@ -456,8 +488,17 @@ export function clearOrbit(sight: Sight, focus: Place, behind: [number, number],
       }
     }
   }
+  // Nothing shows all of it. Then at least not from inside a standing train, but from just above.
+  for (const pitch of [wanted.pitch, ...ABOVE.filter((p) => p > wanted.pitch)]) {
+    const o = { ...wanted, pitch };
+    const [x, y, z] = orbitPlace(focus, behind, o);
+    if (![0, ahead].some((on) => beside.filled([x - behind[0] * on, y - behind[1] * on, z]))) return pitch === wanted.pitch ? wanted : o;
+  }
   return wanted;
 }
+
+/** How far up it looks from instead, in turn, rad */
+const ABOVE = [0.12, 0.2, 0.3, 0.45];
 
 /** The most the chase view turns for a pole, and by how much at a time, rad */
 const [TURN, LITTLE] = [0.32, 0.04];
@@ -505,6 +546,11 @@ const WALLS = [150, 120, 90, 60, 40, 25, 15, -35, -50, -70];
 const [BESIDE, CLEAR] = [11, 5];
 /** A standing locomotive is small from further away than this, which is then only for where nothing closer shows it, m */
 const FURTHEST = 250;
+
+/** Less of its way in sight than this is too little for a train that comes past */
+const HIDDEN = 0.7;
+/** Where on its platform to stand for a train that other trains hide from everywhere else: from its nose, and how far from the middle of its track, or of any other, m */
+const [ALONG, EDGE, MARGIN] = [[-45, -60, -75, -90, -35, -110, -25, 15], [3.2, 3.6, 4, 2.8], 2.7];
 
 export interface Spot { s: number; place: Place; seen: number }
 
@@ -572,13 +618,31 @@ export function trackside(sight: Sight, route: Route, near: number, masts: numbe
       const place = at();
       const clear = toTrack(place[0], place[1]) >= CLEAR;
       if (!clear && best) continue; // tracks as far as it may go
-      const shown = nose === undefined || sees(sight, route, place, nose);
+      const inside = sight.filled(place);
+      const shown = !inside && (nose === undefined || sees(sight, route, place, nose));
       const seen = passed(place, s, 160);
       const close = nose === undefined || Math.abs(s - nose) < FURTHEST;
-      const spot = { s, place, seen, worth: seen + (clear ? 2 : 0) + (shown ? 4 : 0) + (shown && close ? 1 : 0) };
+      const spot = { s, place, seen, worth: seen + (clear ? 2 : 0) + (shown ? 4 : 0) + (shown && close ? 1 : 0) - (inside ? 8 : 0) };
       if (clear && shown && close && seen > 0.95) return spot;
       if (!best || spot.worth > best.worth) best = spot;
     }
+  }
+  // Between standing trains: on the platform itself. For one that still moves, where most of its way is seen.
+  if (!sight.trains(route.position(nose ?? near), 250)) return best!;
+  const hidden = nose === undefined ? best!.seen < HIDDEN : !sees(sight, route, best!.place, nose);
+  if (!hidden) return best!;
+  let most = nose === undefined ? best!.seen : -1;
+  for (const d of ALONG) for (const away of EDGE) for (const side of [1, -1]) {
+    const s = (nose ?? near) + d;
+    if (s < 5 || s > route.length - 1) continue;
+    const [p, q] = [route.position(s - 2), route.position(s + 1)];
+    const l = Math.hypot(q.x - p.x, q.y - p.y);
+    const place: Place = [q.x + ((q.y - p.y) / l) * side * away, q.y - ((q.x - p.x) / l) * side * away, q.z + STAND];
+    if (toTrack(place[0], place[1]) < MARGIN || sight.filled(place) || sight.crowded(place)) continue;
+    const seen = passed(place, s, 100);
+    if (nose === undefined ? seen <= most : !sees(sight, route, place, nose)) continue;
+    [best, most] = [{ s, place, seen, worth: 0 }, seen];
+    if (nose !== undefined || seen > 0.95) return best;
   }
   return best!;
 }

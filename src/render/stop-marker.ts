@@ -24,6 +24,8 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 // Shared by every trip. Four-sided, so that turning can be seen; its point is at the origin.
 const tip = new THREE.ConeGeometry(1.25, 1.7, 4).rotateX(Math.PI).translate(0, 0.85, 0);
 const shaft = new THREE.BoxGeometry(0.75, 1.3, 0.75).rotateY(Math.PI / 4).translate(0, 2.35, 0);
+// One of its own for each trip would have its program made anew each time the arrow comes into view.
+const paint = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.6, emissiveIntensity: 0.5, fog: false });
 const glow = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
 // Clear close to the eye, or the walls would colour the driver's whole view.
 glow.onBeforeCompile = (shader) => {
@@ -38,8 +40,7 @@ glow.onBeforeCompile = (shader) => {
 /** Shows where to stop: an arrow over the mark, and the stretch of track in which a stop counts. */
 export class StopMarker {
   readonly group = new THREE.Group();
-  private readonly paint = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.6, emissiveIntensity: 0.5, fog: false });
-  private readonly arrow = new THREE.Group().add(new THREE.Mesh(tip, this.paint), new THREE.Mesh(shaft, this.paint));
+  private readonly arrow = new THREE.Group().add(new THREE.Mesh(tip, paint), new THREE.Mesh(shaft, paint));
   private zone: THREE.Mesh | null = null;
   private readonly foot = new THREE.Vector3();
   private shown: string | null = null;
@@ -52,14 +53,15 @@ export class StopMarker {
   update({ next, trip, score, train }: Simulation, eye: THREE.Vector3) {
     const left = next.mark - train.front;
     this.group.visible = next.id !== 'end' && !score?.result && left < FROM;
-    if (!this.group.visible) return;
-    if (this.shown !== next.id) {
+    // Made before it is in view, so that its programs can be too.
+    if (next.id !== 'end' && this.shown !== next.id) {
       this.shown = next.id;
       this.draw(next.mark, zoneOf(trip.open));
     }
+    if (!this.group.visible) return;
     const color = Math.abs(left) <= SCORE.stopNone ? GOOD : FAIR;
-    this.paint.color.copy(color).multiplyScalar(0.3);
-    this.paint.emissive.copy(color);
+    paint.color.copy(color).multiplyScalar(0.3);
+    paint.emissive.copy(color);
     // Far away it is drawn larger, so that it can still be seen.
     const size = THREE.MathUtils.clamp(eye.distanceTo(this.foot) / 42, 1.2, 8);
     const t = still.matches ? 0 : train.time;
@@ -106,8 +108,5 @@ export class StopMarker {
     this.group.add(this.zone);
   }
 
-  dispose() {
-    this.zone?.geometry.dispose();
-    this.paint.dispose();
-  }
+  dispose() { this.zone?.geometry.dispose(); }
 }

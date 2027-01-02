@@ -15,9 +15,10 @@ const [VEIL, SHADE] = [1, 0.15];
 
 /** What belongs to other railways beside the line (`tools/route/railways.py`): low walls along their tracks, and the roofs of their tunnels where those rise above the land. */
 export function trackside(): (square: Square) => Making {
-  const stone = new THREE.MeshStandardMaterial({ map: concrete(), color: 0xbab4a7, roughness: 0.95, vertexColors: true });
+  const map = concrete();
+  const stone = new THREE.MeshStandardMaterial({ map, color: 0xbab4a7, roughness: 0.95, vertexColors: true });
   // Neither sun nor sky reaches these walls: what light they have comes in at the mouth.
-  const lining = new THREE.MeshBasicMaterial({ map: concrete(), color: 0x98917f, vertexColors: true });
+  const lining = new THREE.MeshBasicMaterial({ map, color: 0x98917f, vertexColors: true });
   const veil = new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: SHADE, depthWrite: false, fog: false });
   return function* (square) {
     const [light, inside, dark] = [new Builder(), new Builder(), new Builder()];

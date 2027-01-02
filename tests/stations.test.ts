@@ -61,7 +61,7 @@ describe.each(REGIONS)('stations of $name', ({ id }) => {
     });
     const found: string[] = []; // one check at the end, as one for each building at each place takes minutes
     for (const p of platforms) {
-      const floor = Math.max(...p.top.flat().map((q) => q[2])) + high;
+      const floor = Math.max(...p.top.flat().map((q) => q[2])) + (p.high ?? high);
       const near = buildings.filter((b) => b.z < floor + 2 && b.top > floor + 0.5);
       // Where the strip along the edge lies
       for (const piece of p.strip) {
@@ -167,7 +167,7 @@ describe.each(REGIONS)('stations of $name', ({ id }) => {
         const [x, y] = [(lx + rx) / 2, (ly + ry) / 2];
         for (const p of platforms) {
           if (!inside(x, y, p.p)) continue;
-          const floor = Math.max(...p.top.flat().map((q) => q[2])) + high;
+          const floor = Math.max(...p.top.flat().map((q) => q[2])) + (p.high ?? high);
           expect(z > floor + 2 || z < floor - 1, `${p.name}: bridge at ${z}, floor at ${floor}`).toBe(true);
         }
       }

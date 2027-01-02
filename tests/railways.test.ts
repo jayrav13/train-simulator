@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { railed } from '../src/route-file';
 import type { Square } from '../src/render/world-file';
+import type { WorldData } from '../src/render/load';
 import { readRegion } from './world';
 
 describe('BART beside the line at Millbrae and before San Bruno', () => {
@@ -55,11 +56,13 @@ describe('BART beside the line at Millbrae and before San Bruno', () => {
   });
 });
 
-describe('roofs of tunnels and low walls', () => {
+describe('roofs of tunnels, low walls and the third rail', () => {
   // Textures are drawn on a canvas, which there is none of here.
   let make: (square: Square) => Generator<THREE.Object3D | void | undefined>;
+  let track: typeof import('../src/render/track').track;
   beforeAll(async () => {
-    vi.doMock('../src/render/textures', () => ({ concrete: () => new THREE.Texture() }));
+    vi.doMock('../src/render/textures', () => ({ concrete: () => new THREE.Texture(), stones: () => ({}) }));
+    track = (await import('../src/render/track')).track;
     make = (await import('../src/render/trackside')).trackside() as typeof make;
   });
   const built = (square: Partial<Square>) => [...make(square as Square)].filter((m): m is THREE.Mesh<THREE.BufferGeometry> => m instanceof THREE.Mesh);
@@ -91,5 +94,18 @@ describe('roofs of tunnels and low walls', () => {
     expect(hits(meshes, [-5, 0, -10], [1, 0, 0]).point.x).toBeCloseTo(-0.1, 2);
     expect(hits(meshes, [5, 0, -10], [-1, 0, 0]).point.x).toBeCloseTo(0.1, 2);
     expect(hits(meshes, [0, 9, -10], [0, -1, 0]).point.y).toBeCloseTo(1, 2);
+  });
+
+  it('the cover of a third rail is seen from above and behind, and the rail from the track, on either side', () => {
+    // North along x = 0, with the rails at 0 m
+    const north = (x: number) => ({ x: Array(21).fill(x), y: Array.from({ length: 21 }, (_, i) => i * 5), z: Array(21).fill(0) });
+    for (const side of [1, -1] as const) {
+      const data = { file: { step: 5, tracks: { 1: north(50) } }, line: { sides: [{ ...north(0), gauge: 1.676, third: [[0, 100, side]] }] } };
+      const meshes = track(data as unknown as Pick<WorldData, 'file' | 'line'>).flatMap(({ make: parts }) => [...parts()]).filter((m): m is THREE.Mesh<THREE.BufferGeometry> => m instanceof THREE.Mesh && !(m instanceof THREE.InstancedMesh));
+      const x = (v: number) => -side * v; // to the left is west
+      expect(hits(meshes, [x(1.6), 3, -50], [0, -1, 0]).point.y).toBeCloseTo(0.25, 2);
+      expect(hits(meshes, [x(5), 0.1, -50], [side, 0, 0]).point.x).toBeCloseTo(x(1.66), 2);
+      expect(hits(meshes, [x(1), 0.1, -50], [-side, 0, 0]).point.x).toBeCloseTo(x(1.43), 2);
+    }
   });
 });

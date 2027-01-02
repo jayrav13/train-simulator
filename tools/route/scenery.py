@@ -103,6 +103,23 @@ def footprint(b):
     return translate(rotate(box(-along / 2, -across / 2, along / 2, across / 2), angle, origin=(0, 0), use_radians=True), x, y)
 
 
+def over_rails(deck, others, step, room=1.9):
+    """Where an edge of a viaduct would stand in the way on another track beside it at the same height, as at a switch: for each piece
+    1 on the left and 2 on the right, as `open` of a deck says it. `room` is from the middle of that track, m."""
+    s, out = np.array(deck["sections"]), np.zeros(len(deck["sections"]) - 1, int)
+    u = np.linspace(0, 1, 9)[:, None, None]
+    for o in others:
+        line = LineString(o["q"])
+        if line.distance(LineString(s[:, :2])) > 7:
+            continue
+        for bit, k in ((1, 0), (2, 2)):
+            at = s[:-1, [k, k + 1, 4]] * (1 - u) + s[1:, [k, k + 1, 4]] * u
+            p = shapely.points(at[..., :2])
+            level = o["z"][np.clip(np.round(shapely.line_locate_point(line, p) / step).astype(int), 0, len(o["z"]) - 1)] - DECK
+            out |= ((shapely.distance(line, p) < room) & (np.abs(level - at[..., 2]) < 1.5)).any(axis=0) * bit
+    return out.tolist()
+
+
 def rail_bridges(tracks, dem, step, directions, steel=()):
     decks, blocks = [], []
     # Arches and lift spans carry the tracks from end to end, with nothing below.
@@ -136,7 +153,9 @@ def rail_bridges(tracks, dem, step, directions, steel=()):
             # One that is on its own bridge has a girder on either side.
             alone = "own" in t and "path" not in t and bool(np.interp((a + b) / 2, s, t["own"]))
             if "line" in t:  # a viaduct of concrete, as other railways have
-                decks.append(slab(xy, z - DECK, 2.25, "viaduct", RAIL_DEPTH))
+                deck = slab(xy, z - DECK, 2.25, "viaduct", RAIL_DEPTH)
+                across = over_rails(deck, [o for o in tracks.values() if "line" in o and o is not t], step)
+                decks.append({**deck, **({"open": across} if any(across) else {})})
             else:
                 decks.append(slab(xy, z - DECK, 2.15, "rail", RAIL_DEPTH, walls=[1, 1] if alone else outer.get(ref, [0, 0])))
             d = unit(np.gradient(xy, axis=0))

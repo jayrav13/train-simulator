@@ -86,23 +86,25 @@ function bufferShape() {
   ]));
 }
 
-/** The third rail of another railway, on its left, below a cover that is open towards the track: from the foot of the rail over it to the back of the cover */
+/** The third rail of another railway, on its left, below a cover that is open towards the track: from the back of the cover over it to the foot of
+ *  the rail. From left to right, as all that is swept, or one sees it from inside. */
 const [COVER, CONTACT] = [0xb9b3a2, 0x5d4c40].map((c) => new THREE.Color(c));
 const THIRD: Point[] = [
-  [1.43, -0.05, CONTACT], [1.43, 0.13, CONTACT], [1.55, 0.13, CONTACT], [1.55, 0.2, CONTACT],
-  [1.36, 0.2, COVER], [1.36, 0.25, COVER], [1.66, 0.25, COVER], [1.66, -0.1, COVER],
+  [1.66, -0.1, COVER], [1.66, 0.25, COVER], [1.36, 0.25, COVER], [1.36, 0.2, COVER],
+  [1.55, 0.2, CONTACT], [1.55, 0.13, CONTACT], [1.43, 0.13, CONTACT], [1.43, -0.05, CONTACT],
 ];
 
 /** The ballast slopes down to the ground beyond the end of a track. */
-function heap(t: Rails, last: boolean, step: number, origin: THREE.Vector3) {
+function heap(t: Side, last: boolean, step: number, origin: THREE.Vector3) {
   const [i, j] = last ? [t.x.length - 1, t.x.length - 2] : [0, 1];
   const far = 1.2 / Math.hypot(t.x[i] - t.x[j], t.y[i] - t.y[j]);
   const beyond = [t.x[i] + (t.x[i] - t.x[j]) * far, t.y[i] + (t.y[i] - t.y[j]) * far];
   const ends = last ? [[t.x[i], t.y[i]], beyond] : [beyond, [t.x[i], t.y[i]]];
-  const g = sweep({ x: ends.map(([x]) => x), y: ends.map(([, y]) => y), z: [t.z[i], t.z[i]] }, 0, 1, step, BALLAST, origin);
+  const section = t.gauge ? NARROW : BALLAST;
+  const g = sweep({ x: ends.map(([x]) => x), y: ends.map(([, y]) => y), z: [t.z[i], t.z[i]] }, 0, 1, step, section, origin);
   const p = g.getAttribute('position');
-  const m = BALLAST.length;
-  for (let k = 0; k < m; k++) p.setY(k + (last ? m : 0), t.z[i] + BALLAST[0][1] - origin.y);
+  const m = section.length;
+  for (let k = 0; k < m; k++) p.setY(k + (last ? m : 0), t.z[i] + section[0][1] - origin.y);
   g.computeVertexNormals();
   return g;
 }
@@ -120,6 +122,8 @@ export function track({ file, line }: Pick<WorldData, 'file' | 'line'>, own: (x:
   const piece = PIECE / file.step;
   const up = new THREE.Vector3(0, 1, 0);
   const one = new THREE.Vector3(1, 1, 1);
+  /** Ties, clips and buffers reach out as far as the rails do. */
+  const wide = (t: Side) => (t.gauge ? new THREE.Vector3(t.gauge / GAUGE, 1, 1) : one);
   const tracks = Object.values(file.tracks);
   const longest = Math.max(...tracks.map((t) => t.x.length)) - 1;
 
@@ -164,9 +168,7 @@ export function track({ file, line }: Pick<WorldData, 'file' | 'line'>, own: (x:
         return Array.from({ length: count }, (_, k) => {
           const p = along(t, from * file.step + k * TIE_SPACING, file.step);
           const q = new THREE.Quaternion().setFromAxisAngle(up, Math.atan2(p.dy, p.dx) - Math.PI / 2);
-          // Ties and clips reach out as far as the rails do.
-          const wide = t.gauge ? new THREE.Vector3(t.gauge / GAUGE, 1, 1) : one;
-          return new THREE.Matrix4().compose(toScene(p.x, p.y, p.z - 0.274).sub(origin), q, wide);
+          return new THREE.Matrix4().compose(toScene(p.x, p.y, p.z - 0.274).sub(origin), q, wide(t));
         });
       });
       const ties = new THREE.InstancedMesh(shapes.tie, cast, places.length);
@@ -196,7 +198,7 @@ export function track({ file, line }: Pick<WorldData, 'file' | 'line'>, own: (x:
         const s = last ? (t.x.length - 1) * file.step - 1.5 : 1.5;
         const p = along(t, s, file.step);
         const q = new THREE.Quaternion().setFromAxisAngle(up, Math.atan2(p.dy, p.dx) - Math.PI / 2 + (last ? Math.PI : 0));
-        ends.setMatrixAt(k, new THREE.Matrix4().compose(toScene(p.x, p.y, p.z).sub(origin), q, one));
+        ends.setMatrixAt(k, new THREE.Matrix4().compose(toScene(p.x, p.y, p.z).sub(origin), q, wide(t)));
       });
       ends.computeBoundingSphere();
       ends.castShadow = true;

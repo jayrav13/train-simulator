@@ -55,38 +55,54 @@ def tracks(conf, ways, found, curves, step, near, dem, ours, roads, built_over):
         for a, b in zip(w["nodes"], w["nodes"][1:]):
             meets.setdefault(a, set()).add(b)
             meets.setdefault(b, set()).add(a)
-    out, mouths = [], []
-    for (nodes, pts, both), curve in zip(found, curves):
-        s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(curve, axis=0).T))])
-        at = np.linspace(0, s[-1], max(int(round(s[-1] / step)), 2) + 1)
-        q = np.column_stack([np.interp(at, s, curve[:, k]) for k in (0, 1)])
-        middle, half = (pts[:-1] + pts[1:]) / 2, np.hypot(*np.diff(pts, axis=0).T) / 2
-        edge = [int(np.argmin(np.hypot(*(middle - p).T) - half)) for p in q]
-        bridge, deep = (np.array([both[e][k] for e in edge]) for k in (0, 1))
-        inside = int(round(INSIDE / step))
+    laid = [lay(pts, both, curve, step) for (_, pts, both), curve in zip(found, curves)]
+    stretches, entries = [], []
+    for k, (q, _, deep) in enumerate(laid):
         for a, b in runs(~deep & (near(q) < REACH)):
-            dark = [a > 0 and deep[a - 1], b < len(q) and deep[b]]
+            dark = [bool(a > 0 and deep[a - 1]), bool(b < len(q) and deep[b])]
             if all(dark) and (b - a) * step < OPENING:
                 print(f"{conf['name']}: an opening of {(b - a) * step:.0f} m between two tunnels is left out")
                 continue
-            a, b = a - inside * dark[0], b + inside * dark[1]
-            if a < 0 or b > len(q) or b - a < 3:
+            if b - a < 3 and not any(dark):
+                print(f"{conf['name']}: {(b - a) * step:.0f} m of track near {q[a].round(1)} are left out, as too short")
                 continue
-            under = np.zeros(b - a, bool)
-            under[:inside * dark[0]] = True
-            under[b - a - inside * dark[1]:] = True
-            out.append({"q": q[a:b], "bridge": bridge[a:b] & ~under, "under": under, "ends": [nodes[0] if a == 0 else None, nodes[-1] if b == len(q) else None],
-                        "nodes": set(nodes[1:-1]), "stop": [int(w and len(meets[n]) == 1) for n, w in ((nodes[0], a == 0), (nodes[-1], b == len(q)))],
-                        "gauge": conf["gauge"], "line": conf["name"], "pier": PIER})
-            for k, way in ((inside, -1), (b - a - inside - 1, 1)):
-                if dark[way > 0]:
-                    mouths.append([len(out) - 1, k, way])
+            for end, i, way in ((0, a, -1), (1, b - 1, 1)):
+                if dark[end]:
+                    entries.append([q[i], unit(q[i + way] - q[i]), (len(stretches), end)])
+            stretches.append((k, a, b, dark))
+    # Side by side they have one roof, which begins where the last of them goes in: the others are drawn as far as that one.
+    further = {m[2]: last - float((m[0] - here) @ way) for g, here, way, last in groups(entries) for m in g}
+    out, mouths = [], []
+    for n, (k, a, b, dark) in enumerate(stretches):
+        (nodes, *_), (q, bridge, _) = found[k], laid[k]
+        more = [int(np.ceil(round((INSIDE + further[n, end]) / step, 3))) if dark[end] else 0 for end in (0, 1)]
+        # Where a track on the map ends before that, as at a switch behind the mouth, it goes straight on in the dark.
+        lack = [max(more[0] - a, 0), max(b + more[1] - len(q), 0)]
+        q = np.vstack([q[0] + (q[0] - q[1]) * np.arange(lack[0], 0, -1)[:, None], q, q[-1] + (q[-1] - q[-2]) * np.arange(1, lack[1] + 1)[:, None]])
+        bridge = np.pad(bridge, lack)
+        a, b = a + lack[0] - more[0], b + lack[0] + more[1]
+        under = np.ones(b - a, bool)
+        under[more[0]:b - a - more[1]] = False
+        whole = [a == 0 and not lack[0], b == len(q) and not lack[1]]
+        last = [(node, end) for node, end in zip((nodes[0], nodes[-1]), whole)]
+        out.append({"q": q[a:b], "bridge": bridge[a:b] & ~under, "under": under, "ends": [node if end else None for node, end in last],
+                    "nodes": set(nodes[1:-1]), "stop": [int(end and len(meets[node]) == 1) for node, end in last],
+                    "gauge": conf["gauge"], "line": conf["name"], "pier": PIER})
+        mouths += [[n, i, way] for end, i, way in ((0, more[0], -1), (1, b - a - more[1] - 1, 1)) if dark[end]]
     for t in out:
         on_ground(t, dem, step, built_over)
-    climb(out, conf, step, dem, ours, roads)
+    fill(out, dem, step, built_over)
+    below = climb(out, conf, step, dem, ours, roads)
     for _ in range(4):
         for t in out:
             join(t, out, step)
+    for t in out:
+        if np.isnan(t["z"]).any():
+            raise SystemExit(f"ROUTE INVALID\nnothing says how high a track of {conf['name']} is near {t['q'][np.isnan(t['z'])][0].round(1)}")
+    for t, v, least, what in below:
+        # The ends of a viaduct may lie on a bank that the streets there go through: what the survey says of those is not exact.
+        if (room := float(np.interp(v, np.arange(len(t["z"])), t["z"])) - least) < -0.5:
+            print(f"{conf['name']}: a viaduct is {-room:.1f} m too low over {what} near {t['q'][int(v)].round(1)}")
     for t in out:
         t["tunnel"] = np.zeros(len(t["q"]), bool)
         # Walls between them go by the lines of the tracks, or they come out of the ground in pieces where one begins to climb.
@@ -95,24 +111,61 @@ def tracks(conf, ways, found, curves, step, near, dem, ours, roads, built_over):
     return out, [[out[i]["q"][k], unit(out[i]["q"][k + way] - out[i]["q"][k]), float(out[i]["z"][k])] for i, k, way in mouths]
 
 
+def lay(pts, both, curve, step):
+    """The points of a track every `step` metres, and which of them are on a bridge and in a tunnel."""
+    s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(curve, axis=0).T))])
+    at = np.linspace(0, s[-1], max(int(round(s[-1] / step)), 2) + 1)
+    q = np.column_stack([np.interp(at, s, curve[:, k]) for k in (0, 1)])
+    middle, half = (pts[:-1] + pts[1:]) / 2, np.hypot(*np.diff(pts, axis=0).T) / 2
+    edge = [int(np.argmin(np.hypot(*(middle - p).T) - half)) for p in q]
+    return q, *(np.array([both[e][k] for e in edge]) for k in (0, 1))
+
+
 def on_ground(t, dem, step, built_over):
     """Heights from the survey, and down into tunnels. Next to a bridge or a roof it has part of that, and below a building too."""
     n, at = len(t["q"]), np.arange(len(t["q"]))
     t["known"] = ~between(t["bridge"] | t["under"] | shapely.contains_xy(built_over, *t["q"].T), 2, n)
     if not t["known"].any():
-        t["z"] = np.full(n, np.nan)
+        t["z"] = np.full(n, np.nan)  # until `fill`
         return
     z = np.interp(at, at[t["known"]], dem(*t["q"][t["known"]].T) + BELOW)
     for a, b in runs(~t["bridge"]):
         z[a:b] = gaussian_filter1d(z[a:b], 3, mode="nearest")
+    t["z"] = z
+    descend(t, step)
+
+
+def descend(t, step):
+    """Down into tunnels from their mouths"""
+    at = np.arange(len(t["q"]))
     for a, b in runs(t["under"]):
         mouth = b if a == 0 else a - 1
-        z[a:b] = z[mouth] - SLOPE * step * np.abs(at[a:b] - mouth)
-    t["z"] = z
+        t["z"][a:b] = t["z"][mouth] - SLOPE * step * np.abs(at[a:b] - mouth)
+
+
+def fill(out, dem, step, built_over):
+    """Heights of tracks that the survey knows nowhere: from those they join, or at last from the survey after all. One that is a bridge from end
+    to end, and joins nothing of known height, is left to `climb`."""
+    for _ in range(len(out)):
+        for t in out:
+            if not np.isnan(t["z"]).any():
+                continue
+            ends = [host_height(t, k, out, step) for k in (0, 1)]
+            have = [(0 if k == 0 else len(t["q"]) - 1, z) for k, z in enumerate(ends) if z is not None and not np.isnan(z)]
+            if have:
+                t["z"] = np.interp(np.arange(len(t["q"])), *zip(*have))
+                descend(t, step)
+    for t in out:
+        if np.isnan(t["z"]).any():
+            at = np.flatnonzero(~t["bridge"] & ~t["under"] & ~shapely.contains_xy(built_over, *t["q"].T))
+            if len(at):
+                t["z"] = np.interp(np.arange(len(t["q"])), at, dem(*t["q"][at].T) + BELOW)
+                descend(t, step)
 
 
 def climb(out, conf, step, dem, ours, roads):
-    """Heights on bridges. Those that hang together are as high as the highest place that one of them has to clear."""
+    """Heights on bridges. Those that hang together are as high as the highest place that one of them has to clear. Returns what they cross,
+    as the track, the place on it, how high its rails must be there, and what it is."""
     parts = [(t, a, b, LineString(t["q"][a:b])) for t in out for a, b in runs(t["bridge"]) if b - a > 1]
     flat = [(LineString(t["q"][a:b]), t["z"][a:b], conf["current"]) for t in out if not np.isnan(t["z"]).any() for a, b in runs(~t["bridge"]) if b - a > 1]
     flat += [(LineString(t["q"]), t["z"], "wires") for t in ours]
@@ -121,24 +174,39 @@ def climb(out, conf, step, dem, ours, roads):
         for j, (*_, two) in enumerate(parts[:i]):
             if group[i] != group[j] and one.distance(two) < 1:
                 group = [group[j] if g == group[i] else g for g in group]
-    need, met = {}, [[] for _ in parts]
-    for i, (_, _, _, line) in enumerate(parts):
+    need, met, below = {}, [[] for _ in parts], []
+    for i, (t, a, _, line) in enumerate(parts):
         for low, z, how in flat:
             for p in shapely.get_coordinates(line.intersection(low)):
                 v = low.project(Point(p))
                 up = float(np.interp(v / low.length * (len(z) - 1), np.arange(len(z)), z)) + OVER_RAILS[how] + DECK + RAIL_DEPTH
                 # Where one begins on the ground beside another it is not over it.
-                if min(line.project(Point(p)), line.length - line.project(Point(p))) > 30:
+                on = line.project(Point(p))
+                if min(on, line.length - on) > 30:
                     need[group[i]] = max(need.get(group[i], -np.inf), up)
-                    met[i].append(line.project(Point(p)) / step)
+                    met[i].append(on / step)
+                    below.append((t, a + on / step, up, "a track"))
+        # Viaducts that cross or meet each other are at one height there.
+        for *_, two in parts[:i] + parts[i + 1:]:
+            for p in shapely.get_coordinates(line.intersection(two)):
+                on = line.project(Point(p))
+                if min(on, line.length - on) > 30:
+                    met[i].append(on / step)
         for road in roads:
             for p in shapely.get_coordinates(line.intersection(road)):
-                need[group[i]] = max(need.get(group[i], -np.inf), float(dem(*p[:, None])[0]) + OVER_ROAD + DECK + RAIL_DEPTH)
+                up, on = float(dem(*p[:, None])[0]) + OVER_ROAD + DECK + RAIL_DEPTH, line.project(Point(p))
+                need[group[i]] = max(need.get(group[i], -np.inf), up)
+                below.append((t, a + on / step, up, "a street"))
+                # One close to an end goes through the bank there, and no ramp is as short as that.
+                if min(on, line.length - on) > 30:
+                    met[i].append(on / step)
     for i, (t, a, b, _) in enumerate(parts):
         at, top = np.arange(b - a), need.get(group[i])
         ends = [t["z"][a - 1] if a > 0 else None, t["z"][b] if b < len(t["q"]) else None]
         if top is None:
             have = [z for z in ends if z is not None and not np.isnan(z)]
+            if not have and not np.isnan(t["z"][a:b]).any():
+                continue
             if not have:
                 raise SystemExit(f"ROUTE INVALID\nnothing says how high a bridge of {conf['name']} is near {t['q'][a].round(1)}")
             t["z"][a:b] = np.linspace(have[0], have[-1], b - a)
@@ -155,18 +223,23 @@ def climb(out, conf, step, dem, ours, roads):
         # Without a bend where it leaves the ground
         t["z"] = gaussian_filter1d(t["z"], 2, mode="nearest")
         print(f"{conf['name']}: a viaduct of {(b - a) * step:.0f} m, up to {t['z'][a:b].max():.1f} m, at most {np.abs(np.diff(t['z'][max(a - 1, 0):b + 1])).max() / step:.1%} steep")
+    return below
+
+
+def host_height(t, k, out, step):
+    """How high the track is that one joins at its first end or, if `k` is 1, at its last. Of two that end there the later one joins the other."""
+    node, here, mine = t["ends"][k], t["q"][-k], next(i for i, o in enumerate(out) if o is t)
+    if node is None:
+        return None
+    for i, o in enumerate(out):
+        if i != mine and (node in o["nodes"] or node in o["ends"] and i < mine) and np.hypot(*(o["q"] - here).T).min() < step:
+            line = LineString(o["q"])
+            return float(np.interp(line.project(Point(here)) / line.length * (len(o["z"]) - 1), np.arange(len(o["z"])), o["z"]))
 
 
 def join(t, out, step, over=80.0):
     """Brings a track to the height of those it joins at its ends."""
-    gap = [0.0, 0.0]
-    for k, n in enumerate(t["ends"]):
-        here = t["q"][-k]
-        host = next((o for o in out if o is not t and n is not None and (n in o["nodes"] or n in o["ends"] and out.index(o) < out.index(t))
-                     and np.hypot(*(o["q"] - here).T).min() < step), None)
-        if host is not None:
-            line = LineString(host["q"])
-            gap[k] = float(np.interp(line.project(Point(here)) / line.length * (len(host["z"]) - 1), np.arange(len(host["z"])), host["z"]) - t["z"][-k])
+    gap = [0.0 if (z := host_height(t, k, out, step)) is None else z - float(t["z"][-k]) for k in (0, 1)]
     s = np.arange(len(t["q"])) * step
     long = min(over, s[-1])
     fade = lambda v: (u := np.clip(1 - v / long, 0, 1)) * u * (3 - 2 * u)
@@ -199,18 +272,24 @@ def third_rails(t, others, platforms, step):
     return sorted(pieces)
 
 
+def groups(mouths):
+    """Mouths of tunnels side by side, each given by its place and the way in: those that belong together, the middle between them,
+    their way in, and how far in from that middle the last of them begins."""
+    found = []
+    for m in mouths:
+        home = next((g for g in found if any(np.hypot(*(m[0] - o[0])) < 40 and m[1] @ o[1] > 0.8 for o in g)), None)
+        (home.append(m) if home else found.append([m]))
+    for g in found:
+        way, here = unit(np.mean([m[1] for m in g], axis=0)), np.mean([m[0] for m in g], axis=0)
+        yield g, here, way, max(float((m[0] - here) @ way) for m in g)
+
+
 def side_by_side(mouths):
     """The mouths of tunnels that have one roof between them: where the last of them goes in, the way in, how far the roof reaches to the
     left and the right of that, and the height of the lowest rails."""
-    groups = []
-    for m in mouths:
-        home = next((g for g in groups if any(np.hypot(*(m[0] - o[0])) < 40 and m[1] @ o[1] > 0.8 for o in g)), None)
-        (home.append(m) if home else groups.append([m]))
-    for g in groups:
-        way = unit(np.mean([m[1] for m in g], axis=0))
-        across, here = left(way), np.mean([m[0] for m in g], axis=0)
-        reach = [(m[0] - here) @ across for m in g]
-        yield here + way * max(float((m[0] - here) @ way) for m in g), way, max(reach) + WIDE, min(reach) - WIDE, min(m[2] for m in g)
+    for g, here, way, last in groups(mouths):
+        reach = [(m[0] - here) @ left(way) for m in g]
+        yield here + way * last, way, max(reach) + WIDE, min(reach) - WIDE, min(m[2] for m in g)
 
 
 def taken(mouths):
@@ -248,7 +327,9 @@ def walls(tracks, keep_out, ground, rail_at):
                         *[LineString(t["q"]).buffer(WIDE - 0.1, cap_style="flat") for t in tracks]])
     edges = unary_union([g.exterior for g in getattr(room, "geoms", [room])]).difference(free)
     out = []
-    for g in getattr(shapely.line_merge(edges) if edges.geom_type == "MultiLineString" else edges, "geoms", [edges]):
+    # All of them can be a single line.
+    edges = shapely.line_merge(edges) if edges.geom_type == "MultiLineString" else edges
+    for g in getattr(edges, "geoms", [edges]):
         if g.length < 3:
             continue
         p = shapely.get_coordinates(g.simplify(0.1).segmentize(8))

@@ -1344,7 +1344,9 @@ def main():
         theirs = railways.chosen(other, json.loads((CACHE / "railways.json").read_text())["elements"])
         found = [c for c in chains(theirs, set()) if chainage(c[1])[-1] > 4]
         driven = [LineString(geometry(w)) for w in ways if w["type"] == "way" and len(w["geometry"]) > 1 and w["tags"].get("bridge", "no") == "no" and (k := streets.shape(w["tags"])) and k[0] != streets.PATH]
-        built_over = unary_union([Polygon(geometry(w)).buffer(0) for w in osm if w["type"] == "way" and len(w["geometry"]) > 3 and "building" in w["tags"]])
+        beside = cKDTree(np.vstack([LineString(pts).segmentize(STEP).coords for _, pts, _ in found]))
+        built_over = unary_union([Polygon(g).buffer(0) for w in osm if w["type"] == "way" and len(w["geometry"]) > 3 and "building" in w["tags"]
+                                  and np.isfinite(beside.query(LineString(g := geometry(w)).segmentize(STEP).coords, distance_upper_bound=20)[0]).any()])
         more, ends = railways.tracks(other, theirs, found, curves_of(found, [], [], 2), STEP, lambda p: ref_tree.query(p)[0], dem, [*tracks.values(), *sides], driven, built_over)
         sides += more
         mouths += ends
@@ -1605,6 +1607,13 @@ def main():
     relations = json.loads((CACHE / "courtyards.json").read_text())["elements"]
     with_courts = around_courtyards(only.keep(relations) if only else relations, found, ways)
     roofed = railways.taken(mouths)
+
+    def theirs_at(platform):
+        """The railway that a platform belongs to, if it is not ours: none of our main tracks is beside it, and one of theirs is the nearest"""
+        if not guests or any(LineString(t["q"]).distance(platform) < 6 for t in tracks.values()):
+            return None
+        off, name = min(((LineString(t["q"]).distance(platform), t.get("line")) for t in laid.values()), key=lambda m: m[0])
+        return next((o for o in conf["railways"] if off < 6 and o["name"] == name), None)
     added = []  # in the files after all others, whose colours go by their place in the list: one put between them changes those of all that follow (#290)
     far, at = tree.query(np.vstack([np.zeros((0, 2)), *(g for _, _, g, *_ in [*found, *with_courts])]))
     of = np.cumsum([len(g) for _, _, g, *_ in [*found, *with_courts]])[:-1]
@@ -1629,7 +1638,8 @@ def main():
         if shape is None or not shape.intersects(clearance):
             if shape is not None and shape.intersection(standing).area > 0.6 * shape.area:
                 # It begins at the floor of its platform.
-                ground_z = max(ground_z, round(float(all_z[i[d.argmin()]]) + conf["look"]["platformHeight"], 1))
+                theirs = theirs_at(max(slabs, key=lambda a: a.intersection(shape).area))
+                ground_z = max(ground_z, round(float(all_z[i[d.argmin()]]) + (theirs or conf["look"])["platformHeight"], 1))
             if deep_lines and shape is not None:
                 # Foundations end above the ceiling of a tunnel or hall below them.
                 under_it = shapely.contains_xy(shape.buffer(4), *every[dug].T)
@@ -1715,12 +1725,12 @@ def main():
         def level_at(t):
             far, i = cKDTree(t["q"]).query(np.array(g.exterior.coords))
             return float(t["z"][i[far.argmin()]])
-        theirs = None
+        theirs = theirs_at(g)
         if main := [level_at(t) for t in tracks.values() if LineString(t["q"]).distance(g) < 6]:
             beside = [t for t in beside if min(abs(level_at(t) - z) for z in main) < 3 and "line" not in t]
-        elif theirs := next((o for o in conf.get("railways", []) if beside and min(beside, key=lambda t: LineString(t["q"]).distance(g)).get("line") == o["name"]), None):
+        elif theirs:
             beside = [t for t in beside if t.get("line") == theirs["name"]]
-        high = conf["look"]["platformHeight"] if main or not theirs else theirs["platformHeight"]
+        high = (theirs or conf["look"])["platformHeight"]
         rails, z = cKDTree(np.vstack([t["q"] for t in beside])), np.concatenate([t["z"] for t in beside])
         deep = any(line.distance(g) < 6 for line in deep_lines)
         rail = lambda p, rails=rails, z=z: z[rails.query(p)[1]]
@@ -1820,6 +1830,9 @@ def main():
         return lambda p: float(s[np.hypot(*(middle - p).T).argmin(), 4])
     poles = scenery.poles(masts, tilted, parted_from)
     posts = [Point(m[1] - m[4] * o, m[2] + m[3] * o).buffer(0.5) for m in poles for o in m[6:8]]
+    for p, b in zip(footprints, buildings):
+        if "over" not in b and b["kind"] != "roof" and (t := next((t for t in guests if any(line.intersects(p) for line in in_the_open(t))), None)):
+            print(f"a building near {p.centroid.coords[0]} stands on the tracks of {t['line']}, which run through its walls")
     # What stands over the line is no obstacle on a platform below it.
     in_the_way = [p for p, b in zip(footprints, buildings) if "over" not in b and wider.intersects(p)]
     ways_of = {k: LineString(paths.get(k, tracks[v])["q"]) for k, v in conf["directions"].items()}
@@ -1837,9 +1850,11 @@ def main():
     stage("furniture of stations")
     lids = railways.roofs(mouths, ground)
     lid_shapes = [Polygon([a[:2] for a in t] + [a[2:4] for a in t][::-1]) for t in lids]
-    theirs = cKDTree(np.vstack([t["q"] for t in guests])) if guests else None
+    # Walls only stand beside tracks on the ground, and a viaduct over those can be nearer to one.
+    low = [(t["q"][k], t["z"][k]) for t in guests for k in [~t["bridge"] & ~t["under"]]]
+    theirs, low_z = (cKDTree(np.vstack([q for q, _ in low])), np.concatenate([z for _, z in low])) if guests else (None, None)
     barriers = railways.walls(guests, [*[p.buffer(2.9) for p in shapes], *[line.buffer(3.4) for line in main_lines], *posts, *piers, *lid_shapes, *crossed], ground,
-                              lambda p: np.concatenate([t["z"] for t in guests])[theirs.query(p)[1]])
+                              lambda p: low_z[theirs.query(p)[1]])
     for t in guests:
         t["third"] = railways.third_rails(t, [o for o in guests if o is not t], shapes, STEP)
     if guests:

@@ -1586,8 +1586,8 @@ def main():
         middle = nearest_s(along, at)[0, 0]
         v = np.linspace(middle - w["length"] / 2, middle + w["length"] / 2, round(w["length"] / STEP) + 1)
         beside = LineString(np.column_stack([np.interp(v, np.arange(len(along)) * STEP, along[:, k]) for k in (0, 1)]))
-        main = unary_union(main_lines)
-        shape = min((beside.buffer(side * w["width"], single_sided=True) for side in (1, -1)), key=lambda a: a.centroid.distance(main))
+        ours_all = unary_union(main_lines)
+        shape = min((beside.buffer(side * w["width"], single_sided=True) for side in (1, -1)), key=lambda a: a.centroid.distance(ours_all))
         shape = shape.difference(unary_union(areas).buffer(0.15, join_style="mitre"))
         areas.append(max(getattr(shape, "geoms", [shape]), key=lambda g: g.area))
     standing = unary_union(areas)

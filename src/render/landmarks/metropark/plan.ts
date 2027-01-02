@@ -112,15 +112,24 @@ export const LINKWAY = { u: [201.6, 204.4] as Flat, to: 22.1, street: 0.88 };
 /** Which buildings of the map these take the place of, by a point inside each. Those of the station lie between the tracks and the street. */
 export const REPLACED: Flat[] = [[120, -80], [250, -80], [191, -59], [191, -115], [170, 70]];
 /** What lies here is the station's: stairs, bridges, house and tower, each drawn as a building by the map */
-export const OWN = { u: [3, 222] as Flat, o: [-50.2, -4] as Flat };
+export const OWN = { u: [-7, 222] as Flat, o: [-50.2, -4] as Flat };
 
 /** Boulders on the bank between the stair and the bridge */
 export const ROCKS = { u: [84.2, 97.6] as Flat, o: [-27.3, -7.4] as Flat };
 
 /** One name board across each platform, a few metres ahead of where a locomotive stops, and one along it: where exactly is [ours]. */
 export const NAMES = { across: { one: 313.3, two: -17.2 }, along: { one: 250, two: 30.2 } };
-/** Signs that show the way, across the platform: where, and which */
-export const SIGNS: Record<'one' | 'two', [number, 'lift' | 'garage' | 'buses' | 'down'][]> = { one: [[207, 'garage'], [149, 'lift'], [91, 'garage'], [27.5, 'buses']], two: [[121, 'down'], [86, 'down']] };
+/** Which way an arrow points on a sign */
+export type Turn = 'up' | 'left' | 'right';
+export type Guide = 'lift' | 'garage' | 'buses' | 'down';
+/** Signs that show the way, across the platform: where, what who looks back towards Trenton reads, and who looks on towards New York */
+export const SIGNS: Record<'one' | 'two', [u: number, back: [Guide, Turn], on: [Guide, Turn]][]> = {
+  one: [[207, ['garage', 'left'], ['garage', 'right']], [149, ['lift', 'up'], ['garage', 'up']], [91, ['garage', 'left'], ['garage', 'right']], [27.5, ['buses', 'up'], ['buses', 'up']]],
+  two: [[121, ['down', 'right'], ['down', 'left']], [86, ['down', 'right'], ['down', 'left']]],
+};
+/** Shelters at the bus stands, and where tickets were sold to those who leave their car: along, across, and the underside of their roofs */
+export const SHELTERS: { u: Flat; o: Flat; h: number }[] = [{ u: [-5, -1.6], o: [-26.4, -24.4], h: -3.9 }, { u: [38, 41.4], o: [-26.4, -24.4], h: -3.4 }, { u: [76.6, 80], o: [-26.4, -24.4], h: -3.2 }];
+export const TICKETS = { u: [134.2, 141] as Flat, o: [-24.6, -18.4] as Flat, h: -2.9 };
 /** Lamps on posts along the open part of the platform towards Trenton */
 export const LAMPS = { from: 161, to: 318, every: 12.2 };
 /** Supports of the route between these places make way for the poles on the platforms */

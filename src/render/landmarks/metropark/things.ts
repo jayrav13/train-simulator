@@ -5,9 +5,9 @@ import type { WorldData } from '../../load';
 import { Wires } from '../../wires';
 import { Kit, meshes, round, type P } from '../san-francisco/kit';
 import { HUE, type Look } from './look';
-import { BAY, EDGE, HELD, LAMPS, NAMES, NARROW, POLE, POLES, SIGNS, TOP, type Flat } from './plan';
+import { BAY, EDGE, HELD, LAMPS, NAMES, NARROW, POLE, POLES, SIGNS, TOP, type Flat, type Turn } from './plan';
 import { bench, fills, mesh, under } from './platforms';
-import { uv, type Piece } from './sheet';
+import { ARROW, SHEET, uv, type Piece } from './sheet';
 import { across, cuts, facing, SIDES, span, type Site, type Way } from './site';
 
 const WAYS = ['one', 'two'] as const;
@@ -90,12 +90,27 @@ export function* poles(site: Site, look: Look, line: WorldData['line'], material
   yield m;
 }
 
+/** One face of such a sign: its words in four parts around an arrow, which points where this face needs it */
+function words(kit: Kit, look: Look, u: number, o: Flat, [low, high]: Flat, front: 1 | -1, piece: Piece, turn: Turn) {
+  const [, , w, h] = SHEET[piece];
+  const [ax, ay, size] = ARROW[piece === 'one' || piece === 'two' ? 'board' : 'way'];
+  const all = uv(piece);
+  const put = (x0: number, y0: number, x1: number, y1: number, pic?: [number, number, number, number]) => {
+    const [p, q] = [((o[1] - o[0]) * x0) / w, ((o[1] - o[0]) * x1) / w];
+    const at = (x: number, y: number) => [all[0] + ((all[2] - all[0]) * x) / w, all[3] - ((all[3] - all[1]) * y) / h];
+    const [[l, t], [r, b]] = [at(x0, y0), at(x1, y1)];
+    kit.cross(look.sheet, u + front * 0.058, front > 0 ? [o[0] + p, o[0] + q] : [o[1] - q, o[1] - p], [high - ((high - low) * y1) / h, high - ((high - low) * y0) / h], front, 0xffffff, pic ?? [l, b, r, t]);
+  };
+  put(0, 0, w, ay); put(0, ay + size, w, h); put(0, ay, ax, ay + size); put(ax + size, ay, w, ay + size);
+  const [l, b, r, t] = uv('arrow', { part: turn === 'up' ? 1 : 0, of: 2 });
+  put(ax, ay, ax + size, ay + size, turn === 'right' ? [r, b, l, t] : [l, b, r, t]);
+}
+
 /** A sign across a platform, seen from both ways, in a frame, hung from the roof or on two posts */
-function hang(kit: Kit, look: Look, way: Way, u: number, [a, b]: Flat, [low, high]: Flat, pieces: [Piece, Piece], posts: boolean) {
+function hang(kit: Kit, look: Look, way: Way, u: number, [a, b]: Flat, [low, high]: Flat, faces: [[Piece, Turn], [Piece, Turn]], posts: boolean) {
   const o = span(way, a, b);
   kit.box(look.plain, [u - 0.045, u + 0.045], [o[0] - 0.03, o[1] + 0.03], [low - 0.03, high + 0.03], HUE.black);
-  kit.cross(look.sheet, u + 0.058, o, [low, high], 1, 0xffffff, uv(pieces[0]));
-  kit.cross(look.sheet, u - 0.058, o, [low, high], -1, 0xffffff, uv(pieces[1]));
+  faces.forEach(([piece, turn], i) => words(kit, look, u, o, [low, high], i ? -1 : 1, piece, turn));
   for (const s of [a + (b - a) * 0.15, b - (b - a) * 0.15]) {
     const x = across(way, s);
     if (posts) for (const d of [-0.085, 0.085]) kit.box(look.plain, [u + d - 0.03, u + d + 0.03], [x - 0.03, x + 0.03], [TOP, low + 0.02], HUE.black);
@@ -105,8 +120,10 @@ function hang(kit: Kit, look: Look, way: Way, u: number, [a, b]: Flat, [low, hig
 
 /** Signs, benches, bins, lamps, screens, posters, and the fence of the open part. */
 export function* furniture(site: Site, look: Look): Making {
-  const kit = new Kit(site.at);
+  // A kit for each platform and one for the fence: a shape goes to the graphics card whole, in one frame.
+  const flat = [look.sheet, look.lit, look.lamp, look.mesh];
   for (const way of WAYS) {
+    const kit = new Kit(site.at);
     const s = SIDES[way];
     const f = facing(way);
     const glass = across(way, s.glass);
@@ -115,17 +132,17 @@ export function* furniture(site: Site, look: Look): Making {
     const wide: Flat = way === 'one' ? [3.05, 5.15] : [2.75, 4.35];
     const tall = (wide[1] - wide[0]) * (168 / 416);
     const low = way === 'one' ? TOP + 2.33 : TOP + 1.9;
-    hang(kit, look, way, NAMES.across[way], wide, [low, low + tall], [way, way], way === 'two');
+    hang(kit, look, way, NAMES.across[way], wide, [low, low + tall], way === 'one' ? [[way, 'right'], [way, 'left']] : [[way, 'left'], [way, 'right']], way === 'two');
     const n = NAMES.along[way];
     const plate = across(way, s.glass - 0.55);
     for (const d of [-0.78, 0.78]) kit.box(look.plain, [n + d - 0.04, n + d + 0.04], [plate - 0.04, plate + 0.04], [TOP, TOP + 2.2], HUE.black);
     kit.box(look.plain, [n - 0.78, n + 0.78], [plate - 0.045, plate + 0.045], [TOP + 1.84, TOP + 2.2], HUE.black);
     round(kit, look.plain, [n - 0.82, plate, TOP + 2.2], [n + 0.82, plate, TOP + 2.2], 0.065, 0xa4a8aa, 10);
     for (const d of [1, -1] as const) kit.wall(look.sheet, [n - 0.74, n + 0.74], plate + d * 0.058, [TOP + 1.87, TOP + 2.17], d, 0xffffff, uv('across'));
-    for (const [u, piece] of SIGNS[way]) {
+    for (const [u, back, on] of SIGNS[way]) {
       const o: Flat = way === 'one' ? [3.2, 5.1] : [2.95, 4.3];
       const h = (o[1] - o[0]) / 4;
-      hang(kit, look, way, u, o, [TOP + 2.5, TOP + 2.5 + h], [piece, piece], false);
+      hang(kit, look, way, u, o, [TOP + 2.5, TOP + 2.5 + h], [back, on], false);
     }
     // Number of the track on a small plate, at right angles to the column it hangs on.
     for (const u of way === 'one' ? [66.5, 184.6, 285.4] : [63.2, 97.9]) {
@@ -159,14 +176,17 @@ export function* furniture(site: Site, look: Look): Making {
       lamp(kit, look, u, across(way, 3.62), under(way, 3.62), ++k % 23 === 9);
     }
     // Screens with the next trains, back to back.
-    for (const u of way === 'one' ? [60, 148.5, 245.5] : [27, 129]) {
+    for (const u of way === 'one' ? [60, 167, 245.5] : [27, 129]) {
       const o = span(way, s.glass - 1.6, s.glass - 0.5);
       kit.box(look.plain, [u - 0.13, u + 0.13], o, [TOP + 2.28, TOP + 2.95], HUE.black);
       for (const d of [1, -1] as const) kit.cross(look.lit, u + d * 0.145, [o[0] + 0.04, o[1] - 0.04], [TOP + 2.34, TOP + 2.9], d, 0xb0b0b0, uv('screen'));
       kit.box(look.plain, [u - 0.03, u + 0.03], [(o[0] + o[1]) / 2 - 0.03, (o[0] + o[1]) / 2 + 0.03], [TOP + 2.95, under(way, s.glass - 1)], HUE.black);
     }
     yield;
+    yield* meshes(kit, 'Metropark furniture', flat);
   }
+
+  const kit = new Kit(site.at);
   // The open part towards Trenton: black mesh, and round lamps on posts that lean out over the platform.
   const back = across('two', NARROW - 0.12);
   const open = ([a, b]: Flat) => { for (const [p, q] of cuts([a, b], 2.44)) mesh(kit, look, [p, back, TOP], [q, back, TOP], 1.22); };
@@ -179,7 +199,7 @@ export function* furniture(site: Site, look: Look): Making {
   // End of each platform.
   for (const [way, u, d] of [['one', SIDES.one.to - 0.16, -1], ['two', SIDES.two.to - 0.16, -1]] as const) kit.cross(look.sheet, u, span(way, 3, 3.5), [TOP + 0.55, TOP + 1.13], d, 0xffffff, uv('ending'));
   yield;
-  yield* meshes(kit, 'Metropark furniture', [look.sheet, look.lit, look.lamp, look.mesh]);
+  yield* meshes(kit, 'Metropark furniture', flat);
 }
 
 /** A black bin with a domed lid */

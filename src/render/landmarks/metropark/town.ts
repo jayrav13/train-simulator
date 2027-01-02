@@ -3,7 +3,7 @@ import { random } from '../../textures';
 import type { Making } from '../../geometry';
 import { Kit, meshes, round, type P } from '../san-francisco/kit';
 import { HUE, type Look } from './look';
-import { FLOOR, FOOT, GARAGES, HOUSE, JOINS, OFFICE, PARAPET, ROCKS, STAIRS, type Flat, type Garage } from './plan';
+import { FLOOR, FOOT, GARAGES, HOUSE, JOINS, OFFICE, PARAPET, ROCKS, SHELTERS, STAIRS, TICKETS, type Flat, type Garage } from './plan';
 import { uv } from './sheet';
 import type { Site } from './site';
 
@@ -112,10 +112,9 @@ export function* house(site: Site, look: Look): Making {
   for (const [a, b, c, d, h, tint] of [[101, 104.5, -20, -17, 1.25, 0xa3a59f], [109.2, 111.6, -26.4, -23.6, 1, 0x8f918c], [114.4, 115.6, -18.4, -17.2, 0.6, 0x787a76]] as const) kit.box(look.plain, [a, b], [c, d], [top - 0.05, top + h], tint);
   kit.box(look.plain, [104.5, 109.2], [-18.3, -18], [top + 0.15, top + 0.35], 0x8f918c);
   // The shelter where tickets were sold to those who leave their car: a red hat on dark posts.
-  const s = { u: [134.2, 141] as Flat, o: [-24.6, -18.4] as Flat };
-  for (const a of s.u) for (const b of s.o) kit.box(look.plain, [a - 0.1, a + 0.1], [b - 0.1, b + 0.1], [FOOT - 0.5, -2.9], HUE.steel);
-  hat(kit, look, s.u, s.o, -2.9, 0.7);
-  for (const [u0, h] of [[-5, -3.9], [38, -3.4], [76.6, -3.2]] as Flat[]) { const v: Flat = [u0, u0 + 3.4]; for (const a of v) for (const b of [-26.2, -24.6]) kit.box(look.plain, [a - 0.06, a + 0.06], [b - 0.06, b + 0.06], [FOOT - 0.9, h], HUE.steel); hat(kit, look, v, [-26.4, -24.4], h, 0.35); }
+  for (const a of TICKETS.u) for (const b of TICKETS.o) kit.box(look.plain, [a - 0.1, a + 0.1], [b - 0.1, b + 0.1], [FOOT - 0.5, TICKETS.h], HUE.steel);
+  hat(kit, look, TICKETS.u, TICKETS.o, TICKETS.h, 0.7);
+  for (const { u: v, o: w, h } of SHELTERS) { for (const a of v) for (const b of [w[0] + 0.2, w[1] - 0.2]) kit.box(look.plain, [a - 0.06, a + 0.06], [b - 0.06, b + 0.06], [FOOT - 0.9, h], HUE.steel); hat(kit, look, v, w, h, 0.35); }
   // Yellow posts keep cars off the pavement, and round white lamps stand along it.
   for (let x = 92; x < 134; x += 3.1) { round(kit, look.plain, [x, -34.6, FOOT - 0.3], [x, -34.6, FOOT + 1.05], 0.085, HUE.bollard, 8); round(kit, look.plain, [x, -34.6, FOOT + 1.05], [x, -34.6, FOOT + 1.09], 0.06, HUE.bollard, 8); }
   for (const x of [24, 58, 90, 144, 176]) { round(kit, look.plain, [x, -27.4, FOOT - 0.6], [x, -27.4, FOOT + 3.5], 0.06, HUE.steel, 8); round(kit, look.plain, [x, -27.4, FOOT + 3.5], [x, -27.4, FOOT + 3.9], 0.19, HUE.white, 10); round(kit, look.plain, [x, -27.4, FOOT + 3.9], [x, -27.4, FOOT + 4.05], 0.1, HUE.white, 10); }

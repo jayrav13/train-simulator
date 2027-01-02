@@ -10,9 +10,9 @@ const SANS = 'Helvetica, Arial, sans-serif';
 /** Where each is drawn, in pixels from the top left */
 export const SHEET = {
   one: [0, 0, 416, 168], two: [416, 0, 416, 168], clock: [832, 0, 192, 192],
-  across: [0, 168, 512, 104], letters: [512, 192, 512, 48], mural: [512, 240, 288, 144], machine: [800, 240, 96, 176], times: [896, 240, 128, 176],
+  across: [0, 168, 512, 104], letters: [512, 192, 512, 48], mural: [512, 240, 288, 144], arrow: [800, 240, 96, 48], times: [896, 240, 128, 176],
   garage: [0, 272, 448, 112], lift: [0, 384, 448, 112], buses: [0, 496, 448, 112], down: [0, 608, 448, 112],
-  track: [448, 416, 320, 96], screen: [768, 416, 256, 144], house: [448, 512, 320, 80], ending: [448, 592, 96, 112], white: [544, 592, 32, 32], doors: [576, 592, 192, 128], room: [768, 560, 256, 160],
+  track: [448, 416, 320, 96], screen: [768, 416, 256, 144], house: [448, 512, 320, 80], ending: [448, 592, 96, 112], doors: [576, 592, 192, 128],
   posters: [0, 720, 1024, 304],
 } as const satisfies Record<string, Box>;
 export type Piece = keyof typeof SHEET;
@@ -23,6 +23,9 @@ export function uv(piece: Piece, { part = 0, of = 1, rows = 1 } = {}): [number, 
   const [col, row] = [part % of, Math.floor(part / of)];
   return [(x + (w * col) / of + 1) / SIZE, 1 - (y + (h * (row + 1)) / rows - 1) / SIZE, (x + (w * (col + 1)) / of - 1) / SIZE, 1 - (y + (h * row) / rows + 1) / SIZE];
 }
+
+/** Where the arrow goes on a board and on a sign that shows the way: x, y and size in its own pixels. Both faces of a sign need another one, so it is not drawn with the words. */
+export const ARROW = { board: [16, 83, 44], way: [14, 10, 44] } as const;
 
 function text(c: C, s: string, x: number, y: number, size: number, colour = '#eeeeea', { align = 'left' as CanvasTextAlign, most = 0, weight = 600 } = {}) {
   c.font = `${weight} ${size}px ${SANS}`; c.fillStyle = colour; c.textAlign = align; c.textBaseline = 'middle';
@@ -57,18 +60,16 @@ function marks(c: C, x: number, y: number, size: number, which: ('stairs' | 'lif
     c.restore();
   });
 }
-const board = (arrowTurn: number, to: string, track: string, seed: number) => (c: C, w: number, h: number) => {
+const board = (to: string, track: string, seed: number) => (c: C, w: number, h: number) => {
   plate(c, w, h, seed, 7);
   text(c, 'Metropark Station', w / 2, 47, 46, undefined, { align: 'center', most: w - 28 });
-  arrow(c, 38, 105, 19, arrowTurn);
   text(c, to, 70, 106, 32, undefined, { most: w - 90 });
   c.fillStyle = '#6a2b2b'; c.fillRect(0, h - 33, w, 2);
   text(c, track, w / 2, h - 15, 20, undefined, { align: 'center' });
 };
-const way = (turn: number, lines: string[], icons: Parameters<typeof marks>[4], seed: number) => (c: C, w: number, h: number) => {
+const way = (lines: string[], icons: Parameters<typeof marks>[4], seed: number) => (c: C, w: number, h: number) => {
   plate(c, w, h, seed);
   c.fillStyle = '#b6b8b8'; c.fillRect(0, h - 5, w, 5);
-  arrow(c, 36, 32, 18, turn);
   lines.forEach((s, i) => text(c, s, 68, 33 + i * 36, 31, undefined, { most: w - 80 }));
   if (lines.length < 2) marks(c, 68, 62, 32, icons); else marks(c, w - 24 - icons.length * 35, h - 42, 28, icons);
 };
@@ -86,8 +87,8 @@ const POSTERS: ((c: C, w: number, h: number) => void)[] = [
 ];
 
 const DRAW: Record<Piece, (c: C, w: number, h: number) => void> = {
-  one: board(1, 'Newark / New York', 'Track 1', 1),
-  two: board(1, 'Trenton / Points South', 'Track 4', 2),
+  one: board('Newark / New York', 'Track 1', 1),
+  two: board('Trenton / Points South', 'Track 4', 2),
   across(c, w, h) { plate(c, w, h, 3); c.fillStyle = '#b6b8b8'; c.fillRect(0, h - 5, w, 5); text(c, 'Metropark Station', w / 2, h * 0.49, 57, undefined, { align: 'center', most: w - 34 }); },
   letters(c, w, h) { c.clearRect(0, 0, w, h); text(c, 'M E T R O P A R K   S T A T I O N', w / 2, h / 2, 30, '#efede6', { align: 'center', most: w - 12 }); },
   clock(c, w, h) {
@@ -98,10 +99,10 @@ const DRAW: Record<Piece, (c: C, w: number, h: number) => void> = {
     for (let i = 0; i < 60; i++) { if (i % 5) c.fillRect(-1, -m + 13, 2, 6); else c.fillRect(-4.5, -m + 13, 9, 25); c.rotate(Math.PI / 30); }
     c.restore();
   },
-  garage: way(1, ['Parking Garage'], ['stairs', 'car'], 5),
-  lift: way(0, ['Elevator to Taxi,', 'Parking and Station'], ['lift', 'car'], 6),
-  buses: way(0, ['Buses and Parking'], ['bus', 'stairs'], 7),
-  down: way(1, ['Parking and Station', 'Trains to New York'], ['lift', 'stairs'], 8),
+  garage: way(['Parking Garage'], ['stairs', 'car'], 5),
+  lift: way(['Elevator to Taxi,', 'Parking and Station'], ['lift', 'car'], 6),
+  buses: way(['Buses and Parking'], ['bus', 'stairs'], 7),
+  down: way(['Parking and Station', 'Trains to New York'], ['lift', 'stairs'], 8),
   track(c, w, h) { (['1', '4'] as const).forEach((n, i) => { c.save(); c.translate((i * w) / 2, 0); plate(c, w / 2, h, 9 + i); text(c, 'TRACK', 12, h * 0.5, 30); text(c, n, w / 2 - 34, h * 0.5, 62, undefined, { align: 'center' }); c.restore(); }); },
   screen(c, w, h) {
     c.fillStyle = '#101214'; c.fillRect(0, 0, w, h); c.fillStyle = '#23407a'; c.fillRect(6, 6, w - 12, 24); text(c, 'DEPARTURES', 14, 18, 15, '#e8ecf4');
@@ -109,16 +110,13 @@ const DRAW: Record<Piece, (c: C, w: number, h: number) => void> = {
   },
   house(c, w, h) { plate(c, w, h, 12); c.fillStyle = '#d4d6d6'; c.fillRect(0, 0, w, 18); text(c, 'Metropark Station', w / 2, 50, 33, undefined, { align: 'center', most: w - 24 }); },
   ending(c, w, h) { c.fillStyle = '#17181a'; c.fillRect(0, 0, w, h); c.fillStyle = '#d0622a'; c.fillRect(0, 0, w, 40); text(c, 'WARNING', w / 2, 21, 18, '#f4efe6', { align: 'center', most: w - 8 }); text(c, 'End of', 8, 62, 19); text(c, 'platform', 8, 86, 19, undefined, { most: w - 14 }); },
-  white(c, w, h) { c.fillStyle = '#ffffff'; c.fillRect(0, 0, w, h); },
   times(c, w, h) {
     c.fillStyle = '#16171a'; c.fillRect(0, 0, w, h); text(c, 'Train times', 8, 14, 16);
     c.fillStyle = '#e4e2dc'; c.fillRect(6, 27, w - 12, h - 44);
     for (let k = 0; k < 3; k++) { c.fillStyle = k % 2 ? '#39598f' : '#a5404c'; c.fillRect(10, 32 + k * 42, w - 20, 5); c.fillStyle = 'rgba(40,42,48,0.55)'; for (let y = 0; y < 7; y++) for (let x = 0; x < 9; x++) c.fillRect(11 + x * 12, 41 + k * 42 + y * 4.4, 8, 1.8); }
   },
-  machine(c, w, h) {
-    c.fillStyle = '#3c4249'; c.fillRect(0, 0, w, h); c.fillStyle = '#c4581f'; c.fillRect(0, 0, w, 30); text(c, 'Tickets', w / 2, 16, 19, '#fff', { align: 'center' });
-    c.fillStyle = '#86b4c4'; c.fillRect(12, 42, 54, 42); c.fillStyle = '#1e2225'; c.fillRect(12, 96, 30, 30); c.fillRect(54, 96, 30, 12); c.fillRect(20, 138, 56, 20);
-  },
+  /** Left and up; the one to the right is the left one turned over */
+  arrow(c, w, h) { c.fillStyle = '#17181a'; c.fillRect(0, 0, w, h); arrow(c, h / 2, h / 2, h * 0.42, 1); arrow(c, (3 * h) / 2, h / 2, h * 0.42, 0); },
   /** The wall at the foot of the stair to the tunnel: the village before the station, painted */
   mural(c, w, h) {
     const g = c.createLinearGradient(0, 0, 0, h * 0.6); g.addColorStop(0, '#5fa6cf'); g.addColorStop(1, '#c9e0e2'); c.fillStyle = g; c.fillRect(0, 0, w, h);
@@ -133,8 +131,6 @@ const DRAW: Record<Piece, (c: C, w: number, h: number) => void> = {
     for (let i = 0; i < 4; i++) { const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#5d5644'); g.addColorStop(0.35, '#3d3a33'); g.addColorStop(1, '#2b2b2a'); c.fillStyle = g; c.fillRect(i * 48 + 4, 6, 40, h - 10); c.fillStyle = 'rgba(244,214,150,0.5)'; c.fillRect(i * 48 + 12, 16, 22, 5); }
     c.fillStyle = '#a9abab'; for (let i = 0; i <= 4; i++) c.fillRect(Math.min(i * 48, w - 4), 0, 4, h); c.fillRect(0, 30, w, 3);
   },
-  /** What is seen inside a waiting room against its back: a bench, a heater, a map */
-  room(c, w, h) { c.fillStyle = '#a9a9a2'; c.fillRect(0, 0, w, h); c.fillStyle = '#8c8c86'; c.fillRect(0, h * 0.7, w, h); c.fillStyle = '#e5e3da'; c.fillRect(30, 26, 54, 70); c.fillStyle = '#39598f'; c.fillRect(34, 30, 46, 8); c.fillStyle = '#33373a'; c.fillRect(110, 104, 130, 8); },
   posters(c, w, h) { POSTERS.forEach((draw, i) => { c.save(); c.translate((i % 4) * (w / 4), Math.floor(i / 4) * (h / 2)); c.beginPath(); c.rect(0, 0, w / 4, h / 2); c.clip(); draw(c, w / 4, h / 2); c.restore(); }); },
 };
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { make } from '../src/render/landmarks/metropark';
-import { ANCHOR, EDGE, FOUR, NAMES, POLE, POLES, ROOF, TWO } from '../src/render/landmarks/metropark/plan';
+import { ANCHOR, BRIDGE, EDGE, FOUR, GARAGES, HOUSE, JOINS, LIFT, LINK, NAMES, OFFICE, POLE, POLES, ROOF, SHELTERS, STAIRS, TICKETS, TOWER, TWO } from '../src/render/landmarks/metropark/plan';
 import { across, bays, SIDES, Site } from '../src/render/landmarks/metropark/site';
 import { routeFor } from '../src/route-file';
 import { readRegion } from './world';
@@ -24,6 +24,30 @@ describe('Metropark', () => {
     const gone = squares.flatMap((s) => s.buildings).filter((b) => building!(b));
     expect(gone.length).toBeGreaterThan(15);
     for (const { p } of gone) expect(Math.hypot(p[0][0] - ANCHOR[0], p[0][1] - ANCHOR[1])).toBeLessThan(420);
+  });
+
+  it('leaves no building of the map where it builds its own', () => {
+    const { building, tree } = station.replaces!;
+    const box = ({ u, o }: { u: readonly number[]; o: readonly number[] }) => ({ u: [Math.min(...u), Math.max(...u)], o: [Math.min(...o), Math.max(...o)] });
+    const own = [
+      ...SHELTERS, TICKETS, HOUSE, TOWER, LIFT, OFFICE, ...JOINS,
+      ...GARAGES.map(({ p }) => ({ u: p.map(([u]) => u), o: p.map(([, o]) => o) })),
+      ...STAIRS.map(({ u, half, path }) => ({ u: [u - half, u + half], o: path.map(([o]) => o) })),
+      ...[BRIDGE, LINK].map(({ from, to, half }) => ({ u: [from[0] - half, from[0] + half], o: [from[1], to[1]] })),
+      ...(['one', 'two'] as const).map((way) => ({ u: [SIDES[way].from, SIDES[way].to], o: [across(way, EDGE), across(way, SIDES[way].back)] })),
+    ].map(box);
+    const left = squares.flatMap((s) => s.buildings).filter((b) => Math.hypot(b.p[0][0] - ANCHOR[0], b.p[0][1] - ANCHOR[1]) < 450 && !building!(b));
+    const over = left.flatMap(({ p }) => {
+      // Its corners, and places within it between them and its middle
+      const at = p.map(([x, y]) => site.where(x, y));
+      const middle = [0, 1].map((k) => at.reduce((s, q) => s + q[k], 0) / at.length);
+      const spots = at.flatMap((q) => [0.05, 0.35, 0.65, 1].map((t) => q.map((v, k) => v + (middle[k] - v) * t)));
+      return own.filter(({ u, o }) => spots.some(([a, b]) => a > u[0] && a < u[1] && b > o[0] && b < o[1])).map(({ u, o }) => `${u.map((v) => v.toFixed(0)).join(' to ')}, ${o.map((v) => v.toFixed(0)).join(' to ')}`);
+    });
+    expect(over).toEqual([]);
+    expect(tree!(...site.flat(7, -15))).toBe(true);
+    expect(tree!(...site.flat(150, 18))).toBe(true);
+    expect(tree!(...site.flat(150, 60))).toBe(false);
   });
 
   it('lets every pole of the wires past the edge of its roof', () => {

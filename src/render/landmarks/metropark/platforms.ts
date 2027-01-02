@@ -144,12 +144,12 @@ export function* roofs(site: Site, look: Look): Making {
     const s = SIDES[way];
     const f = facing(way);
     const all = bays(s);
+    let n = 0;
     for (const b of all) {
       const { u, room, notch } = b;
       const front = notch ? ROOF.notch : ROOF.out;
       const rear = room >= 0 ? s.room + 0.3 : s.rear;
       const h = (out: number) => under(way, out);
-      const l = (u[1] - u[0]) / 1.63;
       const face = (m: THREE.Material, lift: number, up: boolean, tint: number, per: number, a = front, c = rear) => {
         const [o0, o1] = [across(way, a), across(way, c)];
         const [p, q] = [h(a) + lift, h(c) + lift];
@@ -160,12 +160,10 @@ export function* roofs(site: Site, look: Look): Making {
       };
       face(look.seams, ROOF.deep, true, 0xffffff, 1.63);
       face(look.deck, 0.02, false, 0xe4e6e6, 1.2);
-      // The red edge in front with the ends of its seams, and a gutter behind.
-      const edge = across(way, front);
+      // The red edge in front and a gutter behind.
       const top = h(front) + ROOF.deep;
       kit.box(look.plain, u, span(way, front - 0.07, front), [top - 0.3, top + 0.02], HUE.red);
       kit.box(look.plain, u, span(way, front, front + 0.1), [h(front) - 0.13, h(front) + 0.02], HUE.steel);
-      for (let i = 0; i < Math.round(l * 4); i++) { const x = u[0] + ((i + 0.5) * (u[1] - u[0])) / Math.round(l * 4); kit.box(look.plain, [x - 0.02, x + 0.02], [Math.min(edge, edge - f * 0.3), Math.max(edge, edge - f * 0.3)], [top, top + 0.05], 0x96504b); }
       kit.box(look.plain, u, span(way, rear, rear + 0.12), [h(rear) + 0.06, h(rear) + ROOF.deep + 0.01], HUE.redDark);
       if (notch) for (const x of [u[0], u[1]]) if (all.some((c) => !c.notch && (Math.abs(c.u[0] - x) < 0.02 || Math.abs(c.u[1] - x) < 0.02))) kit.box(look.plain, [x - 0.04, x + 0.04], span(way, ROOF.out - 0.07, front), [h(front) - 0.05, top + 0.02], HUE.red);
       // Bars along the roof, and pipes and cables beside them.
@@ -173,6 +171,7 @@ export function* roofs(site: Site, look: Look): Making {
       kit.box(look.plain, u, span(way, 3.92, 3.97), [h(3.9) - 0.1, h(3.9) - 0.05], 0xa8aaa8);
       kit.box(look.plain, u, span(way, 4.02, 4.05), [h(4) - 0.08, h(4) - 0.05], 0x8f918f);
       if (room >= 0) kit.box(look.plain, u, span(way, s.room - 0.1, s.room), [h(s.room) - 0.24, h(s.room) + 0.02], HUE.steel);
+      if (++n % 10 === 0) yield;
     }
     yield;
     // At each column: a beam that gets thinner towards the track, the column, and its foot of concrete.
@@ -196,6 +195,21 @@ export function* roofs(site: Site, look: Look): Making {
     yield;
   }
   yield* meshes(kit, 'Metropark roofs');
+}
+
+/** The ends of the seams over the red edge: only seen from close by, so they come and go with the furniture, and cast no shadow. */
+export function* seams(site: Site, look: Look): Making {
+  const kit = new Kit(site.at);
+  for (const way of WAYS) {
+    for (const { u, notch } of bays(SIDES[way])) {
+      const front = notch ? ROOF.notch : ROOF.out;
+      const top = under(way, front) + ROOF.deep;
+      const count = Math.round(((u[1] - u[0]) / 1.63) * 4);
+      for (let i = 0; i < count; i++) { const x = u[0] + ((i + 0.5) * (u[1] - u[0])) / count; kit.box(look.plain, [x - 0.02, x + 0.02], span(way, front, front + 0.3), [top, top + 0.05], 0x96504b); }
+    }
+    yield;
+  }
+  yield* meshes(kit, 'Metropark seams', [look.plain]);
 }
 
 function beam(kit: Kit, look: Look, way: Way, u: number, a: number, c: number, ha: number, hc: number) {
@@ -238,8 +252,9 @@ export function frame(kit: Kit, look: Look, [a, b]: [P, P], heights: number[], c
 
 /** The glass walls behind both platforms, and the waiting rooms. */
 export function* glazing(site: Site, look: Look): Making {
-  const kit = new Kit(site.at);
+  // A kit for each platform, as a shape goes to the graphics card whole, in one frame.
   for (const way of WAYS) {
+    const kit = new Kit(site.at);
     const s = SIDES[way];
     const f = facing(way);
     const o = across(way, s.glass);
@@ -257,8 +272,8 @@ export function* glazing(site: Site, look: Look): Making {
       if (++n % 12 === 0) yield;
     }
     for (const [i, r] of s.rooms.entries()) { if (way === 'two' && i === HALL.room) hall(kit, look, r); else room(kit, look, way, r, i); yield; }
+    yield* meshes(kit, 'Metropark glass', [look.glass, look.art, look.sheet, look.lit, look.lamp, look.mesh]);
   }
-  yield* meshes(kit, 'Metropark glass', [look.glass, look.art, look.sheet, look.lit, look.lamp, look.mesh]);
 }
 
 /** A heated room behind the glass: pale pillars, doors at both ends of its front, a bench along the back, light. */
@@ -287,10 +302,12 @@ function room(kit: Kit, look: Look, way: Way, [a, b]: Flat, n: number) {
     kit.box(look.plain, [x - 0.08, x + 0.08], span(way, front, back), [TOP - 0.4, TOP + 0.46], HUE.pier);
   }
   for (const x of [a + 0.12, m, b - 0.12]) kit.box(look.plain, [x - 0.12, x + 0.12], [o(back - 0.12) - 0.12, o(back - 0.12) + 0.12], [TOP - 1.9, under(way, back)], HUE.steel);
-  // Inside: a ceiling with lamps, benches, a map on a stand.
-  const h = TOP + GLASS.top + 0.02;
-  kit.floor(look.plain, [a + 0.1, b - 0.1], span(way, front + 0.05, back - 0.1), h, -1, 0xd8d8d2);
-  for (const x of [a + 3, m, b - 3]) kit.floor(look.lamp, [x - 0.6, x + 0.6], span(way, 6.9, 7.1), h - 0.012, -1);
+  // Inside: lamps close below the ribs of the roof, benches, a map on a stand.
+  const h = under(way, 7.2) - 0.04;
+  for (const x of [a + 3, m, b - 3]) {
+    kit.box(look.plain, [x - 0.66, x + 0.66], span(way, 6.86, 7.14), [h, h + 0.08], 0xc4c4be);
+    kit.floor(look.lamp, [x - 0.6, x + 0.6], span(way, 6.9, 7.1), h - 0.02, -1);
+  }
   for (const x of [m - 3, m + 3]) bench(kit, look, x, o(back - 0.75), f, 2.2);
   // Menlo Park is just up the road.
   if (way === 'one' && n === 5) bulb(kit, look, m, o(7.2), h);

@@ -6,7 +6,7 @@ import { surface } from '../../streets';
 import { wireMaterial } from '../../wires';
 import { lookOf, type Look } from './look';
 import { ANCHOR, BRIDGE, FLOOR, FOOT, GARAGES, HOUSE, JOINS, LIFT, LINK, NAMES, NARROW, OFFICE, OWN, POLE, POLES, REPLACED, ROOF, STAIRS, TOP, TOWER, type Flat } from './plan';
-import { glazing, platforms, roofs } from './platforms';
+import { glazing, platforms, roofs, seams } from './platforms';
 import { across, SIDES, Site, span, type Way } from './site';
 import { furniture, hung, lampSpots, poles } from './things';
 import { garages, house, rocks } from './town';
@@ -37,6 +37,10 @@ export function make({ file, line }: WorldData): Landmark {
     },
   });
   const close = (x: number, y: number, far = 420) => Math.hypot(x - ANCHOR[0], y - ANCHOR[1]) < far;
+  /** Roughly in the strip along the tracks where trees make way, from a straight line: `where` takes long for the thousands around */
+  const [[x0, y0], [x1, y1]] = [site.flat(-45, 0), site.flat(325, 0)];
+  const long = Math.hypot(x1 - x0, y1 - y0);
+  const beside = (x: number, y: number) => { const o = ((x1 - x0) * (y - y0) - (y1 - y0) * (x - x0)) / long; return o > -75 && o < 45; };
   const taken = REPLACED.map(([u, o]) => site.flat(u, o));
   const own = (x: number, y: number) => { const [u, o] = site.where(x, y); return u > OWN.u[0] && u < OWN.u[1] && o > OWN.o[0] && o < OWN.o[1]; };
   const middle = (p: [number, number][]): [number, number] => [p.reduce((s, [x]) => s + x, 0) / p.length, p.reduce((s, [, y]) => s + y, 0) / p.length];
@@ -70,7 +74,7 @@ export function make({ file, line }: WorldData): Landmark {
       pier: ([x, y]) => { if (!close(x, y)) return false; const [u, o] = site.where(x, y); return (u > 88 && u < 102 && o < 0 && o > -58) || (u > 168 && u < 216 && o < -48 && o > -126); },
       // Those that stand where a stair, a bridge or the boulders are, or close behind the glass.
       tree: (x, y) => {
-        if (!close(x, y)) return false;
+        if (!close(x, y) || !beside(x, y)) return false;
         const [u, o] = site.where(x, y);
         if (o > -11.5 && o < 22 && u > -45 && u < 325) return true;
         if (o < -28 || o > 0) return o < -28 && o > -52 && ((u > 88 && u < 101) || (u > 75 && u < 92));
@@ -81,7 +85,7 @@ export function make({ file, line }: WorldData): Landmark {
       part(3500, 120, garages, platforms, roofs),
       part(2500, 110, (s, l) => tower(s, l, clocks), bridges, stairs, house),
       part(2000, 160, (s, l) => poles(s, l, line, wire), glazing),
-      part(1500, 150, furniture),
+      part(1500, 150, furniture, seams),
     ],
     ground: function* (square, [kx, ky]) {
       const size = file.world.square;

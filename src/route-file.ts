@@ -4,8 +4,8 @@ import { Route, type RouteData, type SignalSite, type Station } from './sim/rout
 /** Points along a track */
 export interface Rails { x: number[]; y: number[]; z: number[] }
 export interface Side extends Rails {
-  /** Whether the track really ends at its first and last point, where it gets buffers. Left out if neither does */
-  stop?: [0 | 1, 0 | 1];
+  /** Whether the track really ends at its first and last point, where it gets buffers, or 2 where it goes on below the line in a tunnel. Left out if neither does */
+  stop?: [0 | 1 | 2, 0 | 1 | 2];
   /** Of another railway, such as a subway beside the line: between its rails, m. Left out where it is that of our own tracks */
   gauge?: number;
   /** Where it has a third rail: from and to along it, m, and 1 if that is on its left or -1 on its right */

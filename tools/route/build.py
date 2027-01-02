@@ -495,6 +495,8 @@ def side_tracks(ways, mains, dem, main_z, ref):
                 z = z * (1 - u) + gaussian_filter(free, 4, mode="nearest") * u
             # Where the track really ends. Further off than KNOWN it may go on, as the map was only fetched near the line. In a hall below ground src/render/buffers.ts decides.
             stop = [int(whole and len(meets[n]) == 1 and far[k] < KNOWN and not deep[k]) for n, k, whole in ((nodes[0], 0, a == 0), (nodes[-1], -1, b == len(q)))]
+            # Or it goes on below the line in a tunnel of its own, which is not drawn: then its mouth stands there (#306).
+            stop = [2 if 0 <= k < len(q) and deep[k] and not near[k] and not main_dark[i[k]] and far[k] < KNOWN else v for v, k in zip(stop, (a - 1, b))]
             # A little lower than the main tracks, so that the two never flicker where they meet.
             out.append({"stop": stop, "q": q[a:b], "z": z - 0.03, "bridge": bridge, "tunnel": deep[a:b] & over[a:b], "spans": [(float(m * STEP), float((n - 1) * STEP)) for m, n in runs if n - m > 1]})
             ends_of.append([nodes[k] if whole and not blind[i[at_end]] else None for k, whole, at_end in ((0, a == 0, a), (-1, b == len(q), b - 1))])
@@ -1455,7 +1457,7 @@ def main():
         along = i + ((p - ref["q"][i]) * ahead[i]).sum(1) / STEP
         return np.any([(along > a) & (along < b) for a, b in dark_ends], axis=0)
 
-    mains_tree, mains_z = cKDTree(np.vstack([t["q"] for t in tracks.values()])), np.concatenate([t["z"] for t in tracks.values()])
+    beside_mains = land.Nearest(list(tracks.values()), np.ones(sum(len(t["q"]) for t in tracks.values()), bool))
 
     lines = [line for t in tracks.values() for line in in_the_open(t)]
     main_lines, lines = lines, [line for t in laid.values() for line in in_the_open(t)]
@@ -1489,9 +1491,10 @@ def main():
         z = z * (1 - np.where(hidden, 0, w)) + level * np.where(hidden, 0, w)
         # The survey has what is left of a station, up to its roof, between the tracks.
         z = np.where(hidden, z, np.minimum(z, all_z[i] - below + yard(p)))
-        # The bank of a track that passes over the main ones never spills on to them.
-        d, i = mains_tree.query(p)
-        z = np.where(hidden | (d > 8), z, np.minimum(z, mains_z[i] - below + 2 * np.maximum(d - 5, 0)))
+        # The bank of a track that passes over the main ones never spills on to them. Halfway between two of them, one on a level of its own, it belongs to the higher.
+        own = (i < len(beside_mains.q)) & (levels.off(p, i) < (to_main := beside_mains(p))[0] + 0.3)
+        d, rails = to_main
+        z = np.where(hidden | own | (d > 8), z, np.minimum(z, rails - below + 2 * np.maximum(d - 5, 0)))
         z = np.where(hidden, z, np.minimum(z, levels.below(p)))
         # The land stays above a tunnel, where it is thin near the ends.
         d, i = dug_tree.query(p)
@@ -1691,9 +1694,11 @@ def main():
     yard = land.yard(in_open, lines)
     carried = [LineString(t["q"][max(int(a / STEP), 0):int(np.ceil(b / STEP)) + 1]) for t in laid.values() for a, b in t["spans"] if b - a > STEP and a < (len(t["q"]) - 2) * STEP]
 
+    in_sight = land.Nearest(list(laid.values()), ~inside)
+
     def nearest_open(p):
-        d, i = open_tree.query(p)
-        return np.where(in_tunnel(p), np.inf, d), all_z[~inside][i]
+        d, z = in_sight(p)
+        return np.where(in_tunnel(p), np.inf, d), z
     at_hand = lambda p: by_hand(q, ref_tree.query(p)[1] * STEP)
     # From all streets, also in a trial: their outlines run together over the whole region, and are made simpler as one.
     beds = land.Beds(all_ways, geometry, main_lines, dem, nearest_open, is_fine, lambda p: at_hand(p).astype(float))
@@ -1978,7 +1983,7 @@ def main():
     }
     if only:
         about, index, far_grid = only.line(about, q, STEP), only.index(index), only.old["terrain"]["far"]
-    (tmp / "line.json").write_text(json.dumps(about, separators=(",", ":")))
+    (tmp / "line.json").write_text(pack.line(about))
 
     (tmp / "route.bin").write_bytes(pack.route({
         "name": conf["name"],

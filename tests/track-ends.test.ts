@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { REGIONS } from '../src/regions';
+import { readLine } from '../src/render/world-file';
 import { folderOf, routeFile } from './route-files';
 
 type Line = { x: number[]; y: number[]; z: number[] };
@@ -19,7 +20,7 @@ function near(line: Line, x: number, y: number) {
 
 describe.each(REGIONS.map((r) => r.id))('main tracks of %s', (id) => {
   const { tracks } = routeFile(id);
-  const { sides } = JSON.parse(readFileSync(`${folderOf(id)}/line.json`, 'utf8')) as { sides: Line[] };
+  const { sides } = readLine(readFileSync(`${folderOf(id)}/line.json`));
   const ends = (t: Line) => [0, t.x.length - 1].map((i) => [t.x[i], t.y[i]]);
 
   it('run into the track they join instead of ending beside it', () => {

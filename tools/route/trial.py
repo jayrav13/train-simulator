@@ -135,7 +135,7 @@ class Trial:
 
     def line(self, new, q, step):
         """`line.json`, new near the places. Elsewhere it is that of the last build, as what stands there was left out here."""
-        old = json.loads((OUT / "line.json").read_text())
+        old = pack.read_line((OUT / "line.json").read_text())
         p = np.column_stack([np.asarray(q)[:, 0], np.asarray(q)[:, 1]])
         here = self.within(p, 0)
         mine = lambda s: bool(here[min(max(int(round(s / step)), 0), len(here) - 1)])

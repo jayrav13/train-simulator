@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Rails, Side } from '../route-file';
 import { share } from './free';
-import { along, toScene, type Making, type Stretch } from './geometry';
+import { along, Builder, toScene, type Making, type Stretch } from './geometry';
 import type { WorldData } from './load';
 import { concrete, stones } from './textures';
 
@@ -109,6 +109,19 @@ function heap(t: Side, last: boolean, step: number, origin: THREE.Vector3) {
   return g;
 }
 
+/** Where a track goes on below the line in a tunnel of its own: a wall of concrete across the end of its trench, as the land can be low on one side of it, and a dark
+ *  opening in a frame before that. Nothing is drawn behind. */
+function mouth(t: Side, last: boolean, frame: Builder, dark: Builder) {
+  const [i, j] = last ? [t.x.length - 1, t.x.length - 2] : [0, 1];
+  const angle = Math.atan2(t.y[i] - t.y[j], t.x[i] - t.x[j]);
+  const block = (b: Builder, back: number, left: number, along: number, across: number, low: number, high: number) =>
+    b.post(t.x[i] - Math.cos(angle) * back - Math.sin(angle) * left, t.y[i] - Math.sin(angle) * back + Math.cos(angle) * left, angle, along, across, t.z[i] + low, t.z[i] + high);
+  for (const side of [-2, 2]) block(frame, 0.4, side, 0.5, 0.5, -1, 4);
+  block(frame, 0.4, 0, 0.6, 4.6, 4, 4.6);
+  block(frame, 0, 0, 0.4, 4.5, -1, 4.55);
+  block(dark, 0.22, 0, 0.02, 3.6, -0.6, 4.1);
+}
+
 /** Rails, ties and ballast for every track, in stretches that share materials. */
 export function track({ file, line }: Pick<WorldData, 'file' | 'line'>, own: (x: number, y: number) => boolean = () => false): Stretch[] {
   const stone = stones();
@@ -117,6 +130,7 @@ export function track({ file, line }: Pick<WorldData, 'file' | 'line'>, own: (x:
   const shine = new THREE.MeshStandardMaterial({ color: 0xaeb0b2, roughness: 0.28, metalness: 0.75 });
   const cast = new THREE.MeshStandardMaterial({ map: concrete(), color: 0xb9b3a6, roughness: 0.95 });
   const steel = new THREE.MeshStandardMaterial({ color: 0x453d37, roughness: 0.8, metalness: 0.3 });
+  const night = new THREE.MeshBasicMaterial({ color: 0x060607 });
   const shapes = tieShapes();
   const buffers = bufferShape();
   const piece = PIECE / file.step;
@@ -186,7 +200,15 @@ export function track({ file, line }: Pick<WorldData, 'file' | 'line'>, own: (x:
       }));
       if (thirds.length) yield add(new THREE.Mesh(mergeGeometries(thirds), rust), 900);
 
-      const ended = parts.flatMap(({ t, from, to }) => [...(from === 0 && t.stop?.[0] ? [{ t, last: false }] : []), ...(to === t.x.length - 1 && t.stop?.[1] ? [{ t, last: true }] : [])]);
+      const all = parts.flatMap(({ t, from, to }) => [...(from === 0 && t.stop?.[0] ? [{ t, last: false }] : []), ...(to === t.x.length - 1 && t.stop?.[1] ? [{ t, last: true }] : [])]);
+      const below = all.filter(({ t, last }) => t.stop![last ? 1 : 0] === 2);
+      if (below.length) {
+        const [frame, dark] = [new Builder(), new Builder()];
+        for (const { t, last } of below) mouth(t, last, frame, dark);
+        yield frame.mesh(cast);
+        yield dark.mesh(night, false);
+      }
+      const ended = all.filter((e) => !below.includes(e));
       if (!ended.length) return;
       yield add(new THREE.Mesh(mergeGeometries(ended.map(({ t, last }) => heap(t, last, file.step, origin))), ballast));
       // A station made by hand may stand its own buffers there.

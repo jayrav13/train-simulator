@@ -27,6 +27,7 @@ from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinat
 from scipy.spatial import cKDTree
 from shapely import LineString, MultiPoint, Point, Polygon, make_valid, prepare, unary_union
 
+import courtyards
 import fetch
 import horizon
 import land
@@ -64,6 +65,7 @@ DEPOT = 1300  # footprint up to which the building of a station is a depot of it
 EAVES = 3.5  # no pitched roof of a depot whose walls are closer than this to the middle of a track, m
 TOWER = 60  # and up to which one of several floors beside a platform holds its stairs or lift, m2
 LARGE = 2500  # footprint of a building taken for a warehouse if nothing says otherwise, m2
+COURTS = 100  # courtyards together from which it is none, as they are there to give light to windows, m2
 TALL = 4 * STOREY + 1  # no building this high has the walls of one, m
 LIVED_IN = {"house", "residential", "detached", "semidetached_house", "terrace", "static_caravan"}
 NO_WAREHOUSE = {*LIVED_IN, "apartments", "dormitory", "hotel", "office"}  # however large
@@ -928,8 +930,8 @@ def tank(tags):
     return tags.get("man_made") in ("storage_tank", "silo", "gasometer") and tags.get("content") != "sewage"
 
 
-def use(tags, area):
-    """Broad kind of building, which decides how its walls look."""
+def use(tags, area, courts=0):
+    """Broad kind of building, which decides how its walls look. `courts` is the area of its courtyards, which is not in `area`."""
     t = tags["building"]
     if tank(tags):
         return "tank"
@@ -943,7 +945,7 @@ def use(tags, area):
         return "commercial" if large and "building:material" in tags else "hall" if large else "depot"
     if t in ("garage", "garages", "shed", "greenhouse", "storage_tank"):
         return "shed"
-    plain = t in ("industrial", "warehouse") or (area > LARGE and t not in NO_WAREHOUSE and "office" not in tags)
+    plain = t in ("industrial", "warehouse") or (area > LARGE and courts < COURTS and t not in NO_WAREHOUSE and "office" not in tags)
     if plain and height(tags, area) < TALL:
         return "industrial"
     if (t in LIVED_IN and area <= LARGE) or (t == "yes" and area < 260):
@@ -1027,6 +1029,32 @@ def unmapped(found, mapped, keep, ways, bridges, dem, skip):
         out.append({**b, "ridge": ridge} if ridge else b)
     print(f"{len(out)} buildings that the map does not have, of {len(found)}")
     return out
+
+
+def around_courtyards(relations, found, ways):
+    """Buildings that the map has as relations, as (id, tags, outline, courtyards) in metres, without what `found` has of them."""
+    there = [make_valid(Polygon(g)) for _, _, g, _ in found if len(g) > 3]
+    index = shapely.STRtree(there)
+    roads = [(LineString(geometry(w)), s[1]) for w in ways if w["type"] == "way" and len(w["geometry"]) > 1 and "highway" in w["tags"]
+             and (s := streets.shape(w["tags"])) and s[0] != streets.PATH and w["tags"].get("layer", "0") >= "0"]
+    crossing = shapely.STRtree([line for line, _ in roads])
+    ids, out, twice = {name for name, *_ in found}, [], 0
+    for e in relations:
+        parts = courtyards.pieces(e, ids)
+        twice += not parts
+        for o, inner in parts:
+            whole = make_valid(Polygon(project(*zip(*o)), [project(*zip(*i)) for i in inner]))
+            left = courtyards.apart(whole, [there[k] for k in index.query(whole)], [roads[k] for k in crossing.query(whole)])
+            twice += not left
+            out += [(f"relation {e['id']}", e["tags"], np.array(p.exterior.coords), [np.array(y.coords) for y in p.interiors])
+                    for g in left for p in scenery.steady([q for q in getattr(g, "geoms", [g]) if q.geom_type == "Polygon" and q.area > courtyards.SMALL])]
+    print(f"{len(out)} buildings from {len(relations)} relations, of which {sum(bool(y) for *_, y in out)} have courtyards; {twice} are there as ways or too small")
+    return out
+
+
+def outline_of(b):
+    """The ground that a building stands on, without its courtyards."""
+    return Polygon(b["p"], b.get("courts"))
 
 
 def polygons(shape):
@@ -1134,7 +1162,7 @@ def main():
         trial.begin()
     CACHE.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(2) as ex:
-        list(ex.map(lambda f: print(f()), [fetch.fetch_osm, fetch.fetch_coarse, fetch.fetch_streets, fetch.fetch_tanks]))
+        list(ex.map(lambda f: print(f()), [fetch.fetch_osm, fetch.fetch_coarse, fetch.fetch_streets, fetch.fetch_tanks, fetch.fetch_courtyards]))
     osm, ways = (json.loads((CACHE / f).read_text())["elements"] for f in ("osm.json", "streets.json"))
     for w in [*osm, *ways]:
         if w["id"] in conf.get("bridges", []):
@@ -1483,19 +1511,24 @@ def main():
              if e["id"] not in on_map and e["tags"].get("location") != "underground" and tank(e["tags"])]
     mapped = []  # outlines of all buildings on the map
     found = [e for e in [*osm, *tanks] if e["type"] == "way" and "geometry" in e and "building" in e["tags"] and e["tags"].get("railway") != "platform"]
-    far, at = tree.query(np.vstack([np.zeros((0, 2)), *map(geometry, found)]))
-    of = np.cumsum([len(geometry(e)) for e in found])[:-1]
-    for e, d, i in zip(found, np.split(far, of), np.split(at, of)):
-        t, g = e["tags"], geometry(e)
+    found = [(e["id"], e["tags"], geometry(e), []) for e in found]
+    relations = json.loads((CACHE / "courtyards.json").read_text())["elements"]
+    with_courts = around_courtyards(only.keep(relations) if only else relations, found, ways)
+    added = []  # in the files after all others, whose colours go by their place in the list
+    far, at = tree.query(np.vstack([np.zeros((0, 2)), *(g for _, _, g, _ in [*found, *with_courts])]))
+    of = np.cumsum([len(g) for _, _, g, _ in [*found, *with_courts]])[:-1]
+    for n, ((name, t, g, courts), d, i) in enumerate(zip([*found, *with_courts], np.split(far, of), np.split(at, of))):
         if d.min() > 1000 or len(g) < 4:
             continue
         area = abs(np.dot(g[:-1, 0], g[1:, 1]) - np.dot(g[1:, 0], g[:-1, 1])) / 2
-        mapped.append(make_valid(Polygon(g)))
+        in_courts = sum(Polygon(y).area for y in courts)
+        area -= in_courts
+        mapped.append(make_valid(Polygon(g, courts)))
         ground_z = round(float(np.nanmin(dem(g[:, 0], g[:, 1]))), 1)
-        shape = make_valid(Polygon(g)) if d.min() < 100 else None
-        kind = use(t, area)
+        shape = mapped[-1] if d.min() < 100 else None
+        kind = use(t, area, in_courts)
         if shape is not None and (what := furnishing.part(t, shape, standing)):
-            on_platforms.append((what, {**t, "id": e["id"]}, shape))
+            on_platforms.append((what, {**t, "id": name}, shape))
             continue
         if shape is not None and area < TOWER and scenery.number(t, "building:levels") >= 2 and shape.distance(standing) < 6:
             kind = "tower"
@@ -1509,13 +1542,15 @@ def main():
                 if under_it.any():
                     ground_z = max(ground_z, round(float(all_z[dug][under_it].max()) + scenery.CROWN + 1.5, 1))
             b = {"p": r(g[:-1], 1), "z": ground_z - 1, "top": round(ground_z + height(t, area), 1), "kind": kind}
+            if courts:
+                b["courts"] = [r(y[:-1], 1) for y in courts]
             # The eaves of a depot reach far out, which there is no room for right beside a track.
-            if (kind == "house" or kind == "depot" and not (shape is not None and shape.intersects(eaves))) and (ridge := scenery.house_roof(Polygon(g), 6 if kind == "depot" else 2.6)):
+            if not courts and (kind == "house" or kind == "depot" and not (shape is not None and shape.intersects(eaves))) and (ridge := scenery.house_roof(Polygon(g), 6 if kind == "depot" else 2.6)):
                 b["ridge"] = ridge
-            buildings.append(b)
+            (buildings if n < len(found) else added).append(b)
             continue
         if t.get("layer", "0") < "1":
-            print(f"skipped building {e['id']}: on the track, not marked as an overpass")
+            print(f"skipped building {name}: on the track, not marked as an overpass")
             continue
         # A station concourse over the line: open below across the tracks, solid beside them.
         rail = float(all_z[i[d.argmin()]])
@@ -1532,7 +1567,7 @@ def main():
             buildings.append({"p": r(p[:-1], 1), "z": round(deck, 1), "top": top, "kind": over_line, "over": 1})
         for p in polygons(shape.difference(corridor)):
             buildings.append({"p": r(p[:-1], 1), "z": ground_z - 1, "top": top, "kind": over_line})
-        print(f"overpass: {t.get('name', e['id'])}")
+        print(f"overpass: {t.get('name', name)}")
 
     if "structures" in conf:
         lat, lon = to_utm.transform(*(q + [OX, OY]).T, direction="INVERSE")
@@ -1544,6 +1579,7 @@ def main():
                               [w for w in {w["id"]: w for w in [*osm, *ways] if w["type"] == "way"}.values() if w["tags"].get("bridge", "no") != "no" and "highway" in w["tags"]],
                               dem, lambda p: by_hand(q, ref_tree.query(p)[1] * STEP))
 
+    buildings += added
     scenery.doors(buildings, [t for t in sides if not t["tunnel"].any()])
     stage("buildings")
     # The land depends on the platforms and streets, so it is only laid out here.
@@ -1563,7 +1599,7 @@ def main():
     heights = dict(zip(laid_out, spread(chunk, laid_out)))
     stage("heights of the land")
     # Beside a street the finished land can be lower than the survey, and a building would float.
-    walls = [(b, shapely.get_coordinates(shapely.segmentize(Polygon(b["p"]).exterior, 1))) for b in buildings if "over" not in b]
+    walls = [(b, shapely.get_coordinates(shapely.segmentize(outline_of(b).boundary, 1))) for b in buildings if "over" not in b]
     walls = [(b, p) for b, p in walls if tree.query(p[:1])[0][0] < land.WIDE + 150]
     # One that stands over tracks well below it, in a tunnel or a cut, keeps its foot, or its walls would stand between the tracks.
     def spans_tracks(b, p):
@@ -1639,7 +1675,7 @@ def main():
     bores, dark = scenery.tunnels(ref, rest, ground, STEP, hall, room)
     print(f"tunnels {dark}")
     stage("level crossings and tunnels")
-    footprints = [Polygon(b["p"]).buffer(0) for b in buildings]
+    footprints = [outline_of(b).buffer(0) for b in buildings]
     wider = corridor.buffer(30)
     prepare(wider)
     near_line = [p for p, near in zip(footprints, shapely.intersects(wider, footprints)) if near]
@@ -1696,7 +1732,7 @@ def main():
 
     stage("parking, and streets by square")
     # Nothing may stand on or hang into the space the trains need.
-    solid = [("building", Polygon(b["p"]).buffer(0), b["z"]) for b in buildings]
+    solid = [("building", p, b["z"]) for p, b in zip(footprints, buildings)]
     solid += [("bridge support", p, b[5]) for p, b in zip(piers, road_blocks)]
     # Piece by piece, as a footbridge can come down to the land beside the line
     solid += [("road deck", MultiPoint([a[:2], a[2:4], b[:2], b[2:4]]).convex_hull, min(a[4], b[4]) - d["depth"]) for d in road_decks for a, b in zip(d["sections"], d["sections"][1:])]

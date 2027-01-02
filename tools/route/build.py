@@ -1928,7 +1928,7 @@ def main():
     painted, marks, walks = streets.streets(ways, geometry, lines, [scenery.outline(d) for d in rail_decks], shapes, crossed, lifted, all_ways, drawn)
     rail_blocks += scenery.feet(poles, hung, [*shapes, *[scenery.outline(d) for d in rail_decks]], drawn, [(w, p) for _, w, p in painted], conf.get("longBridge", 200), ref, STEP)
     stage("streets")
-    fences = scenery.fences(lines, [*near_line, *shapes, *decks, *crossed, *fitted], [scenery.outline(d) for d in rail_decks], painted, ground)
+    fences = scenery.fences(lines, [*near_line, *shapes, *decks, *crossed, *fitted], [scenery.outline(d) for d in rail_decks], painted, ground, shapes)
     print(f"{sum(p.length for *_, p in painted) / 1000:.0f} km of streets and paths, {len(marks)} marked stretches, {len(walks)} crosswalks")
     stage("fences")
     plants = scenery.trees(blocks, tone, open_tree, ground,

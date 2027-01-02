@@ -4,8 +4,9 @@ A place is as for a trial. It draws the heights of the land by the rules of `--a
 files as they are now, and the difference, and says along a line what each step of the build makes of the land.
 
 `--across` is that line; without it, it runs from the nearest track through the place. `--set` changes a constant of a module for this run
-only. `--watch` keeps everything up to the land in memory and looks again whenever a file of tools/route is saved, which saves the seconds
-before that; it ends by itself after 20 minutes without a change.
+only, as if it stood in the file. `--watch` keeps everything up to the land in memory and looks again whenever a file of tools/route is saved,
+which saves the seconds before that. If something changed that is used before the land too, it begins again from the start. It ends by itself
+after 20 minutes without a change.
 
 It runs the build's own lines (`main` in build.py, taken apart where `stage` is called), but only with the streets, platforms and tracks within
 `AROUND` of the place, and only what the land and its walls need. It says how far its land by the old rules is from the last full build. What a
@@ -13,6 +14,9 @@ rule does elsewhere, and everything that stands on the land, is for a trial (tri
 
 import ast
 import contextlib
+import importlib
+import importlib.machinery
+import importlib.util
 import io
 import os
 import pickle
@@ -30,11 +34,91 @@ FIRST = "buildings"  # everything up to this stage is done once
 AGAIN = ("beds of streets", "where the land is cut beside streets", "heights of the land", "platforms", "bridges", "cuts and walls of the land")
 RULES = ("streets", "land", "stations", "scenery", "build")  # modules that are read anew, each after those it uses
 PATIENCE = 20 * 60  # s
+TILES = 2500.0  # the 1 m survey is kept in memory up to this far from the place, m. Streets that reach into the small area can be as long.
+TOOLS = [HERE / "tools" / "route"]  # where the rules are, which for those of another commit is elsewhere
+SET = {}  # what --set says: for each module its constants, each with the text of its value
 
 
-def parts(source):
+def owned(line):
+    """The names that a line at the first level of a module gives something to"""
+    if isinstance(line, (ast.FunctionDef, ast.ClassDef)):
+        return [line.name]
+    return [n.id for t in getattr(line, "targets", []) for n in ast.walk(t) if isinstance(n, ast.Name)]
+
+
+def changed(tree, sets):
+    """The source of a module with other values for some constants. So what is made from them when the module is loaded has the new ones too."""
+    left = dict(sets)
+    for line in tree.body:
+        for target in getattr(line, "targets", []):
+            several = isinstance(target, ast.Tuple) and isinstance(line.value, ast.Tuple)
+            for k, name in enumerate(target.elts if several else [target]):
+                if isinstance(name, ast.Name) and name.id in left:
+                    value = ast.copy_location(ast.parse(left.pop(name.id).strip(), mode="eval").body, line)
+                    if several:
+                        line.value.elts[k] = value
+                    else:
+                        line.value = value
+    if left:
+        raise SystemExit(f"--set: there is no constant {', '.join(left)} in that module")
+    return ast.fix_missing_locations(tree)
+
+
+def source(module):
+    return changed(ast.parse((TOOLS[0] / f"{module}.py").read_text()), SET.get(module, {}))
+
+
+class Set(importlib.machinery.SourceFileLoader):
+    """Loads a module with what --set says. It is asked for each module, also when one is loaded again."""
+    def get_code(self, name):
+        return compile(source(name), self.path, "exec")
+
+    @staticmethod
+    def find_spec(name, *_):
+        if name in SET:
+            path = str(TOOLS[0] / f"{name}.py")
+            return importlib.util.spec_from_file_location(name, path, loader=Set(name, path))
+
+
+def early(trees):
+    """All that the build uses before the stages that are done again, by module and name: what changes there is not seen by doing those again.
+    `trees` are the sources of RULES."""
+    top = {m: {n: line for line in tree.body for n in owned(line)} for m, tree in trees.items()}
+    known = {m: {} for m in trees}  # names that stand for another module, or for something in it
+    for m, tree in trees.items():
+        for line in tree.body:
+            if isinstance(line, ast.Import):
+                known[m].update({a.asname or a.name: (a.name, None) for a in line.names})
+            elif isinstance(line, ast.ImportFrom):
+                known[m].update({a.asname or a.name: (line.module, a.name) for a in line.names})
+    found, functions = parts(trees["build"])
+    names = list(found)
+    # `levels` is made again, and a function only counts if something uses it there.
+    lines = [line for n in names[:names.index(FIRST) + 1] for line in found[n] if not isinstance(line, ast.FunctionDef) and "levels" not in owned(line)]
+    out, left = {}, [("build", line, True) for line in lines]
+    for n, (_, line, _) in enumerate(left):
+        out["main", n] = ast.dump(line)
+    while left:
+        m, node, inside = left.pop()
+        for n in ast.walk(node):
+            if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in known[m]:
+                where = known[m][n.value.id][0], n.attr, False
+            elif isinstance(n, ast.Name) and inside and n.id in functions:
+                where = "build", n.id, True
+            elif isinstance(n, ast.Name):
+                where = *(known[m][n.id] if n.id in known[m] else (m, n.id)), False
+            else:
+                continue
+            own = functions if where[2] else top.get(where[0], {})
+            if where not in out and where[1] in own:
+                out[where] = ast.dump(own[where[1]])
+                left.append((where[0], own[where[1]], where[2]))
+    return out
+
+
+def parts(tree):
     """The lines of `main` by the stage that they end with, and the functions in it by name"""
-    main = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == "main")
+    main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
     found, own = {}, []
     for line in main.body:
         # A stage can also end inside an `if`, which is not ours to take apart.
@@ -69,6 +153,13 @@ def asked():
 
 class Probe:
     def __init__(self, region, place, options):
+        for text in options["set"]:
+            name, _, value = text.partition("=")
+            module, _, constant = name.strip().partition(".")
+            if module not in RULES or not constant or not value.strip():
+                raise SystemExit(f"--set {text}: say one of {', '.join(RULES)}, a dot, a constant that it has, = and the value")
+            SET.setdefault(module, {})[constant] = value
+        sys.meta_path.insert(0, Set)
         sys.argv = ["probe.py", region, "--near", place]
         import build
         import fetch
@@ -78,10 +169,15 @@ class Probe:
             raise SystemExit(f"Something is not in .cache/route/{region}, and a probe downloads nothing: {url[:80]}")
         fetch.get = missing
         trial.Trial.begin = lambda _: None  # no folder for files
+        begun = trial.Trial.__init__
+
+        def anyway(own, places, at, keys, cells, *rest):  # a trial refuses another grid than that of the last full build, and here nothing is put beside that
+            old = sys.modules["pack"].read_route((trial.OUT / "route.bin").read_bytes())["terrain"]
+            begun(own, places, at, keys, old["cells"] if old["keys"] == [list(k) for k in keys] else cells, *rest)
+        trial.Trial.__init__ = anyway
         self.options, self.ns = options, dict(vars(build))
         self.ns["stage"] = lambda _: None
-        source = Path(build.__file__).read_text()
-        found, _ = parts(source)
+        found, _ = parts(source("build"))
         if missed := [n for n in (FIRST, *AGAIN) if n not in found]:
             raise SystemExit(f"build.py has no stage called {', '.join(missed)}: change FIRST and AGAIN in probe.py with it")
         for name in found:
@@ -89,6 +185,9 @@ class Probe:
             if name == FIRST:
                 break
         self.at = self.ns["only"].at[0]
+        # Most of the memory, and only needed along the whole line for what is done by now
+        dem, far = self.ns["dem"], self.at + [self.ns["OX"], self.ns["OY"]]
+        dem.fine = {t: a for t, a in dem.fine.items() if all(abs(t[i] * 1000 + 500 - far[i]) < TILES + 500 for i in (0, 1))}
 
     def run(self, lines):
         exec(compile(ast.Module(lines, []), "build.py", "exec"), self.ns)
@@ -108,7 +207,6 @@ class Probe:
 
     def look(self, fresh=False):
         """The land around the place, by the rules as they are in the files now"""
-        import importlib
         import numpy as np
         import shapely
         from shapely import LineString, Point, Polygon
@@ -117,18 +215,9 @@ class Probe:
             for name in RULES[:-1]:
                 importlib.reload(sys.modules[name])
             # build.py itself line by line, without what asks the system for something: that ends a copy of a process on a Mac.
-            self.run([line for line in ast.parse(Path(sys.modules["build"].__file__).read_text()).body if not isinstance(line, ast.If) and "to_utm" not in ast.unparse(line).split("(")[0]])
+            self.run([line for line in source("build").body if not isinstance(line, ast.If) and "to_utm" not in ast.unparse(line).split("(")[0]])
             ns["stage"] = lambda _: None
-        for text in self.options["set"]:
-            name, value = text.split("=")
-            module, constant = name.strip().split(".")
-            if module not in RULES or not hasattr(sys.modules[module], constant):
-                raise SystemExit(f"--set {text}: say one of {', '.join(RULES)}, a dot and a constant that it has")
-            setattr(sys.modules[module], constant, ast.literal_eval(value.strip()))
-            if module == "build":
-                ns[constant] = ast.literal_eval(value.strip())
-        source = Path(sys.modules["build"].__file__).read_text()
-        found, functions = parts(source)
+        found, functions = parts(source("build"))
         everything = [line for own in found.values() for line in own]
         # Made before the stages that are done again, but a part of the land
         self.run([line for line in everything if isinstance(line, ast.Assign) and getattr(line.targets[0], "id", "") == "levels"])
@@ -137,7 +226,7 @@ class Probe:
         for name in AGAIN:
             self.run(found[name])
         if "drawn" not in functions:  # in builds of before #300: as it is drawn is no rule, so that of today will do
-            functions = parts((HERE / "tools/route/build.py").read_text())[1]
+            functions = parts(ast.parse((HERE / "tools/route/build.py").read_text()))[1]
             ns["cells_cut"] = {(*k, *piece[:2]) for k, (pieces, _) in ns["parted"].items() for piece in pieces}
         self.run([functions["drawn"]])
 
@@ -178,7 +267,7 @@ class Probe:
             "wall": [LineString([(k[0] * ns["CHUNK"] + w[0] * cell + w[n] / 100, k[1] * ns["CHUNK"] + w[1] * cell + w[n + 1] / 100) for n in (2, 6)])
                      for k in ns["cut_up"] for cell in [ns["FINE_CELL"] if k in ns["fine"] else ns["CELL"]] for w in ns["parted"][k][1]]}
         return {"at": at, "track": (track, float(d), float(ns["all_z"][~ns["inside"]][i])), "land": land, "ends": (a, b), "v": v, "rows": rows, "streets": sorted(near, key=lambda n: n[:2])[:10],
-                "pieces": {k: [g for g in own if g.intersects(window)] for k, own in pieces.items()}, "built": self.built(), "took": time.time() - began}
+                "pieces": {k: [g for g in own if g.intersects(window)] for k, own in pieces.items()}, "built": self.built() if "into" in self.options else None, "took": time.time() - began}
 
     def built(self):
         """How far the heights of the chunks are from those of the last full build, m"""
@@ -292,9 +381,11 @@ def old_rules(against):
 
 
 def main():
+    given = sys.argv[1:]
     region, place, options = asked()
     if "into" in options:  # the helper for the old rules
         sys.path.insert(0, options["tools"])
+        TOOLS[0] = Path(options["tools"])
         with contextlib.redirect_stdout(io.StringIO()):
             found = Probe(region, place, {**options, "set": []}).look()
         Path(options["into"]).write_bytes(pickle.dumps(found))
@@ -329,6 +420,7 @@ def main():
     files = [Path(sys.modules[name].__file__) for name in RULES]
     stamp = lambda: [f.stat().st_mtime_ns for f in files]
     seen, last, fresh = stamp(), time.time(), False
+    first = early({m: source(m) for m in RULES})
     while True:
         # In a copy of this process, so that a rule that fails or changes something spoils nothing.
         if not (child := os.fork()):
@@ -349,6 +441,13 @@ def main():
                 return
             time.sleep(0.3)
         seen, last, fresh = now, time.time(), True
+        try:
+            again = early({m: source(m) for m in RULES}) != first
+        except SyntaxError:  # said when it is looked at
+            again = False
+        if again:
+            print("What changed is used before the land too: beginning again", flush=True)
+            os.execv(sys.executable, [sys.executable, __file__, *given])
 
 
 if __name__ == "__main__":

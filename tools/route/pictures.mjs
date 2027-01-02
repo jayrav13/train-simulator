@@ -1,8 +1,7 @@
 // Pictures of places on the last full build and on a trial of it, side by side: from above, and from the track. Used by try.mjs.
 import { createServer } from 'vite';
 import { shoot, tidy } from '../agents/camera.mjs';
-import { turn } from '../agents/queue.mjs';
-import { lineOf, spotPlan } from '../agents/spots.mjs';
+import { lineOf, MOST, spotPlan } from '../agents/spots.mjs';
 
 const VIEWS = ['above', 'north'];
 
@@ -14,28 +13,30 @@ async function serve(trial, name) {
   return server;
 }
 
-/** Puts them into `out`. On the sheets, before is on the left and after on the right. */
+/** Puts them into `out`, for places as `worthSeeing` gives them. On the sheets, before is on the left and after on the right. Each run of the camera has a turn of its own, and is a short one. */
 export async function pictures(region, places, out) {
   tidy();
-  const plan = spotPlan(region, await lineOf(region), places, VIEWS);
+  const file = await lineOf(region);
   const kept = process.env.TRIAL;
   const servers = [];
-  const leave = await turn({ short: true });
+  const each = MOST / VIEWS.length;
   try {
-    const taken = [];
-    for (const [when, trial] of [['before', ''], ['after', region]]) {
-      servers.push(await serve(trial, when));
-      await shoot({
-        address: String(servers.at(-1).httpServer.address().port), out, taken, held: true,
-        plan: {
-          ...plan, shots: plan.shots.map((t) => ({ ...t, name: `${t.name}-${when}`, label: `${t.label}, ${when}` })),
-          order: plan.shots.flatMap((t) => [`${t.name}-before`, `${t.name}-after`]), sheet: when === 'after' ? 2 : 0, most: VIEWS.length * 4,
-        },
-      });
+    for (const [when, trial] of [['before', ''], ['after', region]]) servers.push([when, await serve(trial, when)]);
+    for (let n = 0; n < places.length; n += each) {
+      const plan = spotPlan(region, file, places.slice(n, n + each), VIEWS, { from: n + 1 });
+      const taken = [];
+      for (const [when, server] of servers) {
+        await shoot({
+          address: String(server.httpServer.address().port), out, taken,
+          plan: {
+            ...plan, shots: plan.shots.map((t) => ({ ...t, name: `${t.name}-${when}`, label: `${t.label}, ${when}` })),
+            order: plan.shots.flatMap((t) => [`${t.name}-before`, `${t.name}-after`]), sheet: when === 'after' ? 2 : 0, most: VIEWS.length * 4,
+          },
+        });
+      }
     }
   } finally {
-    leave();
     process.env.TRIAL = kept ?? '';
-    for (const s of servers) await s.close();
+    for (const [, s] of servers) await s.close();
   }
 }

@@ -7,7 +7,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -59,16 +59,24 @@ function upload() {
   writeFileSync(LIST, `${JSON.stringify(list, null, 2)}\n`);
 }
 
-/** Puts one uploaded build of a region into `folder`, which then has a folder of its name. */
-export function fetchBuild(region, v, folder) {
+const release = (name, dir) => gh('release', 'download', TAG, '--pattern', name, '--dir', dir);
+
+/** Puts one uploaded build of a region into `folder`, which then has a folder of its name: only when all of it is there and is what it should be. `get` puts an archive into a folder. */
+export function fetchBuild(region, v, folder, get = release) {
   const name = archive(region, v);
   withFolder((dir) => {
-    gh('release', 'download', TAG, '--pattern', name, '--dir', dir);
-    rmSync(join(folder, region), { recursive: true, force: true });
-    mkdirSync(folder, { recursive: true });
-    execFileSync('tar', ['-xf', join(dir, name), '-C', folder]);
+    get(name, dir);
+    // Beside it, on the same disk, so that it can be moved there at once
+    const part = `${folder}.part-${process.pid}`;
+    mkdirSync(part, { recursive: true });
+    try {
+      execFileSync('tar', ['-xf', join(dir, name), '-C', part]);
+      if (version(region, part) !== v) throw new Error(`${name} does not hold what its name says`);
+      mkdirSync(folder, { recursive: true });
+      rmSync(join(folder, region), { recursive: true, force: true });
+      renameSync(join(part, region), join(folder, region));
+    } finally { rmSync(part, { recursive: true, force: true }); }
   });
-  if (version(region, folder) !== v) throw new Error(`${name} does not hold what its name says`);
   return name;
 }
 

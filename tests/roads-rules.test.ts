@@ -41,7 +41,9 @@ it('finds land that lies on the roadway of a bridge, and not where its ends lie 
   expect(found).toHaveLength(24);
   expect(Math.max(...found.map((f) => f.size))).toBeCloseTo(24, 0);
   expect(wedges(bridge, strip(13, 16, 0.01), none)).toEqual([]);
-  expect(wedges(bridge, strip(0, 1.9, 0.3), none).every((f) => Math.abs(f.y) > 1)).toBe(true);
+  expect(wedges(bridge, strip(0, 1.9, 0.3), none)).toEqual([]);
+  // Over the whole width, and no further
+  expect(wedges(bridge, strip(0, 4, 0.3), none)).toHaveLength(16);
   // A street that goes on over it
   expect(wedges(bridge, strip(13, 16, 0.05), () => true)).toEqual([]);
 });

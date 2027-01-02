@@ -1,7 +1,10 @@
-import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { differ, sizes, table } from '../tools/route/compare.mjs';
+import { fetchBuild, version } from '../tools/publish/routes.mjs';
+import { clear, differ, sizes, table } from '../tools/route/compare.mjs';
 import { atEdge, rises, worthSeeing } from '../tools/route/places.mjs';
 
 it('names the kinds of which there are more spots than are known', () => {
@@ -22,8 +25,10 @@ it('knows a gap that is only where a trial meets the older build', () => {
 
 it('takes pictures of what was named and of what got worse first, each place once', () => {
   const at = (x) => ({ x, y: 0 });
-  expect(worthSeeing([['Trenton', 0, 0]], [at(1000), at(30)], [at(2000), at(2010)])).toEqual(['Trenton', '2000,0', '1000,0']);
-  expect(worthSeeing([], [1, 2, 3, 4].map((n) => at(n * 100)), [], 2)).toEqual(['100,0', '200,0']);
+  expect(worthSeeing([['Trenton', 0, 0]], [at(1000), at(30)], [at(2000), at(2010)])).toEqual([{ text: 'Trenton', x: 0, y: 0 }, { text: '2000,0', x: 2000, y: 0 }, { text: '1000,0', x: 1000, y: 0 }]);
+  expect(worthSeeing([], [1, 2, 3, 4].map((n) => at(n * 100)), [], 2).map((p) => p.text)).toEqual(['100,0', '200,0']);
+  // None that was named is left out
+  expect(worthSeeing([1, 2, 3].map((n) => [`${n}`, n * 1000, 0]), [at(9000)], [], 2).map((p) => p.text)).toEqual(['1', '2', '3']);
 });
 
 it('adds up what a build changes for somebody who has the one before', () => {
@@ -60,4 +65,51 @@ print(max(abs(back[k] - z).max() for k, z in made.items()) <= pack.HEIGHT / 2 + 
   const { stdout, stderr } = spawnSync(PYTHON, ['-c', code], { encoding: 'utf8' });
   expect(stderr).toBe('');
   expect(stdout.trim()).toBe('True');
+});
+
+it.skipIf(!existsSync(PYTHON))('probes with a constant as if it stood in the file, and knows what is used before the land', () => {
+  const code = `
+import ast, json, sys; sys.path.insert(0, "tools/route")
+import probe
+space = {}
+made = "A = 2\\nB = A * 3\\nC, D = 1, (4, 5)\\ndef f(x=A): return x"
+exec(compile(probe.changed(ast.parse(made), {"A": "7", "D": "(8, 9)"}), "made", "exec"), space)
+try: probe.changed(ast.parse(made), {"E": "1"}); refused = False
+except SystemExit: refused = True
+trees = lambda: {m: probe.source(m) for m in probe.RULES}
+first = probe.early(trees())
+def again(**sets):
+    probe.SET.clear(); probe.SET.update({m: dict([s]) for m, s in sets.items()})
+    return probe.early(trees()) != first
+print(json.dumps([[space[k] for k in "BCD"], space["f"](), refused, again(build=("FINE_REACH", "150")), again(land=("BELOW", "1")), again(land=("SLOPE", "3"))]))`;
+  const { stdout, stderr } = spawnSync(PYTHON, ['-c', code], { encoding: 'utf8' });
+  expect(stderr).toBe('');
+  expect(JSON.parse(stdout)).toEqual([[21, 1, [8, 9]], 7, true, true, true, false]);
+});
+
+it('fetches a build as a whole or not at all, and keeps the last two', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fetch-'));
+  try {
+    const put = (...path) => { mkdirSync(join(dir, ...path, '..'), { recursive: true }); writeFileSync(join(dir, ...path), path.at(-1)); };
+    put('made', 'here', 'route.bin');
+    put('made', 'here', 'world', '0_0.bin');
+    const v = version('here', join(dir, 'made'));
+    const get = (name, to) => execFileSync('tar', ['-cf', join(to, name), '-C', join(dir, 'made'), 'here']);
+    const builds = join(dir, 'builds');
+    mkdirSync(builds);
+    expect(() => fetchBuild('here', '0123456789abcdef', join(builds, '0123456789abcdef'), get)).toThrow('does not hold');
+    expect(readdirSync(builds)).toEqual([]);
+    fetchBuild('here', v, join(builds, v), get);
+    expect(readdirSync(builds)).toEqual([v]);
+    expect(version('here', join(builds, v))).toBe(v);
+
+    const old = ['1', '2', '3'].map((n) => n.repeat(16));
+    old.forEach((name, i) => { put('builds', name, 'here', 'route.bin'); utimesSync(join(builds, name), 1000 + i, 1000 + i); });
+    // Not put there by the tool
+    put('builds', 'mine', 'here', 'route.bin');
+    put('builds', '4'.repeat(16), 'other', 'route.bin');
+    for (const pid of [1, 2]) put('builds', `${v}.part-${pid}`, 'here', 'route.bin');
+    clear(builds, ['here'], (pid) => pid === 2);
+    expect(readdirSync(builds).sort()).toEqual([old[2], '4'.repeat(16), 'mine', v, `${v}.part-2`].sort());
+  } finally { rmSync(dir, { recursive: true }); }
 });

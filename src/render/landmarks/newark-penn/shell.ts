@@ -2,7 +2,7 @@ import type * as THREE from 'three';
 import type { Making } from '../../geometry';
 import { FRAMES, Kit, NORTH, SOUTH, type Frame, type P } from './frame';
 import { SHADE, type Look } from './look';
-import { BELL, EAST, H, HOUSE, LOBBY, SLOT, STREET, UPPER, WEST, belled, section, type Section } from './plan';
+import { BELL, EAST, H, HOUSE, LOBBY, STREET, UPPER, WEST, belled, mouths, section, type Section } from './plan';
 
 /** Thickness of the long walls, m */
 const WALL = 0.55;
@@ -12,17 +12,6 @@ const FOOT: [number, number][] = [[BELL.foot, H.roof], [3.5, H.roof + 0.1], [2.9
 
 /** Places along the hall where the long walls and the roof are cut: the ends, and every frame. */
 const CUTS = [SOUTH, ...FRAMES, NORTH];
-
-/** The openings in an end wall, from east to west: where trains pass, and how high. */
-export function mouths(f: Frame, s: number): { from: number; to: number; top: number }[] {
-  const { t } = section(f, s);
-  return [
-    { from: t.A - 2.4, to: t[1] + 2.4, top: H.beam },
-    { from: SLOT.east - 0.15, to: SLOT.west + 0.15, top: 4.5 },
-    { from: -2.4, to: t[3] + 2.4, top: H.beam },
-    { from: t[4] - 2.4, to: t[5] + 2.4, top: H.beam },
-  ];
-}
 
 /** A riveted girder between two places at the same height: its two sides, and its underside. */
 export function girder(kit: Kit, look: Look, a: P, b: P, deep: number, wide: number, tint: THREE.ColorRepresentation = SHADE.steel) {

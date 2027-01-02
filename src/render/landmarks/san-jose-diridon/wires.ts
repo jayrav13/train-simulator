@@ -2,7 +2,7 @@ import type * as THREE from 'three';
 import { CONTACT } from '../../catenary';
 import type { Making } from '../../geometry';
 import type { WorldData } from '../../load';
-import { Wires } from '../../wires';
+import { early, Wires } from '../../wires';
 import { Kit, meshes, round, type P } from '../san-francisco/kit';
 import { HUE, type Look } from './look';
 import { HELD, POLE, POLES, TOP } from './plan';
@@ -64,7 +64,7 @@ export function* wires(site: Site, look: Look, line: WorldData['line'], material
     return a.stagger + ((b.stagger - a.stagger) * (u - a.u)) / (b.u - a.u);
   };
   const stagger = (n: number, u: number) => (low(n) ? pulled(u) : pull(u));
-  const disc = (a: P, b: P) => { for (const t of [0, 0.36, 0.72]) round(kit, look.plain, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t], [a[0] + (b[0] - a[0]) * (t + 0.2), a[1] + (b[1] - a[1]) * (t + 0.2), a[2] + (b[2] - a[2]) * (t + 0.2)], 0.07, HUE.insulator, 7); };
+  const disc = (a: P, b: P, of = look.plain) => { for (const t of [0, 0.36, 0.72]) round(kit, of, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t], [a[0] + (b[0] - a[0]) * (t + 0.2), a[1] + (b[1] - a[1]) * (t + 0.2), a[2] + (b[2] - a[2]) * (t + 0.2)], 0.07, HUE.insulator, 7); };
 
   for (const p of POLES) {
     const { u, tracks, end } = p;
@@ -104,10 +104,10 @@ export function* wires(site: Site, look: Look, line: WorldData['line'], material
     const row = POLES.filter((p) => p.u === u).map((p) => pole(site, p)).sort((a, b) => a - b);
     row.slice(1).forEach((b, i) => {
       w.hanging(site.at(u, row[i], POLE.high - 0.5), site.at(u, b, POLE.high - 0.5), 0.12, 0.009, 4);
-      disc([u, row[i] + 0.5, POLE.high - 0.52], [u, row[i] + 1, POLE.high - 0.54]); disc([u, b - 1, POLE.high - 0.54], [u, b - 0.5, POLE.high - 0.52]);
+      disc([u, row[i] + 0.5, POLE.high - 0.52], [u, row[i] + 1, POLE.high - 0.54], look.glaze); disc([u, b - 1, POLE.high - 0.54], [u, b - 0.5, POLE.high - 0.52], look.glaze);
     });
   }
-  yield* meshes(kit, 'San Jose wire poles');
+  yield* early(meshes(kit, 'San Jose wire poles'), look.glaze);
   const mesh = w.mesh(material);
   mesh.name = 'San Jose wires';
   yield mesh;

@@ -5,7 +5,7 @@ import { along, toScene, type Making, type Stretch } from './geometry';
 import type { WorldData } from './load';
 import type { Beam, Place } from './sight';
 import { CROWN } from './tunnels';
-import { Wires, wireMaterial } from './wires';
+import { fading, Wires, wireMaterial } from './wires';
 
 /** Height of the contact wire above the rail: where the model's raised pantograph ends. */
 export const CONTACT = 5.79;
@@ -55,7 +55,7 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>, roofs
   const { step } = file;
   const modern = file.look.wires === 'modern';
   const steel = new THREE.MeshStandardMaterial({ color: 0x55594f, roughness: 0.85, metalness: 0.25 });
-  const glaze = new THREE.MeshStandardMaterial({ color: 0x5a2f20, roughness: 0.35 });
+  const glaze = fading(new THREE.MeshStandardMaterial({ color: 0x5a2f20, roughness: 0.35 }));
   const wire = wireMaterial();
   const up = new THREE.Vector3(0, 1, 0);
   const one = new THREE.Vector3(1, 1, 1);
@@ -153,7 +153,7 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>, roofs
       w.segment(a.at(foot, high + 0.05), a.at(o, high), 0.03);
       w.segment(a.at(foot, CONTACT + 0.25), a.at(o, high), 0.035);
       w.segment(a.at(foot - back * (bored ? 0.1 : 0.6), CONTACT + 0.55), a.at(o + stagger, CONTACT + 0.02), 0.02);
-      if (bored) continue; // the camera passes too close for these, as they do not fade like wires
+      if (bored) continue; // the camera passes so close to these that they would fade in and out all the way
       hang(a.at(foot - back * 0.4, high + 0.2));
       hang(a.at(foot - back * 0.4, CONTACT + 0.65));
     }
@@ -218,6 +218,8 @@ export function catenary({ file, line }: Pick<WorldData, 'file' | 'line'>, roofs
       list.forEach((x, i) => m.setMatrixAt(i, x));
       m.computeBoundingSphere();
       m.castShadow = material === steel;
+      // Before glass and wires, which blend over them as over all that is solid
+      if (material === glaze) m.renderOrder = -1;
       yield m;
     }
   }

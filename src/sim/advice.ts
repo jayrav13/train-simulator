@@ -1,6 +1,7 @@
 /** Works out how much brake would keep the train clear of an automatic stop, and how long is left to use it. */
 import { peakAdhesion } from './adhesion';
 import { ADVICE, AIR, BRAKE_FADE, SAFETY, TRACTION } from './config';
+import type { Limit } from './route';
 import type { Train } from './train';
 import { approach, clamp, G, MPH } from './units';
 
@@ -8,6 +9,8 @@ export interface Advice {
   cause: 'signal' | 'track' | 'limit' | 'stop';
   /** Speed to come down to; 0 to stop */
   mph: number;
+  /** For a lower limit, where it begins (chainage, m) */
+  at?: number;
   /** Brake handle position that is enough, 0..1 */
   brake: number;
   /** Seconds left to begin; null if nothing is running out */
@@ -22,6 +25,19 @@ export interface Advice {
 export function curveSpeed(target: number, distance: number, delay: number, a: number = SAFETY.curve): number {
   // Close to the limit the delay alone would ask for less than the target, but a train at the target need not brake.
   return Math.max(target, -a * delay + Math.sqrt((a * delay) ** 2 + target * target + 2 * a * Math.max(distance, 0)));
+}
+
+/** The other way round: how far before `target` a train at `v` (m/s) is told to brake for it, m. */
+export const warningDistance = (v: number, target: number) => (v * v - target * target) / (2 * SAFETY.curve) + v * SAFETY.alarmDelay;
+
+/**
+ * Of the limits ahead that are lower than `mph`, the one that a driver must begin to brake for first. That need not be
+ * the nearest: 15 mph close behind 30 comes first. It is the same one at any speed, as the speed adds as much to the
+ * distance for each of them, so it cannot change back and forth.
+ */
+export function hardest(limits: Limit[], front: number, mph: number): Limit | undefined {
+  const key = (l: Limit) => l.s - warningDistance(0, l.mph * MPH);
+  return limits.reduce<Limit | undefined>((a, l) => (l.s <= front || l.mph >= mph || (a && key(a) <= key(l)) ? a : l), undefined);
 }
 
 /** Speed above which the train stops itself, `distance` before a lower limit or (target 0) a stop. */

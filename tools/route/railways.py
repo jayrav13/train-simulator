@@ -89,6 +89,8 @@ def tracks(conf, ways, found, curves, step, near, dem, ours, roads, built_over):
             join(t, out, step)
     for t in out:
         t["tunnel"] = np.zeros(len(t["q"]), bool)
+        # Walls between them go by the lines of the tracks, or they come out of the ground in pieces where one begins to climb.
+        t["own"] = np.ones(len(t["q"]), bool)
         t["spans"] = [(float(a * step), float((b - 1) * step)) for a, b in runs(t["bridge"]) if b - a > 1]
     return out, [[out[i]["q"][k], unit(out[i]["q"][k + way] - out[i]["q"][k]), float(out[i]["z"][k])] for i, k, way in mouths]
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { REGIONS } from '../src/regions';
 import { routeFor } from '../src/route-file';
+import { SCORE } from '../src/sim/config';
 import { nextLimit } from '../src/sim/next-limit';
 import { Route, type RouteData } from '../src/sim/route';
 import { routeFile } from './route-files';
@@ -105,6 +106,46 @@ describe('what the panel says about the next limit', () => {
     expect(nextLimit(route, 700, 900, { at: 3000 })).toEqual({ mph: 20, away: 2100, clearing: false });
     expect(nextLimit(route, 2900, 3100, { at: 3000 })).toBeUndefined();
     expect(nextLimit(route, 700, 900, {})).toEqual({ mph: 50, away: 100, clearing: false });
+  });
+
+  describe('on a trip that ends before', () => {
+    const limits = [{ s: 0, mph: 60 }, { s: 1000, mph: 80 }, { s: 5000, mph: 30 }];
+    const route = new Route({ x: [0, 1], step: 1, speedLimits: limits } as unknown as RouteData);
+    const at = (front: number, end: number, advice: { at?: number } | null = null) => nextLimit(route, front - LONG, front, advice, end);
+
+    it('leaves out what comes after its end', () => {
+      expect(at(2000, 4000)).toBeUndefined();
+      expect(at(2000, 5000)).toEqual({ mph: 30, away: 3000, clearing: false });
+    });
+
+    it('names a higher limit only if the whole train gets there', () => {
+      expect(at(900, 1100)).toBeUndefined();
+      expect(at(1050, 1100)).toBeUndefined();
+      expect(at(900, 1200)).toEqual({ mph: 80, away: 100, clearing: false });
+      expect(at(1050, 1200)).toEqual({ mph: 80, away: 150, clearing: true });
+    });
+
+    it('still names what a note says to brake for, and everything once the train is past the end', () => {
+      expect(at(3900, 4000, { at: 5000 })).toEqual({ mph: 30, away: 1100, clearing: false });
+      expect(at(4000, 4000)).toBeUndefined();
+      expect(at(4001, 4000)).toEqual({ mph: 30, away: 999, clearing: false });
+    });
+
+    it('names nothing beyond any station, whichever way', () => {
+      for (const { id, coaches } of REGIONS) {
+        const long = 21 + 26 * coaches;
+        for (const way of ['north', 'south'] as const) {
+          const line = routeFor(routeFile(id), way);
+          for (const { id: station, mark } of line.data.stations) {
+            const end = mark + SCORE.finishWithin;
+            for (let front = Math.max(mark - 8000, long); front <= end; front += 50) {
+              const next = nextLimit(line, front - long, front, null, end);
+              if (next) expect(front + next.away, `${id} ${way} to ${station} at ${front}`).toBeLessThanOrEqual(end);
+            }
+          }
+        }
+      }
+    });
   });
 
   it('never promises a limit that does not come, on any line', () => {

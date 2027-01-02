@@ -74,6 +74,8 @@ export class Simulation {
   get destination() { return this.calls[this.calls.length - 1]; }
   /** Where the train stops next, or is standing with its doors open */
   get next() { return this.calls[this.made] ?? this.end; }
+  /** How far the front of the train may go and still finish the trip, m. Open mode has no such place. */
+  get furthest() { return this.trip.open ? Infinity : this.destination.mark + zoneOf(false); }
   /** Whether that is the end of the trip */
   get lastCall() { return !this.trip.open && this.made >= this.calls.length - 1; }
 

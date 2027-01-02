@@ -6,6 +6,8 @@ import { asphalt, chainLink, concrete } from './textures';
 
 const PARAPET = 0.9;
 const SCREEN = 1.7;
+/** Height of the edges of a viaduct for another railway, above a deck that lies below the rails, m */
+const KERB = 1.25;
 /** Half the distance between the middles of the rails, and half the width of a rail's head, m */
 const [RAIL, HEAD] = [0.7535, 0.037];
 /** Half the width of the panels that a track lies in at a crossing, m */
@@ -51,8 +53,8 @@ function* build(square: Square, m: ReturnType<typeof materials>): Making {
       }
       // Low walls along the edges, or the girders of a rail bridge.
       const open = d.open?.[i - 1] ?? 0;
-      const walls = d.kind === 'rail' ? d.walls! : [!(open & 1), !(open & 2)];
-      const [thick, high] = d.kind === 'rail' ? [0.35, 1.15] : [0.28, PARAPET];
+      const walls = d.kind === 'rail' ? d.walls! : d.kind === 'viaduct' ? [true, true] : [!(open & 1), !(open & 2)];
+      const [thick, high] = d.kind === 'rail' ? [0.35, 1.15] : d.kind === 'viaduct' ? [0.2, KERB] : [0.28, PARAPET];
       ([[a.l, b.l, a.r, b.r], [b.r, a.r, b.l, a.l]] as Four[]).forEach(([p, q, p2, q2], k) => {
         if (!walls[k]) return;
         const [pi, qi] = [p.clone().lerp(p2, thick / p.distanceTo(p2)), q.clone().lerp(q2, thick / q.distanceTo(q2))];

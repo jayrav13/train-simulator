@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { REGIONS } from '../src/regions';
+import { railed } from '../src/route-file';
 import { surface } from '../src/render/streets';
 import { readRegion } from './world';
 
@@ -84,7 +85,7 @@ describe.each(REGIONS)('stations of $name', ({ id }) => {
         // Foundations end 1.7 m below the rails.
         if (land === null || land > z - 2.2) continue;
         const held = blocks.some(([u, v, angle, along, across]) => within([px, py], u, v, angle, along, across, -0.1))
-          || squares.some((q) => q.decks.some((d) => d.kind === 'rail' && d.sections.some(([lx, ly, rx, ry]) => Math.hypot((lx + rx) / 2 - px, (ly + ry) / 2 - py) < 12)));
+          || squares.some((q) => q.decks.some((d) => railed(d) && d.sections.some(([lx, ly, rx, ry]) => Math.hypot((lx + rx) / 2 - px, (ly + ry) / 2 - py) < 12)));
         expect(held, `a mast at ${px.toFixed()}, ${py.toFixed()}, ${(z - land).toFixed(1)} m above the land`).toBe(true);
       }
     }
@@ -161,7 +162,7 @@ describe.each(REGIONS)('stations of $name', ({ id }) => {
 
   it('no bridge lies on a platform', () => {
     for (const d of squares.flatMap((s) => s.decks)) {
-      if (d.kind === 'rail') continue; // the line's own, which carries the platform
+      if (railed(d)) continue; // the line's own, which carries the platform
       for (const [lx, ly, rx, ry, z] of d.sections) {
         const [x, y] = [(lx + rx) / 2, (ly + ry) / 2];
         for (const p of platforms) {

@@ -4,7 +4,7 @@ import { REGIONS } from '../src/regions';
 import { Cameras } from '../src/render/cameras';
 import { toScene } from '../src/render/geometry';
 import { away, Sight, type Place } from '../src/render/sight';
-import { routeFor, type Direction } from '../src/route-file';
+import { railed, routeFor, type Direction } from '../src/route-file';
 import { readRegion } from './world';
 
 let clock = 0;
@@ -30,7 +30,7 @@ describe.each(REGIONS)('chase camera at the bridges of $name', ({ id }) => {
   const { file, squares } = readRegion(id);
   // Bridges alone: what the camera does about buildings is in sight.test.ts, and they are slow to search.
   const bridges = new Sight();
-  for (const s of squares) bridges.add({ buildings: [], decks: s.decks.filter((d) => d.kind !== 'rail'), blocks: s.blocks, tunnels: s.tunnels });
+  for (const s of squares) bridges.add({ buildings: [], decks: s.decks.filter((d) => !railed(d)), blocks: s.blocks, tunnels: s.tunnels });
   const inside = ([x, y, z]: Place) => !bridges.clear([x, y, z], [x, y, z + 0.001]);
 
   it.each(['north', 'south'] as Direction[])('goes under them with the train, going %s', (way) => {

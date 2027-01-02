@@ -130,7 +130,7 @@ describe.each(REGIONS)('$name', ({ id }) => {
       for (const piece of p.top) {
         const middle = [0, 1, 2].map((k) => piece.reduce((t, c) => t + c[k], 0) / piece.length);
         for (const [x, y, z] of [middle, ...piece, ...piece.map((c, i) => c.map((v, k) => (v + piece[(i + 1) % piece.length][k]) / 2))]) {
-          const above = ground(x, y) - z - file.look.platformHeight;
+          const above = ground(x, y) - z - (p.high ?? file.look.platformHeight);
           if (above > -0.1) through.push(`${p.name} at ${x.toFixed(0)}, ${y.toFixed(0)}: ${above.toFixed(1)} m`);
         }
       }

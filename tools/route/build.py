@@ -33,6 +33,7 @@ import horizon
 import land
 import linemap
 import pack
+import railways
 import scenery
 import stations as furnishing
 import streets
@@ -314,20 +315,9 @@ def nearest_on(line, p):
     return c[k], chainage(line)[k] + t[k] * np.hypot(*d[k])
 
 
-def side_tracks(ways, mains, dem, main_z, ref):
-    """Side tracks near the main ones. Each end that meets another track lies exactly on it. The heights of the main ones are
-    those of `ref`."""
-    main_dark, main_hall, main_bridge = (np.concatenate([t[k] for t in mains]) for k in ("tunnel", "hall", "bridge"))
-    meets = {}
-    for w in ways:
-        for a, b in zip(w["nodes"], w["nodes"][1:]):
-            meets.setdefault(a, set()).add(b)
-            meets.setdefault(b, set()).add(a)
-    rise = np.abs(np.concatenate([t.get("rise", np.zeros(len(t["q"]))) for t in mains]))
-    used = {e for t in mains for e in t["edges"]}
-    main_nodes = [{n for e in t["edges"] for n in e} for t in mains]
-    found = [c for c in chains(ways, used) if chainage(c[1])[-1] > 4]
-
+def curves_of(found, mains, main_nodes, rounds):
+    """Smooth curves for tracks as `chains` finds them. Each end that meets another track lies exactly on it. `main_nodes` are those of
+    each of the `mains`, and with more `rounds` longer rows of tracks that join each other come to lie right."""
     def smooth(pts):
         s = chainage(pts)
         n = max(int(round(s[-1])), 4)
@@ -371,7 +361,7 @@ def side_tracks(ways, mains, dem, main_z, ref):
 
     curves = [smooth(pts) for _, pts, _ in found]
     # Twice, as a track can join one that itself moves to meet a third; more often in a large station.
-    for _ in range(6 if main_hall.any() else 2):
+    for _ in range(rounds):
         before = curves
         curves = []
         for k, (nodes, pts, _) in enumerate(found):
@@ -393,6 +383,24 @@ def side_tracks(ways, mains, dem, main_z, ref):
             gap = min((np.hypot(*(nearest_on(o, curve[end])[0] - curve[end])) for o in others), default=0)
             if gap > 0.3:
                 raise SystemExit(f"ROUTE INVALID\na side track misses the track it joins by {gap:.1f} m near {curve[end]}")
+    return curves
+
+
+def side_tracks(ways, mains, dem, main_z, ref):
+    """Side tracks near the main ones. Each end that meets another track lies exactly on it. The heights of the main ones are
+    those of `ref`."""
+    main_dark, main_hall, main_bridge = (np.concatenate([t[k] for t in mains]) for k in ("tunnel", "hall", "bridge"))
+    meets = {}
+    for w in ways:
+        for a, b in zip(w["nodes"], w["nodes"][1:]):
+            meets.setdefault(a, set()).add(b)
+            meets.setdefault(b, set()).add(a)
+    rise = np.abs(np.concatenate([t.get("rise", np.zeros(len(t["q"]))) for t in mains]))
+    used = {e for t in mains for e in t["edges"]}
+    main_nodes = [{n for e in t["edges"] for n in e} for t in mains]
+    found = [c for c in chains(ways, used) if chainage(c[1])[-1] > 4]
+
+    curves = curves_of(found, mains, main_nodes, 6 if main_hall.any() else 2)
 
     out, ends_of, tips, inner = [], [], [], []
     tree = cKDTree(np.vstack([t["q"] for t in mains]))
@@ -1211,6 +1219,8 @@ def main():
     CACHE.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(2) as ex:
         list(ex.map(lambda f: print(f()), [fetch.fetch_osm, fetch.fetch_coarse, fetch.fetch_streets, fetch.fetch_tanks, fetch.fetch_courtyards]))
+    if "railways" in conf:
+        print(fetch.fetch_railways())
     osm, ways = (json.loads((CACHE / f).read_text())["elements"] for f in ("osm.json", "streets.json"))
     for w in [*osm, *ways]:
         if w["id"] in conf.get("bridges", []):
@@ -1326,6 +1336,21 @@ def main():
                 t["tunnel"] = ref["tunnel"][i] & (far < 12)
         print(f"{len(sides)} side tracks, {sum(len(t['q']) for t in sides) * STEP / 1000:.1f} km")
     stage("side tracks")
+    # Those of other railways come last, as side tracks with a gauge. Which land there is and where its photos are goes by our own.
+    own_sides, mouths = list(sides), []
+    for other in conf.get("railways", []):
+        if other["current"] != "third rail":
+            raise SystemExit(f"{other['name']}: only railways with a third rail can be built so far, not with {other['current']}")
+        theirs = railways.chosen(other, json.loads((CACHE / "railways.json").read_text())["elements"])
+        found = [c for c in chains(theirs, set()) if chainage(c[1])[-1] > 4]
+        driven = [LineString(geometry(w)) for w in ways if w["type"] == "way" and len(w["geometry"]) > 1 and w["tags"].get("bridge", "no") == "no" and (k := streets.shape(w["tags"])) and k[0] != streets.PATH]
+        built_over = unary_union([Polygon(geometry(w)).buffer(0) for w in osm if w["type"] == "way" and len(w["geometry"]) > 3 and "building" in w["tags"]])
+        more, ends = railways.tracks(other, theirs, found, curves_of(found, [], [], 2), STEP, lambda p: ref_tree.query(p)[0], dem, [*tracks.values(), *sides], driven, built_over)
+        sides += more
+        mouths += ends
+        print(f"{other['name']}: {len(more)} tracks, {sum(len(t['q']) for t in more) * STEP / 1000:.1f} km, {sum(len(t['q'][t['bridge']]) for t in more) * STEP / 1000:.1f} km of it on viaducts, {len(ends)} mouths of tunnels")
+    guests = sides[len(own_sides):]
+    own_every = np.vstack([t["q"] for t in [*tracks.values(), *own_sides]])
     # Everything with rails on it, for whatever must keep clear of trains or carry them.
     laid = {**tracks, **{f"side {i}": t for i, t in enumerate(sides)}}
     every = np.vstack([t["q"] for t in laid.values()])
@@ -1338,7 +1363,9 @@ def main():
     dug_tree = cKDTree(every[dug])
 
     def in_the_open(t):
-        hidden = np.concatenate([[True], t.get("tunnel", np.zeros(len(t["q"]), bool)), [True]]).astype(int)
+        shut = t.get("tunnel", np.zeros(len(t["q"]), bool))
+        # What stands below a viaduct of another railway has nothing to do with it.
+        hidden = np.concatenate([[True], shut | t["bridge"] if "line" in t else shut, [True]]).astype(int)
         return [LineString(t["q"][a:b]) for a, b in zip(np.flatnonzero(np.diff(hidden) == -1), np.flatnonzero(np.diff(hidden) == 1)) if b - a > 1]
 
     q = ref["q"]
@@ -1477,10 +1504,10 @@ def main():
 
     # Near terrain, in chunks of 500 m.
     around = np.array([[a, b] for a in (-NEAR, 0, NEAR) for b in (-NEAR, 0, NEAR)])
-    keys = sorted(set(map(tuple, np.floor((every[::10, None] + around) / CHUNK).astype(int).reshape(-1, 2).tolist())))
+    keys = sorted(set(map(tuple, np.floor((own_every[::10, None] + around) / CHUNK).astype(int).reshape(-1, 2).tolist())))
 
     reach = np.array([[a, b] for a in (-FINE_REACH, 0, FINE_REACH) for b in (-FINE_REACH, 0, FINE_REACH)])
-    fine = set(map(tuple, np.floor((every[:, None] + reach) / CHUNK).astype(int).reshape(-1, 2).tolist()))
+    fine = set(map(tuple, np.floor((own_every[:, None] + reach) / CHUNK).astype(int).reshape(-1, 2).tolist()))
 
     def is_fine(p):
         of, which = np.unique(np.floor(p / CHUNK).astype(int), axis=0, return_inverse=True)
@@ -1520,7 +1547,7 @@ def main():
     if not only:
         dense = np.vstack([
             np.column_stack([np.interp(np.arange(0, len(t["q"]) - 1, 0.04), np.arange(len(t["q"])), t["q"][:, i]) for i in (0, 1)])
-            [~np.repeat((t["bridge"] | t.get("tunnel", False))[:-1], 25)] for t in laid.values()])
+            [~np.repeat((t["bridge"] | t.get("tunnel", False))[:-1], 25)] for t in [*tracks.values(), *own_sides]])
         stage("mileposts, platforms and what is where")
         photos(tmp, keys, fine, dense)
 
@@ -1551,6 +1578,17 @@ def main():
         others = unary_union([LineString(t["q"]) for n, t in tracks.items() if n != w["track"]])
         pick = min if w.get("between") else max
         areas.append(pick((beside.buffer(side * w["width"], single_sided=True) for side in (1, -1)), key=lambda a: a.centroid.distance(others)))
+    # Those of another railway stand beside its nearest track, on the side of ours, and end where one of ours begins.
+    for w in (w for other in conf.get("railways", []) for w in other.get("platforms", [])):
+        at = project([w["at"][0]], [w["at"][1]])
+        along = min((t["q"] for t in guests), key=lambda p: nearest_s(p, at)[0, 1])
+        middle = nearest_s(along, at)[0, 0]
+        v = np.linspace(middle - w["length"] / 2, middle + w["length"] / 2, round(w["length"] / STEP) + 1)
+        beside = LineString(np.column_stack([np.interp(v, np.arange(len(along)) * STEP, along[:, k]) for k in (0, 1)]))
+        main = unary_union(main_lines)
+        shape = min((beside.buffer(side * w["width"], single_sided=True) for side in (1, -1)), key=lambda a: a.centroid.distance(main))
+        shape = shape.difference(unary_union(areas).buffer(0.15, join_style="mitre"))
+        areas.append(max(getattr(shape, "geoms", [shape]), key=lambda g: g.area))
     standing = unary_union(areas)
     on_platforms = []  # roofs and shelters, which belong to their platform
     for a in areas:
@@ -1565,6 +1603,7 @@ def main():
     found = [(e["id"], e["tags"], geometry(e), [], None) for e in found]
     relations = json.loads((CACHE / "courtyards.json").read_text())["elements"]
     with_courts = around_courtyards(only.keep(relations) if only else relations, found, ways)
+    roofed = railways.taken(mouths)
     added = []  # in the files after all others, whose colours go by their place in the list
     far, at = tree.query(np.vstack([np.zeros((0, 2)), *(g for _, _, g, *_ in [*found, *with_courts])]))
     of = np.cumsum([len(g) for _, _, g, *_ in [*found, *with_courts]])[:-1]
@@ -1575,6 +1614,9 @@ def main():
         mapped.append(make_valid(Polygon(g, courts)))
         ground_z = round(float(np.nanmin(dem(about[:, 0], about[:, 1]))), 1)
         shape = mapped[-1] if d.min() < 100 else None
+        if shape is not None and any(shape.intersection(r).area > 0.7 * shape.area for r in roofed):
+            print(f"building {name}: the roof of a tunnel")
+            continue
         kind = use(t, area, in_courts)
         if shape is not None and (what := furnishing.part(t, shape, standing)):
             on_platforms.append((what, {**t, "id": name}, shape))
@@ -1631,7 +1673,7 @@ def main():
                               dem, lambda p: by_hand(q, ref_tree.query(p)[1] * STEP))
 
     buildings += added
-    scenery.doors(buildings, [t for t in sides if not t["tunnel"].any()])
+    scenery.doors(buildings, [t for t in own_sides if not t["tunnel"].any()])
     stage("buildings")
     # The land depends on the platforms and streets, so it is only laid out here.
     in_open = [g for g in slabs if not any(line.distance(g) < 6 for line in deep_lines)]
@@ -1664,6 +1706,7 @@ def main():
 
     stage("feet of buildings")
     platforms, shapes, to_furnish = [], [], []
+    of_others = {}  # the railway that a platform belongs to, if it is not ours
     named = stations + [{"name": n, "s": round(float(nearest_s(q, project([a], [b]))[0, 0]), 1)} for n, (a, b) in conf["passing"].items()]
     for g in slabs:
         beside = [t for t in laid.values() if LineString(t["q"]).distance(g) < 6]
@@ -1671,8 +1714,12 @@ def main():
         def level_at(t):
             far, i = cKDTree(t["q"]).query(np.array(g.exterior.coords))
             return float(t["z"][i[far.argmin()]])
+        theirs = None
         if main := [level_at(t) for t in tracks.values() if LineString(t["q"]).distance(g) < 6]:
-            beside = [t for t in beside if min(abs(level_at(t) - z) for z in main) < 3]
+            beside = [t for t in beside if min(abs(level_at(t) - z) for z in main) < 3 and "line" not in t]
+        elif theirs := next((o for o in conf.get("railways", []) if beside and min(beside, key=lambda t: LineString(t["q"]).distance(g)).get("line") == o["name"]), None):
+            beside = [t for t in beside if t.get("line") == theirs["name"]]
+        high = conf["look"]["platformHeight"] if main or not theirs else theirs["platformHeight"]
         rails, z = cKDTree(np.vstack([t["q"] for t in beside])), np.concatenate([t["z"] for t in beside])
         deep = any(line.distance(g) < 6 for line in deep_lines)
         rail = lambda p, rails=rails, z=z: z[rails.query(p)[1]]
@@ -1687,11 +1734,13 @@ def main():
         # Its walls go down to the ground, but not into a road that the line crosses.
         level = z[rails.query(edge)[1]]
         low = np.where(all_bridge[tree.query(edge)[1]], level - 1, np.minimum(level - 1, ground(edge[:, 0], edge[:, 1]) - 0.3))
-        platforms.append({"p": r(edge, 2), "wall": r(np.column_stack([level, low]), 2), **more})
+        platforms.append({"p": r(edge, 2), "wall": r(np.column_stack([level, low]), 2), **more, **({"high": high} if high != conf["look"]["platformHeight"] else {})})
+        if theirs:
+            of_others[id(shape)] = theirs["name"]
         if not deep and (not only or only.within(edge, trial.FITTED).any()):
             # Stations made by hand bring their own.
             own = by_hand(q, ref_tree.query([shape.centroid.coords[0]])[1] * STEP)[0]
-            to_furnish.append((furnishing.Platform(shape, more["name"], lines, rail, conf["look"]["platformHeight"]), None if own else platforms[-1]))
+            to_furnish.append((furnishing.Platform(shape, more["name"], lines, rail, high), None if own else platforms[-1]))
 
     stage("platforms")
     points = [{"mile": m["mile"], "at": [np.interp(m["s"], np.arange(len(q)) * STEP, q[:, i]) for i in (0, 1)]} for m in mileposts]
@@ -1774,7 +1823,9 @@ def main():
     ways_of = {k: LineString(paths.get(k, tracks[v])["q"]) for k, v in conf["directions"].items()}
 
     def side_of(shape):
-        """Which way the trains run that stop at a platform: `north`, `south`, `both` at an island, or `none`"""
+        """Which way the trains run that stop at a platform: `north`, `south`, `both` at an island, or `none`. At those of another railway its name"""
+        if id(shape) in of_others:
+            return of_others[id(shape)] + (", island" if sum(LineString(t["q"]).distance(shape) < 4 for t in guests) > 1 else "")
         beside = [k for k, line in ways_of.items() if line.distance(shape) < 4]
         return "both" if len(beside) > 1 else next(iter(beside), "none")
     furnishing.furnish(to_furnish, on_platforms, foot_ways, geometry, tags_of, {k: conf.get(k, {}) for k in ("canopies", "shelters", "fittings")}, side_of, [(scenery.outline(d), height_on(d)) for d in road_decks if d["kind"] == "foot"],
@@ -1782,8 +1833,17 @@ def main():
     if wrong := [w for p, _ in to_furnish for w in furnishing.blocked(p)]:
         raise SystemExit("ROUTE INVALID\ntoo close to a track:\n" + "\n".join(wrong))
     stage("furniture of stations")
+    lids = railways.roofs(mouths, ground)
+    lid_shapes = [Polygon([a[:2] for a in t] + [a[2:4] for a in t][::-1]) for t in lids]
+    theirs = cKDTree(np.vstack([t["q"] for t in guests])) if guests else None
+    barriers = railways.walls(guests, [*[p.buffer(2.9) for p in shapes], *[line.buffer(3.4) for line in main_lines], *posts, *piers, *lid_shapes, *crossed], ground,
+                              lambda p: np.concatenate([t["z"] for t in guests])[theirs.query(p)[1]])
+    for t in guests:
+        t["third"] = railways.third_rails(t, [o for o in guests if o is not t], shapes, STEP)
+    if guests:
+        print(f"{sum(LineString([p[:2] for p in b]).length for b in barriers):.0f} m of walls beside tracks of other railways, {sum(b - a for t in guests for a, b, _ in t['third']):.0f} m of third rail")
     # Stairs, ramps and shelters beside the platforms
-    fitted = [s for p, about in to_furnish if about is not None for s in furnishing.beside(p)]
+    fitted = [*lid_shapes, *(s for p, about in to_furnish if about is not None for s in furnishing.beside(p))]
     painted, marks, walks = streets.streets(ways, geometry, lines, [scenery.outline(d) for d in rail_decks], shapes, crossed, lifted, all_ways)
     rail_blocks += scenery.feet(poles, hung, [*shapes, *[scenery.outline(d) for d in rail_decks]], drawn, [(w, p) for _, w, p in painted], conf.get("longBridge", 200), ref, STEP)
     stage("streets")
@@ -1815,6 +1875,8 @@ def main():
         x, y, dx, dy = m[1:5]
         solid += [("mast", Point(x - dy * o, y + dx * o).buffer(0.4), m[5]) for o in m[6:8]]
     solid += [("fence", LineString([p[:2] for p in f]), f[0][2]) for f in fences]
+    solid += [("roof of a tunnel", shape, t[0][4] - railways.ROOF) for t, shape in zip(lids, lid_shapes)]
+    solid += [("wall", LineString([p[:2] for p in b]), b[0][2]) for b in barriers]
     for name, shape, z in solid:
         if not clearance.intersects(shape):
             continue
@@ -1853,6 +1915,11 @@ def main():
         put("crossings", c, edges(c))
     for b in rail_blocks + road_blocks:
         put("blocks", b, [b[:2]])
+    for t in lids:
+        put("lids", t, np.vstack([np.array(t)[:, i:i + 2] for i in (0, 2)]))
+    for b in barriers:
+        for i in range(0, len(b) - 1, 12):
+            put("barriers", b[i:i + 13], [p[:2] for p in b[i:i + 13]])
     for f in fences:
         # Fences run for kilometres, so they are cut where they pass from one square to the next.
         home = np.floor(np.array(f)[:-1, :2] / SQUARE).astype(int)
@@ -1874,7 +1941,7 @@ def main():
         low, data = pack.trees(mine, k[0] * SQUARE, k[1] * SQUARE)
         body = pack.bundle({
             **{n: squares.get(k, {}).get(n, []) for n in ("buildings", "platforms", "decks", "blocks", "crossings", "fences", "tunnels")},
-            **({"steel": squares[k]["steel"]} if "steel" in squares.get(k, {}) else {}),
+            **{n: squares[k][n] for n in ("steel", "lids", "barriers") if n in squares.get(k, {})},
             **paved.get(k, {"streets": [], "marks": [], "walks": [], "rows": [], "kerbs": []}),
             "ground": [[*c, first] for c, (first, _) in zip(own, stored)],
             **({"cuts": some} if (some := [[*c, *parted[c]] for c in own if parted[c][0]]) else {}),
@@ -1887,7 +1954,8 @@ def main():
         return {"x": r(t["q"][:, 0]), "y": r(t["q"][:, 1]), "z": r(t["z"]), "grade": r(t["grade"], 6), "curvature": r(t["curv"], 7)}
 
     about = {
-        "sides": [{"x": r(t["q"][:, 0]), "y": r(t["q"][:, 1]), "z": r(t["z"]), **({"stop": t["stop"]} if any(t.get("stop", [])) else {})} for t in sides],
+        "sides": [{"x": r(t["q"][:, 0]), "y": r(t["q"][:, 1]), "z": r(t["z"]), **({"stop": t["stop"]} if any(t.get("stop", [])) else {}),
+                   **({"gauge": t["gauge"], "third": t["third"]} if "line" in t else {})} for t in sides],
         "supports": masts, "hung": hung, **({"tilted": tilted} if tilted else {}), **({"apart": parted_from} if parted_from else {}), "bare": bare, "under": sorted(scenery.under(ref, structures, STEP) + dark), "tunnels": dark,
         **({"hall": [round(float(np.flatnonzero(hall)[0] * STEP), 1), round((len(hall) - 1) * STEP, 1)]} if hall.any() else {}),
     }

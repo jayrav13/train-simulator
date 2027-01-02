@@ -1,4 +1,4 @@
-import type { Building, Deck, Platform, Steel, Tunnel } from '../route-file';
+import { railed, type Building, type Deck, type Lid, type Platform, type Steel, type Tunnel } from '../route-file';
 import type { Route } from '../sim/route';
 import { roofPieces } from './roof-shape';
 import type { Square } from './world-file';
@@ -23,7 +23,7 @@ const TOWERS = 9.4;
 
 /** A deck the chase camera goes under. `roof`: part of a building over the line, where it goes in also from high up, as the train would be hidden for long. Only an overview passes over. */
 type Over = Pick<Deck, 'depth' | 'sections'> & { kind?: Deck['kind']; roof?: boolean };
-interface Obstacles { buildings: Solid[]; decks: Over[]; blocks: Square['blocks']; tunnels?: Tunnel[]; steel?: Steel[]; close?: Close[]; platforms?: Pick<Platform, 'roofs'>[]; /** Where no camera may be, though it may look past: the room around trains that stand at a station */ full?: Solid[] }
+interface Obstacles { buildings: Solid[]; decks: Over[]; blocks: Square['blocks']; tunnels?: Tunnel[]; steel?: Steel[]; lids?: Lid[]; barriers?: Square['barriers']; close?: Close[]; platforms?: Pick<Platform, 'roofs'>[]; /** Where no camera may be, though it may look past: the room around trains that stand at a station */ full?: Solid[] }
 
 /**
  * Something slim that stands or hangs close beside a track, such as a column or the girder of a platform above:
@@ -47,6 +47,17 @@ type Whole = Bounds & { parts: Group[] };
 const ELBOW = 2.5;
 /** How long and wide a part is, m */
 const PART = 100;
+
+/** The roof over the tunnel of another railway, as solid pieces */
+const covered = (t: Lid) => t.slice(1).map((b, i): Solid => {
+  const a = t[i];
+  return { p: [[a[0], a[1]], [a[2], a[3]], [b[2], b[3]], [b[0], b[1]]], z: Math.min(a[5], b[5]), top: Math.max(a[4], b[4]) };
+});
+/** A low wall beside its tracks, which hides nothing from above */
+const low = (w: NonNullable<Square['barriers']>[number]) => w.slice(1).map((b, i): Close => {
+  const a = w[i];
+  return { from: [a[0], a[1]], to: [b[0], b[1]], half: 0.1, z: Math.min(a[2], b[2]), top: Math.max(a[3], b[3]) };
+});
 
 /** `walls` hide the train from anywhere, `bridges` are what the low camera goes under. */
 const group = (walls: Box[], bridges: Box[], close: Close[] = [], full: Box[] = []): Group => {
@@ -99,7 +110,7 @@ export class Sight {
 
   /** `crown` gives the height of a hall's ceiling above the rails where it is not that of a tunnel. */
   add(square: Obstacles, crown?: (t: Tunnel) => number | undefined) {
-    const { buildings, decks, blocks, tunnels = [], steel = [], close = [], platforms = [], full = [] } = square;
+    const { buildings, decks, blocks, tunnels = [], steel = [], lids = [], barriers = [], close = [], platforms = [], full = [] } = square;
     const spans = (some: Obstacles['decks']) => some.flatMap(({ depth, sections, roof }) => sections.slice(1).map((b, i): Solid & Pick<Box, 'roof'> => {
       const a = sections[i];
       return {
@@ -140,17 +151,17 @@ export class Sight {
       const beside = Math.hypot(a[2] - a[0], a[3] - a[1]) < 6 ? 0.55 : 1.5;
       return [{ ...part(0, 1, 6.9), bore: [(a[0] + a[2]) / 2, (a[1] + a[3]) / 2, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2] }, part(-beside, 0, -2), part(1, 1 + beside, -2)];
     }));
-    // A rail bridge carries the tracks, so the chase camera is never under one.
+    // A rail bridge carries the tracks, so the chase camera is never under one, nor under the viaduct of another railway beside them.
     this.groups.set(square, parted([
-      ...[...buildings, ...spans(decks.filter((d) => d.kind === 'rail'))].map(box(false)),
+      ...[...buildings, ...spans(decks.filter(railed)), ...lids.flatMap(covered)].map(box(false)),
       ...roofPieces(platforms).map((b) => ({ ...box(false)(b), platform: true })),
     ], [
-      ...spans(decks.filter((d) => d.kind !== 'rail')).map((b) => ({ ...box(true)(b), roof: b.roof })),
+      ...spans(decks.filter((d) => !railed(d))).map((b) => ({ ...box(true)(b), roof: b.roof })),
       ...piers.map(box(true)),
       // One sees between the bars, so they only matter to `duck`.
       ...frames.map((b) => ({ ...box(true)(b), open: true })),
       ...hills.map((h) => ({ ...box(true)(h), bore: h.bore, hall: h.hall })),
-    ], close, full.map(box(false))));
+    ], [...close, ...barriers.flatMap(low)], full.map(box(false))));
   }
 
   /** What stands within some distance, for many looks around the same place. Without `bridges`, what `clear` then looks past is left out, and so are the roofs over platforms without `roofs`. */

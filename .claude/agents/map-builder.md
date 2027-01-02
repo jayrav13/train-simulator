@@ -72,6 +72,8 @@ A worktree has its own `public/route` and `.cache`. After your upload the others
 - What stands on a slope asks the ground as drawn (`drawn`), at its edges too: on steep banks that is half a metre below the exact one (#212)
 - Where land is kept high above a wall, the height must come from the street it belongs to. The highest one near took the end of a bridge over that street for it: humps of 2 to 6 m (#253)
 - Queue pictures early: others share the browser, and a turn can take 20 minutes
+- Other railways (`railways.py`) are side tracks with a `gauge`. Photos and chunks go by our own tracks only (`own_every`). Below a building the survey is wrong: a hump of 1 m (#291)
+- New tracks change a few heights all along the line, as outlines merged for the whole region begin at other points (#291)
 - A stop that moved by 2 m sent camera 3 300 m away (#273): mind the camera tests
 
 ## The pull request

@@ -23,7 +23,7 @@ const TOWERS = 9.4;
 
 /** A deck the chase camera goes under. `roof`: part of a building over the line, where it goes in also from high up, as the train would be hidden for long. Only an overview passes over. */
 type Over = Pick<Deck, 'depth' | 'sections'> & { kind?: Deck['kind']; roof?: boolean };
-interface Obstacles { buildings: Solid[]; decks: Over[]; blocks: Square['blocks']; tunnels?: Tunnel[]; steel?: Steel[]; lids?: Lid[]; barriers?: Square['barriers']; close?: Close[]; platforms?: Pick<Platform, 'roofs'>[]; /** Where no camera may be, though it may look past: the room around trains that stand at a station */ full?: Solid[] }
+interface Obstacles { buildings: Solid[]; decks: Over[]; blocks: Square['blocks']; tunnels?: Tunnel[]; steel?: Steel[]; lids?: Lid[]; barriers?: Square['barriers']; close?: Close[]; platforms?: Pick<Platform, 'roofs' | 'flights'>[]; /** Where no camera may be, though it may look past: the room around trains that stand at a station */ full?: Solid[] }
 
 /**
  * Something slim that stands or hangs close beside a track, such as a column or the girder of a platform above:
@@ -59,6 +59,14 @@ const low = (w: NonNullable<Square['barriers']>[number]) => w.slice(1).map((b, i
   return { from: [a[0], a[1]], to: [b[0], b[1]], half: 0.1, z: Math.min(a[2], b[2]), top: Math.max(a[3], b[3]) };
 });
 
+/** Stairs up from a platform to a hall above, which hide the train from beside them */
+const stairs = (p: Pick<Platform, 'flights'>) => (p.flights ?? []).filter((f) => f.open).flatMap(({ p: way, w }) => way.slice(1).map((b, i): Solid => {
+  const a = way[i];
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const [ox, oy] = [(-(b[1] - a[1]) / l) * (w / 2), ((b[0] - a[0]) / l) * (w / 2)];
+  return { p: [[a[0] - ox, a[1] - oy], [b[0] - ox, b[1] - oy], [b[0] + ox, b[1] + oy], [a[0] + ox, a[1] + oy]], z: Math.min(a[2], b[2]) - 0.5, top: Math.max(a[2], b[2]) + 0.2 };
+}));
+
 /** `walls` hide the train from anywhere, `bridges` are what the low camera goes under. */
 const group = (walls: Box[], bridges: Box[], close: Close[] = [], full: Box[] = []): Group => {
   const g: Group = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, walls, bridges, close, full };
@@ -91,7 +99,7 @@ const parted = (walls: Box[], bridges: Box[], close: Close[] = [], full: Box[] =
 };
 const near = (s: Bounds, x: number, y: number, reach: number) => s.x0 <= x + reach && s.x1 >= x - reach && s.y0 <= y + reach && s.y1 >= y - reach;
 
-type Box = { b: Solid; x0: number; x1: number; y0: number; y1: number; bridge: boolean; /** The middle of a piece of tunnel, from one end to the other */ bore?: [x: number, y: number, toX: number, toY: number]; hall?: boolean; open?: boolean; roof?: boolean; /** A roof over a platform */ platform?: boolean };
+type Box = { b: Solid; x0: number; x1: number; y0: number; y1: number; bridge: boolean; /** The middle of a piece of tunnel, from one end to the other */ bore?: [x: number, y: number, toX: number, toY: number]; hall?: boolean; open?: boolean; roof?: boolean; /** A roof over a platform, or stairs up from one */ platform?: boolean };
 
 /** Finds whether buildings or bridges stand between two places. */
 export class Sight {
@@ -154,7 +162,7 @@ export class Sight {
     // A rail bridge carries the tracks, so the chase camera is never under one, nor under the viaduct of another railway beside them.
     this.groups.set(square, parted([
       ...[...buildings, ...spans(decks.filter(railed)), ...lids.flatMap(covered)].map(box(false)),
-      ...roofPieces(platforms).map((b) => ({ ...box(false)(b), platform: true })),
+      ...[...roofPieces(platforms), ...platforms.flatMap(stairs)].map((b) => ({ ...box(false)(b), platform: true })),
     ], [
       ...spans(decks.filter((d) => !railed(d))).map((b) => ({ ...box(true)(b), roof: b.roof })),
       ...piers.map(box(true)),

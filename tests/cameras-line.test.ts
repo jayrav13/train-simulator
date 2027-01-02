@@ -11,9 +11,9 @@ const THROWN = 0.08;
 
 describe.each(REGIONS)('chase camera from further out at the road and foot bridges of $name', ({ id }) => {
   const { file, squares } = readRegion(id);
-  // Buildings, rail bridges and the roofs of tunnels beside the line turn the view in a way of their own, and are slow to search.
+  // Buildings, rail bridges, stairs and the roofs of tunnels beside the line turn the view in a way of their own, and are slow to search.
   const sight = new Sight();
-  for (const s of squares) sight.add({ ...s, buildings: [], lids: [], decks: s.decks.filter((d) => !railed(d)) });
+  for (const s of squares) sight.add({ ...s, buildings: [], lids: [], platforms: s.platforms.map(({ roofs }) => ({ roofs })), decks: s.decks.filter((d) => !railed(d)) });
 
   /** What the camera goes down for, and the corners of what it is made of */
   const things = squares.flatMap((s) => [...s.decks.filter((d) => !railed(d)).flatMap((d) => d.sections), ...s.tunnels.flatMap((t) => t.sections)].flatMap(([a, b, c, d]) => [[a, b], [c, d]]).concat(s.blocks.map(([x, y]) => [x, y])));

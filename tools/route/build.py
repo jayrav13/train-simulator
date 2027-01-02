@@ -53,7 +53,7 @@ ALONG = CONF.get("along", "lat")  # what rises all the way from the first statio
 SQUARE = 1000  # everything beside the track is stored, and loaded, in squares of this size
 QUALITY = 75  # of the aerial photos
 SMALL = 256  # pixels a side of a chunk's photo for the middle distance
-FINE_CELL = 2.5  # grid spacing in chunks the line passes through
+FINE_CELL = 2.5  # grid spacing in chunks the line passes through. For anything steeper cut the land along the edge and put a wall there (#92)
 FINE_REACH = 60.0  # chunks this close to a track are fine
 TURNOUT = 60  # length of the turning side of a switch, to where the tracks run side by side again, m; estimated
 PARKED = 300  # parking bays and cars along streets are drawn this close to the line, m
@@ -1499,7 +1499,8 @@ def main():
         return np.where(shapely.contains_xy(roof, x, y), np.maximum(z, zref[ref_tree.query(p)[1]] + scenery.CROWN + 0.8), z)
 
     def ground(x, y):
-        """The bank, except where a street beside or below the line keeps its own height."""
+        """The bank, except where a street beside or below the line keeps its own height. What stands on finished land asks this or `drawn`, never
+        the elevation data: a ramp was 4 m deep in the ground (#273)."""
         return low_streets(np.column_stack([x, y]), bank(x, y))
 
     # Near terrain, in chunks of 500 m.
@@ -1604,7 +1605,7 @@ def main():
     relations = json.loads((CACHE / "courtyards.json").read_text())["elements"]
     with_courts = around_courtyards(only.keep(relations) if only else relations, found, ways)
     roofed = railways.taken(mouths)
-    added = []  # in the files after all others, whose colours go by their place in the list
+    added = []  # in the files after all others, whose colours go by their place in the list: one put between them changes those of all that follow (#290)
     far, at = tree.query(np.vstack([np.zeros((0, 2)), *(g for _, _, g, *_ in [*found, *with_courts])]))
     of = np.cumsum([len(g) for _, _, g, *_ in [*found, *with_courts]])[:-1]
     for n, ((name, t, g, courts, whole), d, i) in enumerate(zip([*found, *with_courts], np.split(far, of), np.split(at, of))):
@@ -1772,7 +1773,8 @@ def main():
     cells_cut = {(*k, *piece[:2]) for k, (pieces, _) in parted.items() for piece in pieces}
 
     def drawn(x, y):
-        """The ground as the browser draws it: in two triangles between the points of its grid. Squares that a wall runs through are cut exactly."""
+        """The ground as the browser draws it: in two triangles between the points of its grid. Squares that a wall runs through are cut exactly.
+        What stands on a slope asks this, at its edges too: on steep banks it is half a metre below the exact ground (#212)."""
         p = np.column_stack([x, y])
         exact = ground(x, y)
         out = exact.copy()

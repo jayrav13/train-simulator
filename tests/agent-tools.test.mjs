@@ -4,14 +4,15 @@ import { join } from 'node:path';
 import { PerspectiveCamera } from 'three';
 import { expect, it } from 'vitest';
 import { Lost } from '../tools/agents/browser.mjs';
-import { addressOf, again, loaded, sheetOf, shots } from '../tools/agents/camera.mjs';
+import { addressOf, again, isShort, loaded, sheetOf, shots } from '../tools/agents/camera.mjs';
 import { pick } from '../tools/agents/games.mjs';
 import { folderOf, read } from '../tools/agents/health.mjs';
 import { published, verdict } from '../tools/agents/merge.mjs';
 import { level, pointOf, within } from '../tools/agents/pick.mjs';
 import { chainage, every, listed, MILE, MOST, say, stretch, trips } from '../tools/agents/places.mjs';
-import { order } from '../tools/agents/queue.mjs';
+import { order, SOONER, ticketOf } from '../tools/agents/queue.mjs';
 import { lines, reviewOf } from '../tools/agents/review.mjs';
+import { spot, spotPlan, stand } from '../tools/agents/spots.mjs';
 import { keyOf, miles, steps } from '../tools/agents/steps.mjs';
 
 const stations = [
@@ -147,6 +148,58 @@ it('lets the oldest living one use the browser', () => {
   // A ticket of 0 goes first.
   expect(order(['300-5', '0-11', '200-9'], living).next).toBe('0-11');
   expect(order(['.DS_Store'], living)).toEqual({ next: undefined, dead: [] });
+});
+
+it('lets a short run go before rides, but never for long', () => {
+  const next = (...tickets) => order(tickets, () => true).next;
+  const ride = ticketOf(100 * 60_000, 1);
+  // It came after the ride, and goes first
+  expect(next(ride, ticketOf(105 * 60_000, 2, { short: true }))).toMatch(/-2$/);
+  // However many short ones come, none that comes later than `SOONER` passes it
+  expect(next(ride, ...[1, 2, 3].map((n) => ticketOf(100 * 60_000 + SOONER + n, n + 1, { short: true })))).toBe(ride);
+  expect(next(ticketOf(8e12, 3, { short: true }), ticketOf(9e12, 4, { first: true }))).toMatch(/-4$/);
+  // Checkouts with an older queue read the same names
+  expect(ticketOf(9e12, 5, { short: true })).toMatch(/^\d+-5$/);
+});
+
+it('knows a short run by its pictures and by how long it waits', () => {
+  const shots = (n, wait) => ({ shots: Array.from({ length: n }, () => ({ name: 'a', wait })) });
+  expect(isShort(shots(12, 500))).toBe(true);
+  expect(isShort(shots(13, 0))).toBe(false);
+  expect(isShort(shots(2, 40_000))).toBe(false);
+});
+
+it('puts the camera where a place can be seen, from the track or from above', () => {
+  // One track that runs north along x = 0, a point every 5 m, from 0 to 50 km
+  const n = 10_001;
+  const track = { x: new Float64Array(n), y: Float64Array.from({ length: n }, (_, i) => i * 5), z: new Float64Array(n).fill(3) };
+  const south = stations.map((t) => ({ ...t, s: 50_000 - t.mark, mark: 50_100 - t.mark }));
+  // A train stops 100 m past the station's own point, from which lists of roads and trials count.
+  const north = stations.map((t) => ({ ...t, s: t.mark, mark: t.mark + 100 }));
+  const file = { step: 5, tracks: { 1: track }, directions: { north: { track: 1, stations: north, reversed: false }, south: { track: 1, stations: south, reversed: true } } };
+  expect(spot('-21144.2, 10731', file)).toEqual([-21144.2, 10731]);
+  expect(spot('Middle', file)).toEqual([0, 10_000]);
+  expect(spot('Middle south, left', file)).toEqual([0, 10_000]);
+  expect(spot('s=10000', file)).toEqual([0, 10_000]);
+  expect(spot('south 1 mi before Middle', file)).toEqual([0, 11_610]);
+  // The name begins with a direction, and no direction is meant
+  expect(spot('South End', file)).toEqual([0, 100]);
+  expect(() => spot('s=60000', file)).toThrow('past the end');
+  // As far back as the place is beside the track, at least 25 m and at most 80
+  expect(stand([40, 10_000], 'north', file)).toEqual({ eye: [0, 9960, 7], to: [40, 10_000, 3] });
+  expect(stand([40, 10_000], 'south', file).eye).toEqual([0, 10_040, 7]);
+  expect(stand([-5, 10_000], 'north', file).eye[1]).toBe(9975);
+  expect(stand([300, 10_000], 'north', file).eye[1]).toBe(9920);
+  expect(stand([40, 10_000], 'above', file, 50)).toEqual({ eye: [40, 9999, 53], to: [40, 10_000, 3] });
+  expect(spotPlan('new-jersey', file, ['Middle', '40,10000']).shots.map((s) => s.name)).toEqual(['1-north', '1-south', '1-above', '2-north', '2-south', '2-above']);
+  expect(() => spotPlan('new-jersey', file, ['Middle'], ['below'])).toThrow('--from');
+  expect(() => spotPlan('new-jersey', file, Array(13).fill('Middle'), ['above'])).toThrow('12');
+  expect(isShort(spotPlan('new-jersey', file, Array(4).fill('Middle')))).toBe(true);
+  // A place that is known goes by where it is, whatever it was called
+  const known = spotPlan('new-jersey', file, [{ text: '40.2, -74.7', x: 40, y: 10_000 }], ['above'], { from: 7 }).shots[0];
+  expect([known.name, known.label, known.js.includes('[40,9999,93]')]).toEqual(['7-above', '40.2, -74.7, from above', true]);
+  expect(() => spotPlan('new-jersey', file, ['40.2, -74.7'])).toThrow('latitude');
+  for (const high of [NaN, 0, -5]) expect(() => spotPlan('new-jersey', file, ['Middle'], ['above'], { high })).toThrow('--high');
 });
 
 it('knows the address of a port, and names pictures on a sheet safely', () => {

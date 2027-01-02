@@ -288,6 +288,7 @@ def piers(line, at, z, width, tracks, tree, dem, built, bored, avoid=None):
     out = []
     last, v = 0.0, 0.0
     choice = None
+    # Walls go down to the lowest land around a building. Over a tunnel that was down between the tracks (#273): tests/scenery.test.ts looks for it.
     lowest = lambda b: float(np.min(built(*np.array(footprint(b).segmentize(2).exterior.coords).T)))
     while v < at[-1] - 8:
         v += 1.0

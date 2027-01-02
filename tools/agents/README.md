@@ -16,7 +16,7 @@ They look at the game, or do the steps around a pull request that never vary. No
 
 ## One browser at a time, and always silent
 
-All checkouts on a computer share one queue, in the user's cache folder (`train-simulator-agents`), as they share the graphics card with whoever plays. Each run takes a ticket, and the oldest whose process is alive goes next; tickets of dead ones are skipped. `--first` goes before all others. Nobody waits longer than 40 minutes. A camera works for 4 minutes at most, a ride begins no part after 6 if others wait, and so ends its turn after about 8 (10 at most, or 14 if the browser is lost), a game that is played for 30, or 6 after the last step.
+All checkouts on a computer share one queue, in the user's cache folder (`train-simulator-agents`), as they share the graphics card with whoever plays. Each run takes a ticket, and the oldest whose process is alive goes next; tickets of dead ones are skipped. `--first` goes before all others. **A short run of `camera`,** of at most 12 shots that wait no more than a minute in all, counts as if it had come 10 minutes earlier: it goes before rides and games that have waited for less than that, and a ride is never passed by one that came more than 10 minutes after it. Nobody waits longer than 40 minutes. A camera works for 4 minutes at most, a ride begins no part after 6 if others wait, and so ends its turn after about 8 (10 at most, or 14 if the browser is lost), a game that is played for 30, or 6 after the last step.
 
 **If the browser is lost,** because Chrome ended or the page crashed, `camera` and `ride` say so and begin again once by themselves: `ride` with the pictures that are missing, `camera` from the start, as its shots build on each other. It happened to four agents within minutes when the computer was moved (#282), and says nothing about the game. Safari's engine and `play` do not begin again.
 
@@ -34,7 +34,15 @@ npm run camera -- live /tmp/out plan.json --safari   # the published site, in Sa
   "shots": [{ "name": "start" }, { "name": "later", "js": "sim.skip(60); return sim.train.front", "wait": 4000 }] }
 ```
 
-Each `js` is the body of an async function, and what it returns is printed beside the name of the picture. Errors of the page are printed too. `"page": "profile.html"` opens another page than the game. `sheet` puts all pictures on one, so many beside each other, and what `after` returns is kept beside each picture, in `<name>.json` (both Chrome only). The published site has no `sim`. More is at the top of `camera.mjs`.
+**To look at a place** no plan is needed, and no ride. It also reaches what no trip passes:
+
+```sh
+npm run camera -- 5199 /tmp/out --region bay-area --at -21144,10731 --at "0.5 mi before Palo Alto" --from north,above --high 60
+```
+
+`north` and `south` stand 4 m above the nearest main track, as far before the place as that is beside it (25 to 80 m), and look at it; `above` looks straight down from `--high` metres above the rails (90), with north at the top. All three are taken if `--from` is left out, up to 12 pictures in all. Miles count from the station's own point, as in `npm run roads` and a trial; `ride` counts from where trains stop, up to 300 m away. In a tunnel, and beside a building, the first two may see only a wall. `npm run pick` works on these pictures too. `npm run route:try -- <region> --near <place> --pictures <folder>` takes them before and after a change to the map.
+
+Each `js` is the body of an async function, and what it returns is printed beside the name of the picture. A shot runs its `js` first, then waits, then takes the picture; `wait` is in milliseconds, 1500 if left out. Errors of the page are printed too. `"page": "profile.html"` opens another page than the game. `sheet` puts all pictures on one, so many beside each other, and what `after` returns is kept beside each picture, in `<name>.json` (both Chrome only). The published site has no `sim`. More is at the top of `camera.mjs`.
 
 **Safari's engine** is on every Mac, as WebKit belongs to the system: `webkit.swift` opens it without Safari. It needs the Swift compiler of Apple's command line tools, and is compiled once, in a few seconds. WebKit draws nothing for a page it takes for hidden, and its animations then stand still, which once looked like a fault of the limit panel. So the page has a window that is clear and far outside the screen. It is muted twice, as WebKit's own switch for it is not an official one. The game draws one pixel for each of the picture there, also on a sharp screen, and makes way for other programs as in Chrome, as long as WebKit tells the numbers of its processes. It is the engine and not Safari itself: toolbars, settings and a player's own storage are not tested.
 
@@ -64,7 +72,7 @@ Places are written as in `npm run roads` and `npm run route:try`; `after` works 
 npm run pick -- /tmp/out/south-036715-nose.jpg 640,400 700,380,6
 ```
 
-`ride` saves its camera beside each picture (`.json`), so this needs no browser. For each point, in pixels of the full picture, it says what the line of sight meets first in the built map, and where the point is if it is level with the rails, or so many metres above them: x, y, distance, side, and the chainage for both directions. It knows land, streets, buildings, also those over the line, platforms, bridges and their piers. It does not know trees, masts, walls, trains or stations made by hand, and looks through them: give the height for those. The map must be the one in the picture. `ride --pick 640,400` says it at once for every picture.
+`ride` and `camera --at` save their camera beside each picture (`.json`), so this needs no browser. For each point, in pixels of the full picture, it says what the line of sight meets first in the built map, and where the point is if it is level with the rails, or so many metres above them: x, y, distance, side, and the chainage for both directions. It knows land, streets, buildings, also those over the line, platforms, bridges and their piers. It does not know trees, masts, walls, trains or stations made by hand, and looks through them: give the height for those. The map must be the one in the picture. `ride --pick 640,400` says it at once for every picture.
 
 ## play
 

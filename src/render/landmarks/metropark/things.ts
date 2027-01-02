@@ -117,9 +117,11 @@ export function* furniture(site: Site, look: Look): Making {
     const low = way === 'one' ? TOP + 2.33 : TOP + 1.9;
     hang(kit, look, way, NAMES.across[way], wide, [low, low + tall], [way, way], way === 'two');
     const n = NAMES.along[way];
-    for (const d of [-0.9, 0.9]) kit.box(look.plain, [n + d - 0.03, n + d + 0.03], [across(way, 4.1) - 0.03, across(way, 4.1) + 0.03], [TOP + 2.95, under(way, 4.1)], HUE.black);
-    kit.box(look.plain, [n - 1.23, n + 1.23], [across(way, 4.1) - 0.045, across(way, 4.1) + 0.045], [TOP + 2.43, TOP + 2.97], HUE.black);
-    for (const d of [1, -1] as const) kit.wall(look.sheet, [n - 1.2, n + 1.2], across(way, 4.1) + d * 0.058, [TOP + 2.46, TOP + 2.94], d, 0xffffff, uv('across'));
+    const plate = across(way, s.glass - 0.55);
+    for (const d of [-0.78, 0.78]) kit.box(look.plain, [n + d - 0.04, n + d + 0.04], [plate - 0.04, plate + 0.04], [TOP, TOP + 2.2], HUE.black);
+    kit.box(look.plain, [n - 0.78, n + 0.78], [plate - 0.045, plate + 0.045], [TOP + 1.84, TOP + 2.2], HUE.black);
+    round(kit, look.plain, [n - 0.82, plate, TOP + 2.2], [n + 0.82, plate, TOP + 2.2], 0.065, 0xa4a8aa, 10);
+    for (const d of [1, -1] as const) kit.wall(look.sheet, [n - 0.74, n + 0.74], plate + d * 0.058, [TOP + 1.87, TOP + 2.17], d, 0xffffff, uv('across'));
     for (const [u, piece] of SIGNS[way]) {
       const o: Flat = way === 'one' ? [3.2, 5.1] : [2.95, 4.3];
       const h = (o[1] - o[0]) / 4;
@@ -137,7 +139,7 @@ export function* furniture(site: Site, look: Look): Making {
     let n1 = way === 'one' ? 0 : 3;
     walls.forEach(([b, fill], i) => {
       if (fill !== 'plain' || b.u[1] - b.u[0] < 4) return;
-      if (i % 3 === 1) {
+      if (i % 2 || i % 5 === 0) {
         for (const d of [-1.45, 1.45]) {
           const u: Flat = [b.m + d - 0.62, b.m + d + 0.62];
           kit.box(look.plain, [u[0] - 0.05, u[1] + 0.05], [glass + f * 0.05 - 0.03, glass + f * 0.05 + 0.03], [TOP + 1.05, TOP + 2.02], HUE.black);
@@ -197,9 +199,9 @@ function stand(kit: Kit, look: Look, way: Way, u: number, f: 1 | -1) {
 
 /** A dark drum with its light below and a thin red ring, hung from `h` */
 function lamp(kit: Kit, look: Look, u: number, o: number, h: number, out = false) {
-  round(kit, look.plain, [u, o, h - 0.3], [u, o, h - 0.02], 0.16, HUE.steel, 12);
-  round(kit, look.plain, [u, o, h - 0.325], [u, o, h - 0.29], 0.18, HUE.red, 12);
-  disk(kit, out ? look.plain : look.lamp, u, o, h - 0.31, 0.16, out ? 0x6a6b66 : 0xffffff);
+  round(kit, look.plain, [u, o, h - 0.26], [u, o, h - 0.04], 0.25, HUE.steel, 14);
+  for (const d of [0.25, 0.17]) round(kit, look.plain, [u, o, h - d], [u, o, h - d + 0.02], 0.256, HUE.red, 14);
+  disk(kit, out ? look.plain : look.lamp, u, o, h - 0.25, 0.235, out ? 0x6a6b66 : 0xffffff);
 }
 function disk(kit: Kit, m: THREE.Material, u: number, o: number, h: number, r: number, tint: number, up = false) {
   for (let i = 0; i < 12; i++) {
@@ -217,6 +219,6 @@ function post(kit: Kit, look: Look, u: number, o: number) {
   kit.bar(look.plain, [u, o + 0.1, top - 0.06], [u, o - 0.8, top + 0.08], 0.08, HUE.steel);
   kit.bar(look.plain, [u, o, top - 0.6], [u, o - 0.55, top - 0.02], 0.045, HUE.steel);
   lamp(kit, look, u, o - 0.68, top + 0.03);
-  disk(kit, look.plain, u, o - 0.68, top - 0.005, 0.16, HUE.steel, true);
+  disk(kit, look.plain, u, o - 0.68, top - 0.01, 0.25, HUE.steel, true);
 }
 export const lampSpots = () => { const all = [-8]; for (let u = LAMPS.from; u < LAMPS.to; u += LAMPS.every) all.push(u); return all; };

@@ -18,7 +18,7 @@ function drips(c: C, r: () => number, count: number, colour: string, most: numbe
 /** Platforms of pale concrete, 6.1 m by 6.1 m: a joint at each column and one between, gum and old repairs */
 export const paving = () => canvas(512, 512, (c) => {
   const r = random(1971);
-  c.fillStyle = '#b3b2ad'; c.fillRect(0, 0, 512, 512);
+  c.fillStyle = '#a19f99'; c.fillRect(0, 0, 512, 512);
   for (let x = 0; x < 2; x++) { c.fillStyle = `rgba(${x ? '60,58,54' : '255,253,246'},0.05)`; c.fillRect(x * 256, 0, 256, 512); }
   stains(c, r, 22, '84,80,74', 0.14, 24, 90);
   stains(c, r, 12, '214,212,206', 0.2, 20, 80);
@@ -58,6 +58,18 @@ export const seams = () => canvas(128, 128, (c) => {
   }
 });
 
+/** The arched roofs over stairs and bridges: round ribs of red sheet that run up the picture, 1.2 m wide, four to it */
+export const ribs = () => canvas(128, 128, (c) => {
+  const r = random(12);
+  for (let i = 0; i < 4; i++) {
+    const g = c.createLinearGradient(i * 32, 0, i * 32 + 32, 0);
+    for (const [at, tone] of [[0, '#3a1214'], [0.16, '#6d2426'], [0.42, '#a5434a'], [0.58, '#983a40'], [0.86, '#64201f'], [1, '#3a1214']] as const) g.addColorStop(at, tone);
+    c.fillStyle = g; c.fillRect(i * 32, 0, 32, 128);
+  }
+  stains(c, r, 8, '40,20,18', 0.22, 10, 40);
+  stains(c, r, 5, '176,120,112', 0.16, 10, 40);
+});
+
 /** Ribbed metal seen from below, painted pale grey, 1.2 m along the roof: the ribs run up the picture */
 export const deck = () => canvas(128, 128, (c) => {
   const r = random(36);
@@ -73,12 +85,12 @@ export const deck = () => canvas(128, 128, (c) => {
 /** Long thin bricks between brown and grey, 1.6 m wide and 1.28 m high, sixteen courses */
 export const brick = () => canvas(256, 256, (c) => {
   const r = random(1131);
-  c.fillStyle = '#8d867b'; c.fillRect(0, 0, 256, 256);
-  const tones = [[140, 120, 100], [128, 108, 90], [152, 134, 114], [116, 98, 84], [144, 122, 98], [134, 118, 104], [158, 140, 118]];
+  c.fillStyle = '#7f776b'; c.fillRect(0, 0, 256, 256);
+  const tones = [[140, 127, 110], [133, 120, 104], [147, 134, 117], [128, 115, 101], [142, 128, 109], [137, 125, 112], [150, 137, 120]];
   for (let y = 0; y < 16; y++) for (let x = -1; x < 5; x++) {
     const at = x * 51.2 + (y % 2) * 25.6;
     const tone = tones[Math.floor(r() * tones.length)];
-    const n = (r() - 0.5) * 20;
+    const n = (r() - 0.5) * 10;
     c.fillStyle = `rgb(${tone.map((v) => Math.round(v + n)).join()})`;
     for (const dx of at < 0 ? [0, 256] : [0]) c.fillRect(at + dx + 1, y * 16 + 1, 49, 13.6);
   }

@@ -38,6 +38,9 @@ Build, take pictures from every place a player can be, look at them as someone w
 
 For pictures: the train ahead stands at the platform of a terminal, so take it away before a jump there (`sim.world.traffic = null`), or the camera is inside it. A camera placed by hand beyond the end of the route shows black. Saving a file reloads the page: change nothing while a run takes pictures.
 
+- The queue for browsers can take a quarter of an hour. Shapes can be looked at without one: run `make` in Node as `tests/station-clearance.test.ts` does, and draw its triangles with a depth buffer into a picture, which takes a second (#151). Keep the browser for surfaces, signs, light and the ways of the cameras
+- Serve a copy of the checkout for pictures, so that you can go on changing files while a run waits or works
+- `level(u0)` of New Brunswick's `Site` counts from `u0`, not from the station's point
 - Shapes for what is large and near, drawn pictures for what is flat or far
 - A way down to a subway can only go as deep as the land, about 0.8 m below a low platform: dark floor and walls towards its end make it look deep (`ways` in `san-jose-diridon/ground.ts`)
 - Nothing hangs or stands where a column is: ask for the middle between two columns (`free` in `san-jose-diridon/sheds.ts`), rather than write places down

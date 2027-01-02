@@ -10,7 +10,7 @@ export const HUE = {
 };
 
 const PICTURES = {
-  paving: paint.paving, strip: paint.strip, seams: paint.seams, deck: paint.deck, brick: paint.brick, cast: paint.cast, planks: paint.planks, grass: paint.grass,
+  paving: paint.paving, strip: paint.strip, seams: paint.seams, ribs: paint.ribs, deck: paint.deck, brick: paint.brick, cast: paint.cast, planks: paint.planks, grass: paint.grass,
   panes: paint.panes, fins: paint.fins, art: paint.art, mesh: chainLink, sheet,
 };
 
@@ -28,6 +28,7 @@ export function* lookOf() {
     paving: matt({ map: map.paving }),
     strip: matt({ map: map.strip, roughness: 0.8 }),
     seams: matt({ map: map.seams, roughness: 0.5, metalness: 0.15 }),
+    ribs: matt({ map: map.ribs, roughness: 0.55 }),
     deck: matt({ map: map.deck, roughness: 0.7, side: THREE.DoubleSide }),
     brick: matt({ map: map.brick }),
     cast: matt({ map: map.cast }),

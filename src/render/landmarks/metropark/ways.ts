@@ -26,7 +26,7 @@ function vault(kit: Kit, look: Look, a: P, b: P, half: number, high: number, ris
     const [d0, h0] = ring(i, half + 0.16, 0.06);
     const [d1, h1] = ring(i + 1, half + 0.16, 0.06);
     // The ribs run over the arch: the picture goes along the way, its seams across it.
-    kit.quad(look.seams, shift(a, side, d0, h0), shift(b, side, d0, h0), shift(b, side, d1, h1), shift(a, side, d1, h1), 0xffffff, [0, i / 4, long / 0.9, (i + 1) / 4]);
+    kit.quad(look.ribs, shift(a, side, d0, h0), shift(b, side, d0, h0), shift(b, side, d1, h1), shift(a, side, d1, h1), 0xffffff, [0, i / 4, Math.max(Math.round((long / 1.2) * 4), 1) / 4, (i + 1) / 4]);
     const [e0, g0] = ring(i, half + 0.1, 0);
     const [e1, g1] = ring(i + 1, half + 0.1, 0);
     kit.quad(look.plain, shift(b, side, e0, g0), shift(a, side, e0, g0), shift(a, side, e1, g1), shift(b, side, e1, g1), 0xbfc0bc);

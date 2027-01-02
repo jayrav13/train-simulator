@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { random } from '../../textures';
 import type { Making } from '../../geometry';
-import { Kit, meshes, type P } from '../san-francisco/kit';
+import { Kit, meshes, round, type P } from '../san-francisco/kit';
 import { HUE, type Look } from './look';
 import { FLOOR, FOOT, GARAGES, HOUSE, JOINS, OFFICE, PARAPET, ROCKS, STAIRS, type Flat, type Garage } from './plan';
 import { uv } from './sheet';
@@ -116,6 +116,9 @@ export function* house(site: Site, look: Look): Making {
   for (const a of s.u) for (const b of s.o) kit.box(look.plain, [a - 0.1, a + 0.1], [b - 0.1, b + 0.1], [FOOT - 0.5, -2.9], HUE.steel);
   hat(kit, look, s.u, s.o, -2.9, 0.7);
   for (const [u0, h] of [[-5, -3.9], [38, -3.4], [76.6, -3.2]] as Flat[]) { const v: Flat = [u0, u0 + 3.4]; for (const a of v) for (const b of [-26.2, -24.6]) kit.box(look.plain, [a - 0.06, a + 0.06], [b - 0.06, b + 0.06], [FOOT - 0.9, h], HUE.steel); hat(kit, look, v, [-26.4, -24.4], h, 0.35); }
+  // Yellow posts keep cars off the pavement, and round white lamps stand along it.
+  for (let x = 92; x < 134; x += 3.1) { round(kit, look.plain, [x, -34.6, FOOT - 0.3], [x, -34.6, FOOT + 1.05], 0.085, HUE.bollard, 8); round(kit, look.plain, [x, -34.6, FOOT + 1.05], [x, -34.6, FOOT + 1.09], 0.06, HUE.bollard, 8); }
+  for (const x of [24, 58, 90, 144, 176]) { round(kit, look.plain, [x, -27.4, FOOT - 0.6], [x, -27.4, FOOT + 3.5], 0.06, HUE.steel, 8); round(kit, look.plain, [x, -27.4, FOOT + 3.5], [x, -27.4, FOOT + 3.9], 0.19, HUE.white, 10); round(kit, look.plain, [x, -27.4, FOOT + 3.9], [x, -27.4, FOOT + 4.05], 0.1, HUE.white, 10); }
   yield;
   yield* meshes(kit, 'Metropark house', [look.sheet]);
 }
@@ -133,11 +136,11 @@ function hat(kit: Kit, look: Look, u: Flat, o: Flat, h: number, rise: number) {
 export function* rocks(site: Site, look: Look, ground: (x: number, y: number) => number | null): Making {
   const r = random(84);
   const where: [THREE.Matrix4, THREE.Color][] = [];
-  for (let n = 0; n < 190; n++) {
+  for (let n = 0; n < 430; n++) {
     const [u, o] = [ROCKS.u[0] + r() * (ROCKS.u[1] - ROCKS.u[0]), ROCKS.o[0] + r() * (ROCKS.o[1] - ROCKS.o[0])];
-    const size = 0.35 + r() ** 2 * 0.75;
+    const size = 0.24 + r() ** 2 * 0.42;
     const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(r() * 3, r() * 6, r() * 3));
-    const light = 0.34 + r() * 0.26;
+    const light = 0.13 + r() * 0.15;
     const [x, y] = site.flat(u, o);
     const h = ground(x, y);
     if (h === null || STAIRS.some((s) => Math.abs(u - s.u) < s.half + 0.9)) continue;

@@ -39,6 +39,18 @@ def grid(z, step=HEIGHT):
     return first, planes(fold(d))
 
 
+def read_ground(data, sizes):
+    """The heights of the chunks in the file of a square, in metres, as `grid` stored them. `sizes` says how many points a side each has."""
+    head = 4 + int(np.frombuffer(data, "<u4", 1)[0])
+    out = {}
+    for i, j, first in json.loads(data[4:head])["ground"]:
+        n = sizes[i, j]
+        v = np.frombuffer(data, np.uint8, 2 * n * n, head).reshape(2, -1).T.copy().view("<u2")[:, 0].astype(np.int64)
+        out[i, j] = (((v >> 1) ^ -(v & 1)).reshape(n, n).cumsum(0).cumsum(1) + first) * HEIGHT
+        head += 2 * n * n
+    return out
+
+
 def trees(plants, x0, y0):
     """Rows of x, y, ground height, tree height and color. Trunks stand on half metres."""
     x, y, z, h, c = plants.T

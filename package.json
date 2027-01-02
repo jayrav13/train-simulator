@@ -15,6 +15,7 @@
     "test": "vitest run",
     "route": "uv run --project tools/route python tools/route/build.py",
     "route:try": "node tools/route/try.mjs",
+    "route:probe": "uv run --project tools/route python tools/route/probe.py",
     "route:map": "uv run --project tools/route python tools/route/linemap.py",
     "route:upload": "node tools/publish/routes.mjs upload",
     "route:download": "node tools/publish/routes.mjs download",

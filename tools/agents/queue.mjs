@@ -1,11 +1,12 @@
 // One browser at a time for all checkouts on this computer, as they share its graphics card with whoever plays.
 // Each that waits has a ticket, a file named by when it came and by its process. The oldest that is still alive goes next.
 // A short run counts as if it had come `SOONER`: it goes before rides and games that came up to so long before it, and no longer one waits than that.
-// A game that is played stands still between two steps, and draws nothing then. Meanwhile one other run may open a browser beside it, and the next step
-// of the game waits for that. Measured for #282: neither changes the other's pictures, frame times or loading, but each game holds 3.3 GB.
+// A game that is played stands still between two steps, and draws nothing then. Meanwhile one other run may open a browser beside it: of those that
+// say they can, the one that would go next. The next step of the game waits for it. Measured for #282: pictures and the game stay the same, but loading
+// takes a little longer, so whoever measures anything does not say it can. Each browser holds 3.3 GB, so small computers take turns only.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, totalmem } from 'node:os';
 import { join } from 'node:path';
 
 /** In the user's folder for such things, so that every checkout finds the same one */
@@ -14,6 +15,8 @@ const TICKETS = join(FOLDER, 'queue');
 const LOCK = join(FOLDER, 'lock');
 /** Written by the game that holds the lock while it stands still, and by the one run that works beside it */
 const [STANDS, BESIDE] = [join(FOLDER, 'stands'), join(FOLDER, 'beside')];
+/** Two browsers at once need a computer with more memory than this, bytes */
+const ROOM = 24 * 2 ** 30;
 /** Nobody waits longer than this, ms */
 const PATIENCE = 40 * 60_000;
 /** How much earlier a short run counts as having come, ms. A long one is passed only by the short ones that come within this time after it, so that it always gets its turn. */
@@ -39,7 +42,7 @@ export const waiting = () => {
 };
 
 /** How long each script may keep the browser, minutes */
-const MOST = { camera: 4, ride: 14, play: 38 };
+const MOST = { camera: 4, ride: 14, play: 40 };
 /** The scripts that hold or want the browser, oldest first, with the minutes they have had it: how long the last of them leaves the next one waiting at most */
 export const longest = (scripts) => Math.min(Math.ceil(scripts.reduce((sum, { script, had = 0 }) => sum + Math.max((MOST[script] ?? 14) - had, 1), 0)), PATIENCE / 60_000);
 
@@ -50,21 +53,20 @@ const pidIn = (file) => { try { return Number(readFileSync(file, 'utf8')); } cat
 const held = (file) => { const pid = pidIn(file); return !Number.isNaN(pid) && alive(pid) && fresh(file); };
 /** Whether the browser belongs to a game that stands still now */
 const standing = () => { const pid = pidIn(STANDS); return pid > 0 && pid === pidIn(LOCK) && held(LOCK); };
-/** Waits until nobody works beside whoever has the lock. Only that one may call it, and so clears up what a killed run left. */
-async function alone() {
-  while (held(BESIDE)) await sleep(200);
-  gone(BESIDE);
+/** Waits until nobody works beside whoever has the lock, or until that time. Says whether nobody does. */
+async function alone(until = Infinity) {
+  while (held(BESIDE)) { if (Date.now() >= until) return false; await sleep(200); }
+  return true;
 }
 
 /** For a game that holds the turn: it stands still, and another one may work beside it. */
 export function stand() {
-  if (!held(BESIDE)) gone(BESIDE);
   writeFileSync(STANDS, String(process.pid));
 }
-/** It goes on, as soon as nobody works beside it. First it says so, then it looks: whoever comes beside it does both the other way round. */
-export async function wake() {
+/** It wants to go on, and may if this gives true: nobody works beside it. After that time it gives up, but nobody new comes either. First it says so, then it looks: whoever comes beside it does both the other way round. */
+export async function wake(until) {
   gone(STANDS);
-  await alone();
+  return alone(until);
 }
 
 const scriptOf = (pid) => { try { return /(\w+)\.mjs/.exec(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }))?.[1] ?? 'another program'; } catch { return ''; } };
@@ -80,13 +82,15 @@ export function before(pid) {
 export const ticketOf = (now, pid, { first = false, short = false } = {}) => `${first ? 0 : now - (short ? SOONER : 0)}-${pid}`;
 
 /**
- * Waits for its turn. It lasts until this process ends, or until the function it gives is called. `beside`: it may also work beside a game that stands.
+ * Waits for its turn. It lasts until this process ends, or until the function it gives is called. `beside`: it can also work beside a game that stands.
  * Then the `wanted` of that function says whether the game waits to go on.
  */
-export async function turn({ first = false, short = false, beside = false, say = console.error } = {}) {
+export async function turn({ first = false, short = false, beside = false, memory = totalmem(), say = console.error } = {}) {
   const ticket = ticketOf(Date.now(), process.pid, { first, short });
   waiting();
-  writeFileSync(join(TICKETS, ticket), '');
+  // What is in it is read by nobody with an older queue.
+  const able = beside && memory > ROOM;
+  writeFileSync(join(TICKETS, ticket), able ? 'beside' : '');
   const leave = () => {
     process.off('exit', leave);
     gone(join(TICKETS, ticket));
@@ -97,7 +101,8 @@ export async function turn({ first = false, short = false, beside = false, say =
   const until = Date.now() + PATIENCE;
   for (let told = false; Date.now() < until; await sleep(400)) {
     const names = waiting();
-    const { next, dead } = order(names, (pid) => alive(pid) && names.some((n) => n.endsWith(`-${pid}`) && fresh(join(TICKETS, n))));
+    const living = (pid) => alive(pid) && names.some((n) => n.endsWith(`-${pid}`) && fresh(join(TICKETS, n)));
+    const { next, dead } = order(names, living);
     for (const name of dead) gone(join(TICKETS, name));
     if (next === ticket) {
       let mine = true;
@@ -109,7 +114,9 @@ export async function turn({ first = false, short = false, beside = false, say =
       try { who = Number(readFileSync(LOCK, 'utf8')); } catch { continue; }
       if (!alive(who) || !fresh(LOCK)) gone(LOCK);
     }
-    if (beside && standing()) {
+    if (able && standing() && order(names.filter((n) => { try { return readFileSync(join(TICKETS, n), 'utf8') === 'beside'; } catch { return false; } }), living).next === ticket) {
+      // Whoever was here before has no living ticket any more.
+      if (!held(BESIDE)) gone(BESIDE);
       try {
         writeFileSync(BESIDE, String(process.pid), { flag: 'wx' });
         if (standing()) { leave.wanted = () => !standing(); return leave; }

@@ -66,12 +66,12 @@ export function reading(now, what) {
 export class Heard {
   all = [];
 
-  /** `messages` are all that stand there after so many seconds. What comes back after more than a second is said again. */
+  /** `messages` are all that stand there after so many seconds. What comes back after more than a second is said again, unless nobody looked meanwhile. */
   note(messages, at, where) {
     for (const text of messages) {
       const plain = text.replace(/[\d.:]+/g, '#');
       const same = this.all.findLast((m) => m.plain === plain);
-      if (same && at - same.last <= 1) Object.assign(same, { last: at, now: text });
+      if (same && (same.last === this.now || at - same.last <= 1)) Object.assign(same, { last: at, now: text });
       else this.all.push({ plain, text, now: text, at, where, last: at });
     }
     this.now = at;

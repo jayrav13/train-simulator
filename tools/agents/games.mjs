@@ -15,29 +15,40 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const socketOf = (pid) => join(GAMES, `${pid}.sock`);
 /** A game belongs to the checkout that its tool is in, from whichever folder that is called */
 export const HOME = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '');
-/** Why the last game of a checkout ended, if not by `stop`. Kept until its next one. */
-const lastWords = (folder) => join(GAMES, `ended-${folder.replace(/[^\w]/g, '-')}.txt`);
+/** Why the last game of a checkout ended, if not by `stop`, with its number, whether it was open, and whether anybody was told. Kept until its next one. */
+const lastWords = (folder) => join(GAMES, `ended-${folder.replace(/[^\w]/g, '-')}.json`);
 const fileOf = (pid) => join(GAMES, `${pid}.json`);
 const forget = (pid) => { for (const f of [fileOf(pid), socketOf(pid)]) rmSync(f, { force: true }); };
 /** Numbers of processes are given out again, so a living one must also be a game. */
 const plays = (pid) => { try { return alive(pid) && /play\.mjs serve/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' })); } catch { return false; } };
 
-/** Written by the process of a game about itself. `open` is false while it waits or loads. */
-export function enter(open, out) {
+/** Written by the process of a game about itself: `open`, which is false while it waits or loads, and what it was started with */
+export function enter(about) {
   mkdirSync(GAMES, { recursive: true });
-  writeFileSync(fileOf(process.pid), JSON.stringify({ pid: process.pid, folder: HOME, open, out }));
+  writeFileSync(fileOf(process.pid), JSON.stringify({ pid: process.pid, folder: HOME, ...about }));
 }
 export const leave = () => forget(process.pid);
 
 /** Said by a game that ends, for whoever calls it next */
-export const farewell = (why) => writeFileSync(lastWords(HOME), why);
-export const ended = (folder = HOME) => { try { return readFileSync(lastWords(folder), 'utf8'); } catch { return ''; } };
+export const farewell = (why, open) => writeFileSync(lastWords(HOME), JSON.stringify({ pid: process.pid, folder: HOME, why, open, told: false }));
+/** Of the games that ended, the one with this number, or else the last of this checkout. Whoever asks is taken to tell it. */
+export function ended(number) {
+  mkdirSync(GAMES, { recursive: true });
+  for (const f of readdirSync(GAMES).filter((n) => /^ended-.*json$/.test(n))) {
+    try {
+      const last = JSON.parse(readFileSync(join(GAMES, f), 'utf8'));
+      if (number === undefined ? last.folder !== HOME : last.pid !== Number(number)) continue;
+      writeFileSync(join(GAMES, f), JSON.stringify({ ...last, told: true }));
+      return last;
+    } catch { /* being written */ }
+  }
+}
 export const anew = () => rmSync(lastWords(HOME), { force: true });
 
 /** All games there are. What is left of ended ones is cleared away. */
 export function games() {
   mkdirSync(GAMES, { recursive: true });
-  return readdirSync(GAMES).filter((f) => f.endsWith('.json')).flatMap((f) => {
+  return readdirSync(GAMES).filter((f) => /^\d+\.json$/.test(f)).flatMap((f) => {
     const pid = parseInt(f);
     if (!plays(pid)) { forget(pid); return []; }
     try { return [JSON.parse(readFileSync(join(GAMES, f), 'utf8'))]; } catch { return []; }
@@ -48,7 +59,7 @@ export function games() {
 export function pick(all, folder, number, why = '') {
   if (number !== undefined) {
     const game = all.find((g) => g.pid === Number(number));
-    if (!game) throw new Error(`there is no game ${number}. It may have ended by itself: begin again with npm run play -- start`);
+    if (!game) throw new Error(why || `there is no game ${number}: begin again with npm run play -- start`);
     return game;
   }
   const own = all.filter((g) => g.folder === folder);

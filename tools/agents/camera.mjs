@@ -7,6 +7,7 @@
 //     "shots": [{ "name": "start", "js": "JavaScript, may wait and return something", "wait": 1500 }],
 //     "after": "JavaScript, run after each picture",                           what it returns goes into a file beside the picture, as `after` in <name>.json
 //     "strict": true,                                                          each shot stands for itself: no picture if its js fails, and after a lost browser only the rest is taken
+//     "alone": true,                                                           never beside a game that is played: for whatever measures frame times or loading
 //     "sheet": 3 }                                                             also all of them on one picture, so many beside each other
 // If the browser is lost, it begins again once by itself, and says so.
 // --safari takes them in Safari's engine, on a Mac. --first goes before all that wait.
@@ -152,12 +153,15 @@ export async function again(work, say, before = () => {}) {
 /** Whether it goes before rides and games: few shots, and no long waits among them */
 export const isShort = ({ shots }) => shots.length <= SHORT && shots.reduce((sum, { wait = 1500 }) => sum + wait, 0) <= 60_000;
 
-/** Waits for its turn, takes the pictures of a plan and lets the next one go. Fails if that takes too long. Those taken in Chrome go into `taken`. With `held` the turn is the caller's. */
-export async function shoot({ address, plan, out, safari = false, first = false, held = false, say = console.log, taken = [] }) {
+/** Whether a plan may be done beside a game that stands still: not if it measures something, whether it says so or only looks like it */
+export const mayShare = (plan) => !plan.alone && !/measure|reload|performance|Date\.now|requestAnimationFrame|readPixels/.test(JSON.stringify(plan));
+
+/** Waits for its turn, takes the pictures of a plan and lets the next one go. Fails if that takes too long. Those taken in Chrome go into `taken`. With `held` the turn is the caller's. `beside`: it can work beside a game that stands still. */
+export async function shoot({ address, plan, out, safari = false, first = false, held = false, beside = false, say = console.log, taken = [] }) {
   mkdirSync(out, { recursive: true });
   for (const { name } of plan.shots) if (!/^[\w.-]+$/.test(name)) throw new Error(`${name}: letters, digits, dots and dashes only, as it names a file`);
   const url = `${addressOf(address, plan.page)}${plan.query ? `?${plan.query}` : ''}`;
-  const leave = held ? () => {} : await turn({ first, short: isShort(plan), beside: !safari });
+  const leave = held ? () => {} : await turn({ first, short: isShort(plan), beside });
   // Shots that build on each other are all taken again.
   const failed = new Set();
   const anew = () => { failed.clear(); if (!plan.strict) taken.length = 0; };
@@ -189,7 +193,7 @@ if (started(import.meta.url)) {
   try {
     const { lineOf, spotPlan } = places.length ? await import('./spots.mjs') : {};
     const plan = places.length ? spotPlan(region, await lineOf(region), places, options.from?.split(','), { high: 'high' in options ? Number(options.high) : undefined }) : JSON.parse(readFileSync(file, 'utf8'));
-    await shoot({ address, out, plan, safari, first });
+    await shoot({ address, out, plan, safari, first, beside: !safari && (places.length > 0 || mayShare(plan)) });
   } catch (e) { console.error(`failed: ${e.message}`); process.exitCode = 1; }
   // Nothing may keep it alive after its work.
   process.exit();

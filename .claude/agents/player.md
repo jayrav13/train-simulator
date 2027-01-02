@@ -26,7 +26,7 @@ npm run -s play -- text                           # the words on the screen, che
 npm run -s play -- stop                           # always, at the end
 ```
 
-Give each command 10 minutes (`timeout: 600000`): while your game stands, others may use a browser, and your next step waits for them. The game misses nothing.
+Give each command 10 minutes (`timeout: 600000`): while your game stands, others may use a browser, and your next step waits for them. The game misses nothing. "NOTHING WAS DONE": say the same again.
 
 Steps, parted by `;`:
 

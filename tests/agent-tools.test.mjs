@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { PerspectiveCamera } from 'three';
 import { expect, it } from 'vitest';
 import { Lost } from '../tools/agents/browser.mjs';
-import { addressOf, again, isShort, loaded, sheetOf, shots } from '../tools/agents/camera.mjs';
+import { addressOf, again, isShort, loaded, mayShare, sheetOf, shots } from '../tools/agents/camera.mjs';
 import { pick } from '../tools/agents/games.mjs';
 import { folderOf, read } from '../tools/agents/health.mjs';
 import { published, verdict } from '../tools/agents/merge.mjs';
@@ -169,6 +169,13 @@ it('knows a short run by its pictures and by how long it waits', () => {
   expect(isShort(shots(2, 40_000))).toBe(false);
 });
 
+it('keeps a plan that measures something away from a game', () => {
+  const plan = (js, more) => ({ shots: [{ name: 'a', js }], ...more });
+  expect(mayShare(plan('sim.skip(60)'))).toBe(true);
+  expect(mayShare(plan('sim.skip(60)', { alone: true }))).toBe(false);
+  for (const js of ['return sim.measure()', 'await sim.reload()', 'const t = performance.now()']) expect(mayShare(plan(js))).toBe(false);
+});
+
 it('puts the camera where a place can be seen, from the track or from above', () => {
   // One track that runs north along x = 0, a point every 5 m, from 0 to 50 km
   const n = 10_001;
@@ -311,6 +318,9 @@ it('says when and where the screen said something, and for how long', () => {
   // Gone for longer than a moment, it is said again.
   heard.note(['Brake to 80%'], 4, '');
   expect(heard.lines()).toEqual(['  0.5 s, 0.8 mi to Hamilton: Brake to 40% … Brake to 70% (for 0.5 s)', '  4.0 s: Brake to 80% (still there)']);
+  // Nobody looked while a click was loading something, so it was there all the time.
+  heard.note(['Brake to 80%'], 9, '');
+  expect(heard.lines()).toHaveLength(2);
 });
 
 it('says how long the wait for the browser can be', () => {
@@ -330,4 +340,5 @@ it('takes only a game of this checkout for its own', () => {
   expect(pick([mine, waits], '/a', '6')).toBe(waits);
   expect(pick([theirs], '/a', '7')).toBe(theirs);
   expect(() => pick([mine], '/a', '8')).toThrow('no game 8');
+  expect(() => pick([mine], '/a', '8', 'its browser was lost')).toThrow('its browser was lost');
 });

@@ -1,8 +1,8 @@
 // npm run route:try -- <region> [--near <place> …] [--pictures <folder>]
 // Looks at a trial build (trial.py), which it makes first if places are named: runs the tests that look at the built land on it, and
 // `npm run roads` on the last full build and on the trial, and says what got better and worse, place by place, and which numbers
-// of tests/roads-known.json would rise. --pictures shows the places before and after, from above and from the track: those that are named, and then
-// what changed most, 6 in all. That waits for the browser, and all else does not.
+// of tests/roads-known.json would rise. --pictures shows the places before and after, from above and from the track: all that are named, and
+// what changed most, up to 6 in all. That waits for the browser, and all else does not.
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { version } from '../publish/routes.mjs';
@@ -99,7 +99,7 @@ if (all.length > own.length) console.log(`\n${all.length - own.length} more fail
 if (folder) {
   const { pictures } = await import('./pictures.mjs');
   const seen = worthSeeing(places.map((p, i) => [p, ...at[i]]), better, worse);
-  console.log(`\nPictures of ${seen.join('; ')}, before and after:`);
+  console.log(`\nPictures of ${seen.map((p) => p.text).join('; ')}, before and after:`);
   try { await pictures(region, seen, folder); } catch (e) { console.log(`There are not all pictures: ${e.message}`); process.exitCode = 1; }
 }
 console.log('\nA trial shows nothing of what the change does elsewhere: a full build stays the last step.');

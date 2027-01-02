@@ -10,8 +10,8 @@ export const VIEWS = ['north', 'south', 'above'];
 const [EYE, BEFORE] = [4, 25];
 /** From so high above the rails, for a picture about as many metres wide, m */
 const HIGH = 90;
-/** Pictures in one go, so that it stays a short one */
-const MOST = 24;
+/** Pictures in one go, so that it is a short one for the queue (`isShort` in camera.mjs) */
+export const MOST = 12;
 
 /** The line as built: the game's own reader, made into plain JavaScript. The pictures come from the server, so both must be of one checkout. */
 export async function lineOf(region) {
@@ -22,7 +22,8 @@ export async function lineOf(region) {
   return readRoute(readFileSync(`public/route/${region}/route.bin`));
 }
 
-/** Where a place is, x and y: "37947,40834", or as in `ride`. Miles count in the direction that is named in it, north without one, and a chainage is northbound. */
+/** Where a place is, x and y: "37947,40834", or as in `npm run roads` and a trial. Miles count in the direction that is named in it, north without one, and a
+ *  chainage is northbound. They count from the station's own point, as they do there, and not from where a train stops, as in `ride`: that can be 300 m away. */
 export function spot(text, file) {
   const pair = /^\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*$/.exec(text);
   if (pair) return [Number(pair[1]), Number(pair[2])];
@@ -30,7 +31,7 @@ export function spot(text, file) {
   const way = /^south \d|[\s,]south(,|$)/i.test(text.trim()) ? 'south' : 'north';
   const { track, stations, reversed } = file.directions[way];
   const { x, y } = file.paths?.[way] ?? file.tracks[track];
-  const s = chainage(text, stations) / file.step;
+  const s = chainage(text, stations.map((t) => ({ ...t, mark: t.s }))) / file.step;
   const i = Math.round(reversed ? x.length - 1 - s : s);
   if (!(i >= 0 && i < x.length)) throw new Error(`"${text}" is past the end of the track: give x, y`);
   return [x[i], y[i]];
@@ -76,17 +77,27 @@ const after = (region) => `
   c.updateMatrixWorld();
   return { region: '${region}', direction: 'north', x, y, rail, eye: [c.position.x, -c.position.z, c.position.y], back: c.matrixWorld.clone().multiply(c.projectionMatrixInverse).elements.slice() };`;
 
-/** A plan for camera.mjs: each place from each side that is asked for */
-export function spotPlan(region, file, places, views = VIEWS, { high, size = [1000, 750] } = {}) {
+/** Whether two numbers are a latitude and longitude of the region, which a trial takes as such */
+const onGlobe = (region, text) => {
+  const [, a, b] = /^\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*$/.exec(text) ?? [];
+  const [south, west, north, east] = JSON.parse(readFileSync(`data/${region}/region.json`, 'utf8')).bbox;
+  return a >= south && a <= north && b >= west && b <= east;
+};
+
+/** A plan for camera.mjs: each place from each side that is asked for. A place is a text, or `{ text, x, y }` where it is known already. The first has the number `from`. */
+export function spotPlan(region, file, places, views = VIEWS, { high, size = [1000, 750], from = 1 } = {}) {
+  if (high !== undefined && !(high > 0 && high < Infinity)) throw new Error('--high is a number of metres above the rails, such as 90');
   if (views.some((v) => !VIEWS.includes(v))) throw new Error(`--from ${VIEWS.join(', ')}, not "${views}"`);
   if (!places.length || places.length * views.length > MOST) throw new Error(`From 1 to ${MOST} pictures in one go, not ${places.length * views.length}`);
   const { stations } = file.directions.north;
   return {
     query: `region=${region}&from=${stations[0].id}&to=${stations[1].id}&pattern=express`, size, strict: true, sheet: Math.max(views.length, 2), most: views.length * 4, after: after(region),
     before: `const look = document.createElement('style'); look.textContent = 'body * { visibility: hidden !important } #view, #view * { visibility: visible !important }'; document.head.append(look);`,
-    shots: places.flatMap((text, n) => views.map((view) => {
-      const at = spot(text, file);
-      return { name: `${n + 1}-${view}`, label: `${text}, ${view === 'above' ? 'from above' : `going ${view}`}`, js: js(stand(at, view, file, high)), wait: 500 };
+    shots: places.flatMap((place, n) => views.map((view) => {
+      const { text, x, y } = typeof place === 'string' ? { text: place } : place;
+      if (x === undefined && onGlobe(region, text)) throw new Error(`"${text}" looks like latitude and longitude: give x, y as \`npm run roads\` prints them`);
+      const at = x === undefined ? spot(text, file) : [x, y];
+      return { name: `${n + from}-${view}`, label: `${text}, ${view === 'above' ? 'from above' : `going ${view}`}`, js: js(stand(at, view, file, high)), wait: 500 };
     })),
   };
 }

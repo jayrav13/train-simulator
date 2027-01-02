@@ -191,7 +191,8 @@ describe.each(REGIONS)('$name', ({ id }) => {
         for (let w = 0.5; w < chunk; w += 2.5) {
           const [x, y] = dx ? [(kx + 1) * chunk, ky * chunk + w] : [kx * chunk + w, (ky + 1) * chunk];
           const gap = Math.abs(ground(x, y) - ground(x - dx * 1e-6, y - dy * 1e-6));
-          if (!(gap <= worst)) [worst, where] = [gap, `${x.toFixed(0)}, ${y.toFixed(0)}`];
+          // A height that is missing is the worst, and stays it.
+          if (!Number.isNaN(worst) && !(gap <= worst)) [worst, where] = [gap, `${x.toFixed(0)}, ${y.toFixed(0)}`];
         }
         // `npm run route:try` reads this, to tell gaps at the edge of a trial from others.
         if (!(worst < 0.001)) gaps.push(`between ${kx}_${ky} and ${kx + dx}_${ky + dy} at ${where}: ${worst.toFixed(2)} m`);

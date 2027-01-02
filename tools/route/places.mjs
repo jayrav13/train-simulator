@@ -54,14 +54,14 @@ export function elsewhere(test, region, networks) {
 /** One of those places in two lines */
 export const tell = (p) => `  ${p.from.toFixed(0).padStart(3)} -> ${p.to.toFixed(0).padStart(3)}  ${p.what.join(', ')}\n              north ${p.north}; south ${p.south} (${p.x}, ${p.y}), ${p.away} m away${p.seen ? '' : ', not seen from a train'}`;
 
-/** Places to take pictures of: those that were named, and then the ones that changed most, where no other is close by. `named` are [text, x, y]. */
+/** Places to take pictures of: all that were named, and then the ones that changed most, where no other is close by, up to `most` in all. `named` are [text, x, y]. */
 export function worthSeeing(named, better, worse, most = 6) {
   const out = [];
-  const add = (text, x, y) => { if (out.length < most && !out.some((o) => Math.hypot(o.x - x, o.y - y) < 60)) out.push({ text, x, y }); };
-  for (const n of named) add(...n);
+  const add = (text, x, y) => { if (!out.some((o) => Math.hypot(o.x - x, o.y - y) < 60)) out.push({ text, x, y }); };
+  for (const [text, x, y] of named) out.push({ text, x, y });
   // What got worse first, as nobody was sent there
-  for (let i = 0; i < Math.max(better.length, worse.length); i++) for (const list of [worse, better]) if (list[i]) add(`${list[i].x},${list[i].y}`, list[i].x, list[i].y);
-  return out.map((o) => o.text);
+  for (let i = 0; i < Math.max(better.length, worse.length); i++) for (const list of [worse, better]) if (list[i] && out.length < most) add(`${list[i].x},${list[i].y}`, list[i].x, list[i].y);
+  return out;
 }
 
 /** Kinds of which there are more spots than tests/roads-known.json allows, each with both numbers */

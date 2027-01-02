@@ -188,7 +188,7 @@ if (started(import.meta.url)) {
   }
   try {
     const { lineOf, spotPlan } = places.length ? await import('./spots.mjs') : {};
-    const plan = places.length ? spotPlan(region, await lineOf(region), places, options.from?.split(','), { high: options.high && Number(options.high) }) : JSON.parse(readFileSync(file, 'utf8'));
+    const plan = places.length ? spotPlan(region, await lineOf(region), places, options.from?.split(','), { high: 'high' in options ? Number(options.high) : undefined }) : JSON.parse(readFileSync(file, 'utf8'));
     await shoot({ address, out, plan, safari, first });
   } catch (e) { console.error(`failed: ${e.message}`); process.exitCode = 1; }
   // Nothing may keep it alive after its work.

@@ -1,19 +1,23 @@
 // npm run route:compare [-- <before> [<after>]] [--region <region> …] [--all]
 // Compares two full builds, as tables for a pull request: sizes, what a returning player loads again, photos and far land by their content, and
 // places with better and worse roads. Each build is a commit or branch, whose data/published.json names it, or a folder with the regions in it.
-// Without them it compares what `origin/main` uses with public/route. Uploaded builds are fetched once, into .cache/builds. --all lists every place.
+// Without them it compares what `origin/main` uses with public/route. Uploaded builds are fetched into .cache/builds, where the last two of each region stay. --all lists every place.
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import { started } from '../agents/camera.mjs';
+import { alive } from '../agents/queue.mjs';
 import { fetchBuild, filesOf, regions, version } from '../publish/routes.mjs';
 import { changes, rises, tell } from './places.mjs';
 
 const BUILT = 'public/route';
+const FETCHED = '.cache/builds';
+/** So many fetched builds of each region are kept, the last used ones */
+const KEPT = 2;
 /** Places that are listed of each kind, if not all */
 const LISTED = 12;
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
@@ -26,10 +30,25 @@ function folderOf(build, region) {
   const v = list[region];
   if (!v) return null;
   if (existsSync(join(BUILT, region)) && version(region) === v) return BUILT;
-  const folder = `.cache/builds/${v}`;
+  const folder = join(FETCHED, v);
   // Checked when it was fetched, and put there as a whole only then
   if (!existsSync(join(folder, region, 'route.bin'))) console.error(`fetched ${fetchBuild(region, v, folder)}`);
+  utimesSync(folder, new Date(), new Date());
   return folder;
+}
+
+/** Removes fetched builds but for the last used ones of each region, and what a fetch that was cut off left. Only what looks as `folderOf` leaves it: a version, with one region in it. */
+export function clear(folder, known, alive) {
+  const gone = [], old = [];
+  for (const f of existsSync(folder) ? readdirSync(folder, { withFileTypes: true }) : []) {
+    const name = /^[0-9a-f]{16}(?:\.part-(\d+))?$/.exec(f.name), part = name?.[1];
+    if (!f.isDirectory() || !name) continue;
+    const path = join(folder, f.name), inside = readdirSync(path).filter((n) => n !== '.DS_Store');
+    if (part) { if (!alive(Number(part))) gone.push(path); } else if (inside.length === 1 && known.includes(inside[0])) old.push({ path, region: inside[0], at: statSync(path).mtimeMs });
+  }
+  for (const region of known) gone.push(...old.filter((o) => o.region === region).sort((a, b) => b.at - a.at).slice(KEPT).map((o) => o.path));
+  for (const path of gone) rmSync(path, { recursive: true, force: true });
+  return gone;
 }
 
 /** Files that differ between two builds, each a map from a name to `{ size, hash }`. `packed` are the ones of `after` by which a returning player loads more. */
@@ -83,7 +102,7 @@ async function main() {
   const names = JSON.parse(readFileSync('tests/roads-known.json', 'utf8'));
   const dir = mkdtempSync(join(tmpdir(), 'compare-'));
   process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
-  mkdirSync('.cache/builds', { recursive: true });
+  mkdirSync(FETCHED, { recursive: true });
   const rows = [], more = [], faults = [];
   for (const region of only.length ? only : regions()) {
     const title = JSON.parse(readFileSync(`data/${region}/network.json`, 'utf8')).name;
@@ -114,6 +133,7 @@ async function main() {
   const maps = ends[0] && (ends[1] || after === BUILT) ? git('diff', '--name-only', ...ends.filter(Boolean), '--', 'data/*/map.json').trim() : null;
   console.log(`- \`map.json\`: ${maps === null ? 'not compared, as a folder does not tell' : maps ? `changed: ${maps.split('\n').join(', ')}` : 'the same in every region'}`);
   if (faults.length) console.log(`\nRoads, by place: how bad it looks from a train before and after, from 0 to 100\n\n${faults.join('\n')}`);
+  clear(FETCHED, regions(), alive);
 }
 
 if (started(import.meta.url)) try { await main(); } catch (e) { console.error(`failed: ${e.message}`); process.exitCode = 1; }

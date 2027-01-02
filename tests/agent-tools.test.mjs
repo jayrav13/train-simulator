@@ -173,8 +173,10 @@ it('puts the camera where a place can be seen, from the track or from above', ()
   // One track that runs north along x = 0, a point every 5 m, from 0 to 50 km
   const n = 10_001;
   const track = { x: new Float64Array(n), y: Float64Array.from({ length: n }, (_, i) => i * 5), z: new Float64Array(n).fill(3) };
-  const south = stations.map((t) => ({ ...t, mark: 50_000 - t.mark }));
-  const file = { step: 5, tracks: { 1: track }, directions: { north: { track: 1, stations, reversed: false }, south: { track: 1, stations: south, reversed: true } } };
+  const south = stations.map((t) => ({ ...t, s: 50_000 - t.mark, mark: 50_100 - t.mark }));
+  // A train stops 100 m past the station's own point, from which lists of roads and trials count.
+  const north = stations.map((t) => ({ ...t, s: t.mark, mark: t.mark + 100 }));
+  const file = { step: 5, tracks: { 1: track }, directions: { north: { track: 1, stations: north, reversed: false }, south: { track: 1, stations: south, reversed: true } } };
   expect(spot('-21144.2, 10731', file)).toEqual([-21144.2, 10731]);
   expect(spot('Middle', file)).toEqual([0, 10_000]);
   expect(spot('Middle south, left', file)).toEqual([0, 10_000]);
@@ -191,7 +193,13 @@ it('puts the camera where a place can be seen, from the track or from above', ()
   expect(stand([40, 10_000], 'above', file, 50)).toEqual({ eye: [40, 9999, 53], to: [40, 10_000, 3] });
   expect(spotPlan('new-jersey', file, ['Middle', '40,10000']).shots.map((s) => s.name)).toEqual(['1-north', '1-south', '1-above', '2-north', '2-south', '2-above']);
   expect(() => spotPlan('new-jersey', file, ['Middle'], ['below'])).toThrow('--from');
-  expect(() => spotPlan('new-jersey', file, Array(25).fill('Middle'), ['above'])).toThrow('24');
+  expect(() => spotPlan('new-jersey', file, Array(13).fill('Middle'), ['above'])).toThrow('12');
+  expect(isShort(spotPlan('new-jersey', file, Array(4).fill('Middle')))).toBe(true);
+  // A place that is known goes by where it is, whatever it was called
+  const known = spotPlan('new-jersey', file, [{ text: '40.2, -74.7', x: 40, y: 10_000 }], ['above'], { from: 7 }).shots[0];
+  expect([known.name, known.label, known.js.includes('[40,9999,93]')]).toEqual(['7-above', '40.2, -74.7, from above', true]);
+  expect(() => spotPlan('new-jersey', file, ['40.2, -74.7'])).toThrow('latitude');
+  for (const high of [NaN, 0, -5]) expect(() => spotPlan('new-jersey', file, ['Middle'], ['above'], { high })).toThrow('--high');
 });
 
 it('knows the address of a port, and names pictures on a sheet safely', () => {

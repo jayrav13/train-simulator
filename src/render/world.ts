@@ -17,7 +17,7 @@ import type { TrainModels } from './models';
 import { berths, choose, keyOf, ParkedView, solids, type Parked, type Berth, type Standing } from './parked';
 import { platforms } from './platforms';
 import { AT_ONCE, Sections, WAIT, type Part } from './sections';
-import { Sight } from './sight';
+import { Sight, type Beam } from './sight';
 import { depth, tunnels } from './tunnels';
 import { markings } from './streets';
 import { track } from './track';
@@ -68,6 +68,8 @@ export class World {
   readonly sight = new Sight();
   /** Where the poles of the wires stand, east and north */
   readonly poles: [number, number][];
+  /** And these with the beams between them, as camera 1 sees them */
+  readonly bars: Beam[];
   private readonly detail = new Set<THREE.Object3D>();
   private readonly materials = new Set<THREE.Material>();
   /** Shapes used in many places, which outlast each of them */
@@ -113,6 +115,7 @@ export class World {
     const ownBuffer = (x: number, y: number) => special.some((l) => l.replaces?.buffer?.(x, y));
     this.resize = (height) => { wires.resize(height); for (const l of special) l.resize?.(height); };
     this.poles = [...wires.poles, ...special.flatMap((l) => l.poles ?? [])];
+    this.bars = [...wires.bars, ...special.flatMap((l) => l.bars ?? [])];
     const deep = depth({ file, line });
     this.depth = (eye) => special.reduce<number | undefined>((d, l) => d ?? l.depth?.(eye), undefined) ?? deep(eye);
     const ceiling = (t: Square['tunnels'][number]) => special.reduce<number | undefined>((h, l) => h ?? l.ceiling?.(t), undefined);

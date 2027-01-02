@@ -32,6 +32,9 @@ interface Obstacles { buildings: Solid[]; decks: Over[]; blocks: Square['blocks'
  */
 export interface Close { from: [x: number, y: number]; to: [x: number, y: number]; half: number; z: number; top: number }
 
+/** Part of what holds the wires up, such as a pole or a beam over the tracks: a bar from one place to another, half as thick as `half`, m */
+export interface Beam { from: Place; to: Place; half: number }
+
 /** Room beside the train, to its left and right: up to the nearest thing from the middle of the track, m */
 export interface Room { left: number; right: number }
 
@@ -535,6 +538,82 @@ export function turnAside(sight: Sight, poles: [number, number][], focus: Place,
   }
   return 0;
 }
+
+/** What of the wires is nearer to the camera than this can lie across the picture, and nothing nearer than `LENS` is drawn, m */
+const [CLOSE, LENS] = [30, 0.5];
+/** Half the height of the picture of camera 1, as a slope */
+const TALL = 0.466;
+/** More of the picture than this behind bars close to the lens, and the view of a standing train moves */
+const BARRED = 0.025;
+/** What it may change then: turn by so much, look from higher or lower, rad, and from further or nearer, as a factor */
+const [TURNS, LIFTS, SIZES] = [[0, 0.08, -0.08, 0.16, -0.16, 0.24, -0.24, 0.32, -0.32], [0, 0.06, -0.06, 0.12, -0.12, 0.18], [1, 0.9, 1.1, 0.8, 1.2, 0.7, 1.3]];
+/** What moving costs: a whole `TURN`, or as much of the other two, against 1% of the picture behind bars */
+const [UP, SIZE, PERCENT] = [0.25, 0.4, 0.3];
+
+/** Which share of the picture of camera 1 bars close to the lens take up. `aspect`: how much wider than high the window is */
+export function barred(bars: Beam[], eye: Place, focus: Place, aspect: number): number {
+  const broad = TALL * aspect;
+  const far = Math.hypot(focus[0] - eye[0], focus[1] - eye[1], focus[2] - eye[2]) || 1;
+  const [fx, fy, fz] = [(focus[0] - eye[0]) / far, (focus[1] - eye[1]) / far, (focus[2] - eye[2]) / far];
+  const flat = Math.hypot(fx, fy) || 1;
+  /** Ahead of the camera, to its right and up */
+  const seen = ([x, y, z]: Place): Place => {
+    const [a, b, c] = [x - eye[0], y - eye[1], z - eye[2]];
+    const on = (a * fx + b * fy) / flat;
+    return [a * fx + b * fy + c * fz, (a * fy - b * fx) / flat, c * flat - on * fz];
+  };
+  let sum = 0;
+  for (const { from, to, half } of bars) {
+    const [a, b] = [seen(from), seen(to)];
+    // The part of it within the picture: each of these is above 0 there.
+    let [t0, t1] = [0, 1];
+    for (const inside of [(p: Place) => p[0] - LENS, (p: Place) => CLOSE - p[0], (p: Place) => broad * p[0] - p[1], (p: Place) => broad * p[0] + p[1], (p: Place) => TALL * p[0] - p[2], (p: Place) => TALL * p[0] + p[2]]) {
+      const [u, v] = [inside(a), inside(b)];
+      if (u < 0 && v < 0) { t1 = -1; break; }
+      if (u < 0) t0 = Math.max(t0, u / (u - v));
+      else if (v < 0) t1 = Math.min(t1, u / (u - v));
+    }
+    if (t1 <= t0) continue;
+    const at = (t: number) => a.map((v, i) => v + (b[i] - v) * t);
+    const [p, q] = [at(t0), at(t1)];
+    // Its width on the picture changes evenly from one end to the other.
+    sum += Math.hypot(q[1] / q[0] - p[1] / p[0], q[2] / q[0] - p[2] / p[0]) * half * (1 / p[0] + 1 / q[0]);
+  }
+  return sum / (4 * TALL * broad);
+}
+
+/**
+ * How to move a view of a standing train for the wires: aside, so that no pole is in front of the locomotive (`turnAside`),
+ * and where beams or poles close to the lens then still take up much of the picture, a little in any way: what moves it
+ * least for what it clears. Says what to add to the view.
+ */
+export function clearWires(sight: Sight, poles: [number, number][], bars: Beam[], focus: Place, behind: [number, number], view: Orbit, aspect: number, drawn: (o: Orbit) => Place): Orbit {
+  const aside: Orbit = { yaw: turnAside(sight, poles, focus, behind, view, drawn), pitch: 0, distance: 0 };
+  const moved = (by: Orbit): Orbit => ({ yaw: view.yaw + by.yaw, pitch: view.pitch + by.pitch, distance: view.distance + by.distance });
+  const reach = view.distance * 1.3 + CLOSE;
+  // A beam can be long, and its middle far away.
+  const near = bars.filter(({ from, to }) => Math.hypot((from[0] + to[0]) / 2 - focus[0], (from[1] + to[1]) / 2 - focus[1]) < reach + Math.hypot(to[0] - from[0], to[1] - from[1]) / 2);
+  const now = barred(near, drawn(moved(aside)), focus, aspect);
+  if (now < BARRED) return aside;
+  const close = poles.filter(([x, y]) => Math.hypot(x - focus[0], y - focus[1]) < reach);
+  const around = sight.around(focus, reach, false);
+  const room = shows(around, focus, behind, moved(aside)) ? ROOM : 0;
+  const before = poleBefore(close, focus, drawn(moved(aside)));
+  let [best, least] = [aside, now * 100 * PERCENT + Math.abs(aside.yaw) / TURN];
+  for (const yaw of TURNS) for (const pitch of LIFTS) for (const size of SIZES) {
+    const cost = Math.abs(yaw) / TURN + Math.abs(pitch) / UP + Math.abs(size - 1) / SIZE;
+    if (cost >= least) continue;
+    const by: Orbit = { yaw, pitch, distance: view.distance * (size - 1) };
+    const o = moved(by);
+    if (o.pitch < LOWEST || o.distance < NEAREST || Math.sin(o.yaw) * Math.sin(view.yaw) <= 0 || Math.abs(Math.sin(o.yaw)) < 0.1) continue;
+    const eye = drawn(o);
+    const all = cost + barred(near, eye, focus, aspect) * 100 * PERCENT;
+    if (all < least && (before || !poleBefore(close, focus, eye)) && shows(around, focus, behind, o, 0, false, room)) [best, least] = [by, all];
+  }
+  return best;
+}
+/** No lower, rad, nor nearer, m, does it go by itself for that */
+const [LOWEST, NEAREST] = [0.04, 12];
 
 /** Height of the trackside camera above the rails, m */
 const STAND = 3;

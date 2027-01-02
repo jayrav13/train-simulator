@@ -4,7 +4,7 @@ import type { Simulation } from '../../sim/simulation';
 import type { Making, Stretch } from '../geometry';
 import type { WorldData } from '../load';
 import type { Parked } from '../parked';
-import type { Sight } from '../sight';
+import type { Beam, Sight } from '../sight';
 import { TREE_FIELDS, type Square } from '../world-file';
 
 /** A station made by hand. It may look different from everything else, and takes the place of what the rules would put there. */
@@ -38,6 +38,8 @@ export interface Landmark {
   roofs?: [number, number][];
   /** The poles it stands itself, east and north: camera 1 turns aside at a stop for one that is in front of the locomotive */
   poles?: [number, number][];
+  /** Poles and beams across the tracks that it hangs wires from, as bars: camera 1 moves a little at a stop where they take up much of its picture */
+  bars?: Beam[];
   /** What stands in the way of a camera, as a square of the world says it: walls and other buildings that differ from the map, and a roof over the line as a deck, to go under with the train (`roof` if it is a building, which is not passed over from high up). What is slim and stands close beside a track, such as columns and girders, goes in `close`: camera 1 then takes the other side of the train */
   sight?: Parameters<Sight['add']>[0];
   /** Tracks beside its platforms where trains stand that take no part in the trip, a few of them each time (`src/render/parked.ts`) */

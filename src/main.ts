@@ -234,7 +234,7 @@ async function main() {
     }
     sim.train.rail = rail;
     scene.add(group);
-    cameras.begin(route.locate(supports), world.sight, (x, y) => tracks.away(x, y), world.poles);
+    cameras.begin(route.locate(supports), world.sight, (x, y) => tracks.away(x, y), world.poles, world.bars);
     keyboard.train = sim.train;
     menus.describe(sim, region);
     hud.begin();

@@ -22,6 +22,7 @@ BANK = 0.14  # no car park is steeper than this, as a part of its length or widt
 DITCH = 0.22  # and nowhere in it is the land steeper than this, or a car hangs over the edge of a ditch
 FROM_LANE = NARROW["parking_aisle"] / 2 + DEEP / 2  # middle of the lane to the middle of a bay
 PARKING = {"residential", "unclassified", "tertiary", "living_street"}  # streets with cars along them
+CLIMB, TILT = 0.5, 0.7  # a path is not painted where the land is steeper than this along it and across it
 FROM_KERB = 1.2  # to the middle of a parked car, m
 ROW = 10  # bays kept together at most, so that each row lies in one square, more or less
 
@@ -48,11 +49,11 @@ def parts(g):
     return [p for p in getattr(g, "geoms", [g]) if p.geom_type == "LineString" and p.length > 0.5]
 
 
-def streets(ways, geometry, rails, decks, platforms, crossings, lifted, all_ways):
+def streets(ways, geometry, rails, decks, platforms, crossings, lifted, all_ways, ground):
     """Ways to paint as [kind, width, line], markings as [lanes, one way, edge lines, line], and
     crosswalks as [line], all on the ground. `lifted` has the outlines of bridges that are longer than on the map, by the
     way that they carry there, which is then not on the ground. `all_ways` are those of the whole region, when `ways` are only those
-    near a place: medians come in an order that depends on all of them."""
+    near a place: medians come in an order that depends on all of them. `ground` gives the heights of the land as it is drawn."""
     known = []
     for w in ways:
         if w["type"] == "way" and (s := shape(w["tags"])) and len(w["geometry"]) > 1:
@@ -87,6 +88,9 @@ def streets(ways, geometry, rails, decks, platforms, crossings, lifted, all_ways
             continue
         line = line.difference(pavements) if kind == PATH else line.difference(lifted.get(w["id"], Point()))
         painted += [(kind, width, p) for p in parts(line.difference(keep))]
+    long = sum(p.length for k, _, p in painted if k == PATH)
+    painted = [(k, w, q) for k, w, p in painted for q in (walkable(p, w, ground) if k == PATH else [p])]
+    print(f"{long - sum(p.length for k, _, p in painted if k == PATH):.0f} m of {long / 1000:.0f} km of paths left out on sheer banks and along walls")
     between = medians(all_ways, geometry)
     for line, width, both in between:
         for i in both:
@@ -113,6 +117,21 @@ def streets(ways, geometry, rails, decks, platforms, crossings, lifted, all_ways
         marks += [(lanes, int(t.get("oneway") == "yes" or t["highway"] == "motorway"), int(fast), p)
                   for p in parts(line.difference(unary_union(gaps)).difference(keep)) if p.length > SHORTEST]
     return painted, marks, walks
+
+
+def walkable(line, width, ground):
+    """The parts of a path without those where it would run straight down a bank or lie half on a wall: nobody walks there, and its kerb would go up and down
+    with the grid of the ground (South San Francisco, #318). The map has it a step further from the edge than the land does."""
+    at = np.linspace(0, line.length, int(line.length) + 2)
+    p = shapely.get_coordinates(shapely.line_interpolate_point(line, at))
+    along = np.gradient(p, axis=0)
+    side = np.column_stack([-along[:, 1], along[:, 0]]) / np.maximum(np.hypot(*along.T), 1e-6)[:, None] * (width / 2 + 0.2)
+    z = ground(*np.vstack([p - side, p, p + side]).T).reshape(3, -1)
+    steep = (np.abs(np.gradient(z[1], at)) > CLIMB) | (np.abs(np.diff(z, axis=0)).max(0) > TILT * (width / 2 + 0.2))
+    if not steep.any():
+        return [line]
+    bad = unary_union(points(p[steep]).tolist()).buffer(1.5)
+    return [q for q in parts(line.difference(bad)) if q.length > 4]
 
 
 def medians(ways, geometry):

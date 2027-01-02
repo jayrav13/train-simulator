@@ -14,19 +14,21 @@ const PIECE = 500;
 /** Cross-section point: left offset, height above the rail top, color. */
 type Point = [number, number, THREE.Color];
 
-/** Sweep a cross-section along part of a track. Texture coordinates are in metres / 2. */
+/** Sweep a cross-section along part of a track. Texture coordinates are in metres / 2, across along the section itself: a steep side would be stretched otherwise. */
 function sweep(t: Rails, from: number, to: number, step: number, section: Point[], origin: THREE.Vector3) {
   const [pos, uv, color, index]: number[][] = [[], [], [], []];
   const m = section.length;
+  const across = [section[0][0]];
+  for (let k = 1; k < m; k++) across.push(across[k - 1] - Math.hypot(section[k][0] - section[k - 1][0], section[k][1] - section[k - 1][1]));
   for (let i = from; i <= to; i++) {
     const a = Math.max(i - 1, 0);
     const b = Math.min(i + 1, t.x.length - 1);
     const dx = t.x[b] - t.x[a];
     const dy = t.y[b] - t.y[a];
     const l = Math.hypot(dx, dy);
-    for (const [o, h, c] of section) {
+    for (const [k, [o, h, c]] of section.entries()) {
       pos.push(t.x[i] - (dy / l) * o - origin.x, t.z[i] + h - origin.y, -(t.y[i] + (dx / l) * o) - origin.z);
-      uv.push(o / 2, (i * step) / 2);
+      uv.push(across[k] / 2, (i * step) / 2);
       color.push(c.r, c.g, c.b);
     }
     if (i > from) {

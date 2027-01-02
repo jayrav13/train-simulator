@@ -7,7 +7,7 @@ from scipy.ndimage import gaussian_filter1d, grey_closing, grey_opening
 from scipy.sparse import coo_matrix, diags
 from scipy.sparse.linalg import splu
 from scipy.spatial import cKDTree
-from shapely import LineString, Polygon, STRtree, box, prepare, unary_union
+from shapely import LineString, Point, Polygon, STRtree, box, prepare, unary_union
 from shapely.affinity import translate
 
 import streets
@@ -16,6 +16,11 @@ BELOW = 0.75  # from the rails down to the land that carries them, m
 GAP = 20.0  # tracks up to twice this far apart belong together at a station
 ALONGSIDE = 60.0  # that far past the platforms the land between them is kept as low
 RISE = 0.25  # and from there it may rise like this
+GENTLE = 0.8  # the slope beside it, which the grid of the ground can just follow without teeth
+SLOPED = 12.0  # and how far that is looked at, m
+OUTWARDS = np.arange(3.0, 16.0, 3.0)  # how far out from a place behind a platform the foot of its back is looked for, m
+FOREGROUND = 4.5  # before a building a bank runs out over this, m
+CONE = 9.0  # at the end of a platform the bank behind it is gone after so far, m
 REACH = 30.0  # streets this close to a track keep their own height
 FADE = 6.0  # over this distance before that they come to lie on the land as it is
 ROOM = 4.6  # from the middle of a track: what the rails and poles stand on
@@ -47,14 +52,17 @@ WALLED = 120.0  # further from a track no walls are made between streets, m
 EASED = (2.0, 3.0)  # between two streets kept high side by side no wall can stand: up to this step there is a slope, and from the second on none, m
 LOW = (0.15, 0.3)  # and the same right beside a track, where a low wall would stop and begin again otherwise, m
 FALL = 0.3  # and for one to begin between two streets that lie side by side: if lower, streets that meet got bumps and torn walls, m
+TIPPED = 60.0  # so close to a track, m
+SHEER_END = 2.5  # a street that ends at a bridge so far above the land below that has a wall across its end, m
 UNDER = 0.25  # walls stand a little above the land behind them, but below a bridge that goes on from there they end this much lower, m
 EDGE = 0.3  # the land stays low this far beyond the edge of a platform, m
 APART = 50.0  # outlines are made simpler in squares of this size, each on its own, m
 SLOPE = 1.5  # the steepest that land is made to rise or fall beside a track
 
 
-def yard(platforms, lines):
-    """The land between the tracks and under the platforms of stations, and what it may rise to above the rails."""
+def yard(platforms, lines, skip):
+    """The land between the tracks and under the platforms of stations, and what it may rise to above the rails. Around that it may climb as a slope does:
+    where it was as the survey has it from one step to the next, the edge of a cutting stood behind the platform as a row of teeth (#318). Not where `skip` says so: stations made by hand stand on the land as it was."""
     if not platforms:
         return lambda p: np.full(len(p), np.inf)
     whole = unary_union(platforms)
@@ -62,17 +70,95 @@ def yard(platforms, lines):
     between = unary_union([*[line.intersection(about) for line in lines], whole]).buffer(GAP).buffer(-GAP)
     # Every corner of a square of the ground that a platform touches is below it.
     under = unary_union([between, whole.buffer(4)])
-    prepare(under)
+    wider = under.buffer(SLOPED, quad_segs=3)
+    prepare(wider)
     around = STRtree(platforms)
+    pieces = STRtree(shapely.get_parts(under))
 
     def rise(p):
         out = np.full(len(p), np.inf)
-        i = np.flatnonzero(shapely.contains_xy(under, *p.T))
+        i = np.flatnonzero(shapely.contains_xy(wider, *p.T))
         if len(i):
             away = around.query_nearest(shapely.points(p[i]), return_distance=True, all_matches=False)[1]
-            out[i] = RISE * np.maximum(away - ALONGSIDE, 0)
+            off = pieces.query_nearest(shapely.points(p[i]), return_distance=True, all_matches=False)[1]
+            out[i] = np.where((off > 0) & skip(p[i]), np.inf, RISE * np.maximum(away - ALONGSIDE, 0) + GENTLE * off)
         return out
     return rise
+
+
+class Behind:
+    """Platforms with nothing but land behind them. Their back is a wall down to the ground, so no bank is made there: one came out behind it, which
+    the streets below cut into mounds (San Bruno, #318). It ends below the platform, and leans against the back as a cone at either end."""
+
+    def __init__(self, platforms, laid, skip):
+        """`laid` are all tracks with points `q`, as one list after the other, and `skip` tells at which places all stays as it is."""
+        q = np.vstack([t["q"] for t in laid.values()])
+        self.q, self.way = q, np.vstack([np.gradient(t["q"], axis=0) for t in laid.values()])
+        self.way /= np.hypot(*self.way.T)[:, None]
+        self.front, share = np.full((len(q), 2), np.inf), np.zeros((len(q), 2))
+        tree, points, left = cKDTree(q), STRtree(shapely.points(q)), np.column_stack([-self.way[:, 1], self.way[:, 0]])
+        for g in platforms:
+            i = np.sort(points.query(g, predicate="dwithin", distance=4))
+            i = i[~skip(q[i])] if len(i) else i
+            for side, sign in enumerate((1, -1)):
+                out = left[i] * sign
+                met = shapely.intersection(shapely.linestrings(np.stack([q[i], q[i] + out * 16], 1)), g)
+                for k, n, m in zip(i, out, met):
+                    if m.is_empty:
+                        continue
+                    far = (shapely.get_coordinates(m) - q[k]) @ n
+                    # Not an island, and not one that belongs to a track further on
+                    if far.min() < 4 and far.max() < 15 and tree.query(q[k] + n * (far.max() + 3))[0] > far.max() + 2:
+                        self.front[k, side], share[k, side] = far.min(), 1
+        start, self.share = 0, share.copy()
+        for t in laid.values():
+            n = len(t["q"])
+            for side in (0, 1):
+                on = share[start:start + n, side] > 0
+                if on.any():
+                    off = np.flatnonzero(~on)
+                    gone = np.abs(np.arange(n)[:, None] - off).min(1) if len(off) else np.full(n, n)
+                    self.share[start:start + n, side] = np.clip((gone * 5.0 - 2.5) / CONE, 0, 1) * on
+            start += n
+        self.start = np.concatenate([np.full(len(t["q"]), s) for t, s in zip(laid.values(), np.cumsum([0, *(len(t["q"]) for t in laid.values())]))])
+        self.end = np.concatenate([np.full(len(t["q"]), s + len(t["q"]) - 1) for t, s in zip(laid.values(), np.cumsum([0, *(len(t["q"]) for t in laid.values())]))])
+        self.any = self.share.any(1)
+
+    def __call__(self, p, i):
+        """How much of the bank is left out at places whose track is the one at the point `i` of each, from 0 to 1, and the way out from the
+        track for each: the survey has the foot of a wall a little further on, as its own line of the wall is often a step beyond the platform."""
+        out, further = np.zeros(len(p)), np.zeros((len(p), 2))
+        k = np.flatnonzero(self.any[i])
+        if len(k):
+            i = i[k]
+            away = p[k] - self.q[i]
+            along, across = (away * self.way[i]).sum(1), away[:, 1] * self.way[i, 0] - away[:, 0] * self.way[i, 1]
+            side = (across < 0).astype(int)
+            j = np.clip(i + np.sign(along).astype(int), self.start[i], self.end[i])
+            w = np.clip(np.abs(along) / 5.0, 0, 1)
+            share = self.share[i, side] * (1 - w) + self.share[j, side] * w
+            out[k] = share * np.clip((np.abs(across) - self.front[i, side] - 0.7) / 1.5, 0, 1)
+            further[k] = np.column_stack([-self.way[i, 1], self.way[i, 0]]) * np.sign(across)[:, None]
+        return out, further
+
+
+class Houses:
+    """Buildings beside the line, which its bank may not reach into: the survey has the foot of the bank before them, and the rule for it does not (#318)."""
+
+    def __init__(self, outlines, lines):
+        near = unary_union([line.buffer(BANK) for line in lines])
+        prepare(near)
+        self.tree = STRtree([g for g in outlines if near.intersects(g)])
+
+    def __call__(self, p, d):
+        """How much of the bank is left at places this far from a track, from 0 to 1"""
+        out = np.ones(len(p))
+        k = np.flatnonzero(d < BANK)
+        if len(k) and len(self.tree):
+            i, off = self.tree.query_nearest(shapely.points(p[k]), max_distance=FOREGROUND, return_distance=True, all_matches=False)
+            # None of it is taken from below the track itself.
+            out[k[i[0]]] = np.maximum(np.clip((off - 0.5) / (FOREGROUND - 0.5), 0, 1), np.clip((6 - d[k[i[0]]]) / 1.5, 0, 1))
+        return out
 
 
 def eased(shape, *by):
@@ -240,8 +326,9 @@ class Abutments:
     """The land at the ends of bridges, where the bank would otherwise end within one square of the ground: what is left low,
     so that a wall stands around it. The bank ends where the survey has it end, or halfway between two points of the track."""
 
-    def __init__(self, laid, bridge, dem, skip):
-        self.dem, self.parts = dem, []
+    def __init__(self, laid, bridge, dem, skip, even):
+        """`even` is the land as the grid of the ground takes it: what is left low goes by that, or walls would stand where the two differ (#318)."""
+        self.dem, self.parts = even, []
         q = np.vstack([t["q"] for t in laid.values()])
         low, high, lines, ends, start = [], [], [], [], 0
         for t in laid.values():
@@ -308,7 +395,7 @@ class Beds:
         """`nearest` is as for `Streets`, `fine` tells which places have the finer grid, whose squares are half as wide, and `skip`
         how much of this is left out at places, from 0 to 1."""
         self.nearest, self.fine, self.skip, self.below = nearest, fine, skip, dem.below
-        self.keepers, self.keeps = None, np.zeros(0, int)
+        self.keepers, self.keeps, self.tips = None, np.zeros(0, int), {}
         near = unary_union([line.buffer(WIDE, quad_segs=2) for line in lines])
         prepare(near)
         own = [(w, g, s) for w in ways if w["type"] == "way" and len(w["geometry"]) > 1 and (s := streets.shape(w["tags"])) and s[0] != streets.PATH
@@ -382,8 +469,22 @@ class Beds:
             np.minimum.at(low, a, low[b] + STEEPEST * long)
             np.minimum.at(low, b, low[a] + STEEPEST * long)
         self.z = (high + low) / 2
-        pieces, half, where, self.of, self.about, self.shared = [], [], [], [], [], {}
+        pieces, half, where, self.of, self.about, self.shared, self.tips = [], [], [], [], [], {}, {}
+        # Which way bridges lead on from the nodes at their ends
+        carried = {w["nodes"][end]: unit(g[other] - g[end]) for w in ways if w["type"] == "way" and len(w["geometry"]) > 1 and w["tags"].get("bridge", "no") != "no" and w["tags"].get("highway") in streets.CLASS
+                   for g in [geometry(w)] for end, other in ((0, 1), (-1, -2))}
+        for w, g, _ in own:
+            for k, n in enumerate(w["nodes"]):
+                # Another street goes on there too, or passes.
+                if n in carried and any(unit(g[o] - g[k]) @ carried[n] > 0.3 for o in (k - 1, k + 1) if 0 <= o < len(g) and np.hypot(*(g[o] - g[k])) > 0.1):
+                    del carried[n]
         for k, ((w, g, s), run) in enumerate(zip(own, runs)):
+            # Where it goes on as a bridge and nothing else does: for its pieces near there, the place, the way out on to that bridge, and its height
+            last = (len(run) - 2) // 15
+            for end, near in ((0, (0,)), (-1, (last, last - 1) if last and len(run) - 1 - 15 * last < 12 else (last,))):
+                if (n := w["nodes"][end]) in carried:
+                    for m in near:
+                        self.tips.setdefault(len(pieces) + m, []).append((g[end], carried[n], float(self.z[run[end]])))
             for i in range(0, len(run) - 1, 15):
                 some = run[i:i + 16]
                 pieces.append(LineString(self.at[some]))
@@ -430,7 +531,37 @@ class Beds:
             self.shared[pair] = (self.at[both], self.half[i] + self.half[j] + 3) if both else None
         return self.shared[pair]
 
-    def ledges(self, lines, crossed):
+    def abrupt(self, natural, tracks):
+        """The last metres of streets that go on as a bridge, where the land below that is much lower. The bed of the street would run out below the bridge
+        as a cone of land behind its piers (#318): it ends there instead, with a wall across."""
+        out = []
+        for i in list(self.tips):
+            kept = []
+            for a, way, z in self.tips[i]:
+                side = np.array([-way[1], way[0]]) * self.half[i]
+                ahead = np.array([a + way * v + side * w for v in (3.0, 5.0) for w in (-0.7, 0, 0.7)])
+                if not tracks.dwithin(Point(a), TIPPED) or not self.fine(a[None])[0] or self.skip(a[None])[0] or z - np.median(natural(*ahead.T)) < SHEER_END:
+                    continue
+                # The paint of the street ends a little further on than its line. The end wall of the bridge stands there.
+                a = a + way * 0.6
+                kept.append((a, way))
+                more = side * (1 + VERGE / self.half[i])
+                out.append((i, Polygon([a + more, a - more, a - way * 6 - more, a - way * 6 + more])))
+            self.tips[i] = kept
+        self.tips = {i: some for i, some in self.tips.items() if some}
+        return out
+
+    def past(self, p, i, j, beyond):
+        """Distances from streets, more where a place lies past the end of one at such a wall. Beside that the slope of its bank still runs round as a cone."""
+        for k, tips in self.tips.items():
+            m = np.flatnonzero(j == k)
+            for a, way in tips if len(m) else ():
+                away = p[i[m]] - a
+                ahead, across = away @ way, np.abs(away @ np.array([-way[1], way[0]]))
+                beyond[m] += np.where(ahead > 0.02, np.clip(1 - (across - self.half[k] - VERGE) / 3, 0, 1) * 4 * FOOT, 0)
+        return beyond
+
+    def ledges(self, lines, crossed, natural=None):
         """Streets that lie right beside something much lower, a track or another street, with no room for a bank between them:
         their outlines there, for the land to be cut along, and a wall to stand. Which street keeps which land high is remembered for
         its height: seen from a place alone it could as well be one that only ends above it, as at a bridge. The highest one near took the
@@ -484,6 +615,10 @@ class Beds:
             own = unary_union(some)
             kept.setdefault(i, []).append(own)
             out.append(own.difference(unary_union([*lower.get(i, []), *level[np.sort(near.query(own))]])))
+        taken = unary_union([line.buffer(ROOM) for line in lines] + [c.buffer(BANK) for c in crossed])
+        for i, tip in self.abrupt(natural, tracks) if natural else ():
+            kept.setdefault(i, []).append(tip)
+            out.append(tip.difference(taken))
         if kept:
             self.keeps = np.array(list(kept))
             self.keepers = STRtree([unary_union(some).difference(unary_union(lower.get(i, []))) for i, some in kept.items()])
@@ -531,6 +666,8 @@ class Beds:
         i, j = self.tree.query(points, predicate="intersects")
         scale = np.where(self.fine(p), 1.0, 2.0)[i]
         beyond = np.maximum(shapely.distance(self.pieces[j], points[i]) - self.half[j], 0)
+        if not upper:
+            beyond = self.past(p, i, j, beyond)
         good = beyond / scale < FOOT
         if not good.any():
             return z
@@ -735,7 +872,7 @@ class Streets:
         prepare(tracks)
         crossed = [c for w in ways if w["type"] == "way" and len(w["geometry"]) > 1 and streets.shape(w["tags"])
                    for g in [LineString(geometry(w))] if tracks.intersects(g) for m in [g.intersection(tracks)] for c in getattr(m, "geoms", [m])]
-        found = [g for g in self.beds.ledges(lines, crossed) if not g.is_empty]
+        found = [g for g in self.beds.ledges(lines, crossed, self.natural) if not g.is_empty]
         if found:
             # Nor does one kept high between two streets reach on to a track or a platform.
             whole = simpler(eased(unary_union(found).difference(unary_union([self.clear, *self.parts])), -0.2, 0.2), 0.1)
@@ -821,12 +958,22 @@ class Streets:
 
     def bare(self, lines):
         """Streets are painted in their full width, but not on top of a wall beside them."""
-        if not self.walled:
-            return []
-        at = np.unique((np.vstack(self.walled) / 3).round() * 3, axis=0)  # in the same order each time
-        near = unary_union(shapely.points(at).tolist()).buffer(ROOM + 4, quad_segs=2)
-        # The picture of the streets is blurred by a metre, which the wall hides.
-        return [(streets.BARE, 2 * (ROOM - 0.6), p) for line in lines for p in streets.parts(line.intersection(near).difference(self.carried))]
+        out = []
+        # Streets are painted with round ends. At a wall across the end of one the rest of that would lie on the land below.
+        for k, tips in self.beds.tips.items():
+            for a, way in tips:
+                wide, reach = self.beds.half[k], min(self.beds.half[k] / 2, 2.5)
+                side = np.array([-way[1], way[0]]) * max(wide - reach, 0.5)
+                out.append((streets.BARE, 2 * reach, LineString([a + way * (reach + 0.3) - side, a + way * (reach + 0.3) + side])))
+        # The picture of the streets is blurred by a metre, which the wall hides. A street above the line is often wider than the land for it there, and
+        # the rest of it lay at the foot of the wall with its kerb (#318).
+        for kind, reach in ((0, ROOM - 0.6), (1, ROOM + 0.3)):
+            some = [p for k, p in self.walled if k == kind]
+            if some:
+                at = np.unique((np.vstack(some) / 3).round() * 3, axis=0)  # in the same order each time
+                near = unary_union(shapely.points(at).tolist()).buffer(ROOM + (4 if kind == 0 else 0.5), quad_segs=2)
+                out += [(streets.BARE, 2 * reach, p) for line in lines for p in streets.parts(line.intersection(near).difference(self.carried))]
+        return out
 
     def cuts(self, chunk, size, cell, bank, decks):
         """Squares of the ground that the edge of a street runs through, each in pieces: [column, row, then x, y and height
@@ -913,7 +1060,7 @@ class Streets:
                     for h in shapely.get_parts(shapely.constrained_delaunay_triangles(g)) if len(g.interiors) else [g]:
                         rings.append((side, shapely.get_coordinates(shapely.orient_polygons(h))[:-1] + corner))
             shaped.append((k, corner, rings))
-            walled += [ends.reshape(-1, 2) for ends in ends_of if len(ends)]
+            walled += [(kind, ends.reshape(-1, 2)) for kind, ends in enumerate(ends_of) if len(ends)]
         if not shaped:
             return pieces, walls, walled
         # The corners of all pieces, and those of the squares themselves

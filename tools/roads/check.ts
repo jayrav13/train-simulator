@@ -30,6 +30,9 @@ export const KINDS = {
   stub: { limit: 1, unit: 'm', says: 'a side track runs into the land, without buffers' },
   mast: { limit: 0.3, unit: 'm', says: 'the foundation of a mast hangs in the air' },
   crowded: { limit: 0.1, unit: 'm', says: 'a building on a platform leaves no way along the train' },
+  over: { limit: 0.3, unit: 'm', says: 'the land right beside a platform stands higher than the platform, without a wall' },
+  mounds: { limit: 2, unit: 'm', says: 'the land behind a platform goes up and down in heaps' },
+  banked: { limit: 1.2, unit: 'm', says: 'the bank of the line lies against a building' },
   torn: { limit: 4, unit: 'teeth', says: 'a low wall comes out of the ground in separate pieces' },
 } as const;
 export type Kind = keyof typeof KINDS;
@@ -291,15 +294,15 @@ export function carries({ a, b }: Pick<Span, 'a' | 'b'>, x: number, y: number, d
 }
 
 /** How far a line goes up and down beside where it leads: 0 if it only climbs, and for one hill or dip. */
-function zigzag(h: number[]): number {
+export function zigzag(h: number[], by = 0.12): number {
   // Turning points that stand out by more than the unevenness of any ground
   const turns: number[] = [];
   let [low, high, way] = [Infinity, -Infinity, 0];
   for (const v of h) {
     if (Number.isNaN(v)) return 0;
     low = Math.min(low, v); high = Math.max(high, v);
-    if (way >= 0 && v < high - 0.12) { turns.push(high); way = -1; low = v; high = v; }
-    else if (way <= 0 && v > low + 0.12) { turns.push(low); way = 1; low = v; high = v; }
+    if (way >= 0 && v < high - by) { turns.push(high); way = -1; low = v; high = v; }
+    else if (way <= 0 && v > low + by) { turns.push(low); way = 1; low = v; high = v; }
   }
   // The first is where the line began to move, and two more are one hill.
   if (turns.length < 4) return 0;

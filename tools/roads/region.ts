@@ -192,9 +192,10 @@ export function region(id: string) {
   const hallAt = (x: number, y: number) => halls.at(x, y).find((b) => inside(x, y, b.p) && !b.courts?.some((c) => inside(x, y, c)));
   const buildingAt = (x: number, y: number) => buildings.at(x, y).find((b) => inside(x, y, b.p) && !b.courts?.some((c) => inside(x, y, c)));
 
+  const allPlatforms = squares.flatMap((s) => s.platforms);
   /** Platforms, which hide what lies behind them, with the height of their top */
   const platforms = new Near<{ p: Point[]; hall: boolean; top: number }>(25);
-  for (const q of squares.flatMap((s) => s.platforms)) platforms.add({ p: q.p, hall: !!q.hall, top: Math.max(...q.wall.map(([z]) => z)) + (q.high ?? file.look.platformHeight) }, ...bounds(q.p));
+  for (const q of allPlatforms) platforms.add({ p: q.p, hall: !!q.hall, top: Math.max(...q.wall.map(([z]) => z)) + (q.high ?? file.look.platformHeight) }, ...bounds(q.p));
   const platformAt = (x: number, y: number) => platforms.at(x, y).find((q) => inside(x, y, q.p));
 
   const trees = new Near<[number, number, number, number]>(10);
@@ -206,7 +207,7 @@ export function region(id: string) {
   const rails = new Near<[number, number, number]>(10);
   for (const t of [...Object.values(file.tracks), ...line.sides]) for (let i = 1; i < t.x.length; i++) for (let w = 0; w < 1; w += 0.5) {
     const [x, y] = [t.x[i - 1] + (t.x[i] - t.x[i - 1]) * w, t.y[i - 1] + (t.y[i] - t.y[i - 1]) * w];
-    rails.add([x, y, t.z[i]], x - 9, y - 9, x + 9, y + 9);
+    rails.add([x, y, t.z[i]], x - 14, y - 14, x + 14, y + 14);
   }
   const railAt = (x: number, y: number) => {
     let [distance, z] = [Infinity, 0];
@@ -242,7 +243,7 @@ export function region(id: string) {
 
   const all = <K extends 'blocks' | 'fences' | 'crossings'>(k: K) => squares.flatMap((s) => s[k] as SquareFile[K][number][]);
   return {
-    id, file, line, route, main, open, ground, away, along, chainage, trains, reach, ways, paved, unpainted, decks, spansAt, buildingAt, over, hallAt, roofAt, platformAt, treeAt, railAt, poles, walls, walled, chains,
+    id, file, line, route, main, open, ground, away, along, chainage, trains, reach, ways, paved, unpainted, decks, spansAt, buildingAt, buildings: squares.flatMap((s) => s.buildings), platforms: allPlatforms, over, hallAt, roofAt, platformAt, treeAt, railAt, poles, walls, walled, chains,
     modern: file.look.wires === 'modern', blocks: all('blocks'), fences: all('fences'), crossings: all('crossings'),
   };
 }

@@ -23,7 +23,7 @@ import tifffile
 from PIL import Image
 from pyproj import Transformer
 from scipy.interpolate import CubicSpline, make_smoothing_spline, splev, splprep
-from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates, maximum_filter1d
+from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates, maximum_filter, maximum_filter1d
 from scipy.spatial import cKDTree
 from shapely import LineString, MultiPoint, Point, Polygon, make_valid, prepare, unary_union
 
@@ -54,6 +54,9 @@ SQUARE = 1000  # everything beside the track is stored, and loaded, in squares o
 QUALITY = 75  # of the aerial photos
 SMALL = 256  # pixels a side of a chunk's photo for the middle distance
 FINE_CELL = 2.5  # grid spacing in chunks the line passes through. For anything steeper cut the land along the edge and put a wall there (#92)
+SMOOTH = 2.0  # a sheer step in the survey is spread by this for that grid, m: it comes to lie over about 6 m
+SHEER = (0.25, 0.5)  # where that would move the land by this much, in part and in full, m
+EVENED = (60.0, 80.0)  # and up to so far from a track, m
 FINE_REACH = 60.0  # chunks this close to a track are fine
 TURNOUT = 60  # length of the turning side of a switch, to where the tracks run side by side again, m; estimated
 PARKED = 300  # parking bays and cars along streets are drawn this close to the line, m
@@ -737,12 +740,50 @@ class Dem:
 
     def __init__(self, tiles):
         self.fine = {t: read_grid(f"dem_{t[0]}_{t[1]}.tif") for t in tiles}
+        self.smooth = {}  # as they are asked for
         self.coarse = read_grid("dem_coarse.tif")
         # Where the survey is wrong, see `survey` and `yards` in region.json
         outline = lambda f: shapely.polygons(project(*zip(*f["at"])))
         self.gaps = [(g, shapely.get_coordinates(shapely.segmentize(g.exterior, 3))) for g in map(outline, CONF.get("survey", []))]
         self.rims = [self.as_surveyed(*rim.T) for _, rim in self.gaps]
         self.yards = [((g := outline(f)), f["rails"], g.bounds) for f in CONF.get("yards", [])]
+
+    def evened(self, p, share):
+        """The land for the grid of the ground, which has a point every 2.5 m: a wall or a sheer bank in the survey comes out of that as a row of cones and
+        teeth (#132, #318), so there it is smoothed first. Elsewhere, and where `share` is 0, it is exactly as surveyed."""
+        z = self(*p.T)
+        # What was mended in the survey has none of its steps any more.
+        for g, *_ in self.gaps:
+            share = np.where(shapely.contains_xy(g, *p.T), 0, share)
+        for g, _, bounds in self.yards:
+            share = share * (1 - self.within(g, bounds, *p.T))
+        i = np.flatnonzero(share > 0)
+        x, y = p[i].T + np.array([[OX], [OY]])
+        tx, ty = np.floor(x / 1000).astype(int), np.floor(y / 1000).astype(int)
+        for k in set(zip(tx.tolist(), ty.tolist())) & self.fine.keys():
+            if k not in self.smooth:
+                self.smooth[k] = self.smoothed(*k)
+            m = np.flatnonzero((tx == k[0]) & (ty == k[1]))
+            z[i[m]] += self.pick(self.smooth[k], x[m], y[m], k[0] * 1000, (k[1] + 1) * 1000, 1) * share[i[m]]
+        return z
+
+    def smoothed(self, i, j):
+        """How much higher the smoothed land is than the survey in one tile, where that is steep, and 0 elsewhere"""
+        by = 16
+        rows, columns = self.fine[i, j].shape
+        whole = np.full((rows + 2 * by, columns + 2 * by), np.nan)
+        for a in (-1, 0, 1):
+            for b in (-1, 0, 1):
+                o = self.fine.get((i + a, j + b))
+                if o is not None and o.shape == (rows, columns):
+                    to = [slice(None, by), slice(by, -by), slice(-by, None)]
+                    of = [slice(-by, None), slice(None), slice(None, by)]
+                    whole[to[1 - b], to[a + 1]] = o[of[1 - b], of[a + 1]]
+        known = ~np.isnan(whole)
+        off = gaussian_filter(np.where(known, whole, 0), SMOOTH) / np.maximum(gaussian_filter(known.astype(float), SMOOTH), 1e-6) - np.where(known, whole, 0)
+        off[~known] = 0
+        sheer = gaussian_filter(maximum_filter(np.abs(off), 7), 1.5)
+        return (off * np.clip((sheer - SHEER[0]) / (SHEER[1] - SHEER[0]), 0, 1))[by:-by, by:-by].astype(np.float32)
 
     @staticmethod
     def pick(a, x, y, x0, y1, res):
@@ -1477,18 +1518,33 @@ def main():
         """The land beside the track, level below streets that are not beneath a raised line."""
         return beds(np.column_stack([x, y]), beside_track(x, y))
 
+    def even_land(x, y, d=None):
+        """The survey without the steps that the grid of the ground cannot follow, near the tracks"""
+        p = np.column_stack([x, y])
+        return dem.evened(p, np.clip((EVENED[1] - (tree.query(p)[0] if d is None else d)) / (EVENED[1] - EVENED[0]), 0, 1))
+
     def beside_track(x, y):
         """DEM, levelled to just under the rails beside the track. At bridges it is only
         lowered, so roads and rivers keep their depth but abutments never cover the rails."""
-        z = dem(x, y)
         p = np.column_stack([x, y])
-        d, i = levels.nearest(p, *tree.query(p))
+        d, i = tree.query(p)
+        z = even_land(x, y, d)
+        d, i = levels.nearest(p, d, i)
         hidden = in_tunnel(p)
         w = np.clip((14 - d) / 8, 0, 1)
+        eased = z
         below = dem.below(x, y)
         level = all_z[i] - below
         level = np.where(all_bridge[i], np.minimum(z, level), level)
         z = z * (1 - np.where(hidden, 0, w)) + level * np.where(hidden, 0, w)
+        clear = 1 - houses(p, d)
+        if (at := np.flatnonzero(clear)).size:
+            z[at] -= np.maximum(z[at] - np.minimum(eased[at], dem(x[at], y[at])), 0) * clear[at]
+        gone, out = behind(p, i)
+        if (at := np.flatnonzero(gone)).size:
+            # The highest of these places: a ramp down to a subway beside a platform is no foot of its back, and was drawn as wide as the bank there.
+            foot = np.max([dem(*(p[at] + out[at] * v).T) for v in land.OUTWARDS], axis=0)
+            z[at] -= np.maximum(z[at] - foot, 0) * gone[at]
         # The survey has what is left of a station, up to its roof, between the tracks.
         z = np.where(hidden, z, np.minimum(z, all_z[i] - below + yard(p)))
         # The bank of a track that passes over the main ones never spills on to them. Halfway between two of them, one on a level of its own, it belongs to the higher.
@@ -1691,7 +1747,10 @@ def main():
     stage("buildings")
     # The land depends on the platforms and streets, so it is only laid out here.
     in_open = [g for g in slabs if not any(line.distance(g) < 6 for line in deep_lines)]
-    yard = land.yard(in_open, lines)
+    at_hand = lambda p: by_hand(q, ref_tree.query(p)[1] * STEP)
+    yard = land.yard(in_open, lines, at_hand)
+    houses = land.Houses([outline_of(b) for b in buildings if "over" not in b and b["kind"] != "roof" and not at_hand(np.array([b["p"][0][:2]], float))[0]], lines)
+    behind = land.Behind(in_open, laid, at_hand)
     carried = [LineString(t["q"][max(int(a / STEP), 0):int(np.ceil(b / STEP)) + 1]) for t in laid.values() for a, b in t["spans"] if b - a > STEP and a < (len(t["q"]) - 2) * STEP]
 
     in_sight = land.Nearest(list(laid.values()), ~inside)
@@ -1699,11 +1758,10 @@ def main():
     def nearest_open(p):
         d, z = in_sight(p)
         return np.where(in_tunnel(p), np.inf, d), z
-    at_hand = lambda p: by_hand(q, ref_tree.query(p)[1] * STEP)
     # From all streets, also in a trial: their outlines run together over the whole region, and are made simpler as one.
     beds = land.Beds(all_ways, geometry, main_lines, dem, nearest_open, is_fine, lambda p: at_hand(p).astype(float))
     stage("beds of streets")
-    low_streets = land.Streets(all_ways, geometry, lines, carried, dem, nearest_open, levels, land.Abutments(laid, all_bridge, dem, at_hand(every)), at_hand, beds, beside_track, in_open)
+    low_streets = land.Streets(all_ways, geometry, lines, carried, dem, nearest_open, levels, land.Abutments(laid, all_bridge, dem, at_hand(every), even_land), at_hand, beds, beside_track, in_open)
     stage("where the land is cut beside streets")
     heights = dict(zip(laid_out, spread(chunk, laid_out)))
     stage("heights of the land")
@@ -1866,7 +1924,7 @@ def main():
         print(f"{sum(LineString([p[:2] for p in b]).length for b in barriers):.0f} m of walls beside tracks of other railways, {sum(b - a for t in guests for a, b, _ in t['third']):.0f} m of third rail")
     # Stairs, ramps and shelters beside the platforms
     fitted = [*lid_shapes, *(s for p, about in to_furnish if about is not None for s in furnishing.beside(p))]
-    painted, marks, walks = streets.streets(ways, geometry, lines, [scenery.outline(d) for d in rail_decks], shapes, crossed, lifted, all_ways)
+    painted, marks, walks = streets.streets(ways, geometry, lines, [scenery.outline(d) for d in rail_decks], shapes, crossed, lifted, all_ways, drawn)
     rail_blocks += scenery.feet(poles, hung, [*shapes, *[scenery.outline(d) for d in rail_decks]], drawn, [(w, p) for _, w, p in painted], conf.get("longBridge", 200), ref, STEP)
     stage("streets")
     fences = scenery.fences(lines, [*near_line, *shapes, *decks, *crossed, *fitted], [scenery.outline(d) for d in rail_decks], painted, ground)

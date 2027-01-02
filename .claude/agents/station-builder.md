@@ -70,6 +70,7 @@ Each of these reached the owner once, or came close:
 - [ ] No sky or sunlight where there should be none, above all where the station meets a tunnel: a wall facing the wrong way is not seen, and one that casts no shadow lets the sun in (#144)
 - [ ] No two surfaces in the same plane, or they flicker: 2 cm between them is enough. Patches and graffiti placed at random overlap each other: begin each past the end of the one before
 - [ ] A roof over a platform is in `sight.buildings`, or camera 1 looks down on it or is caught below it. A slot at the height of camera 3 keeps its view (`src/render/landmarks/new-brunswick`)
+- [ ] Camera 1 keeps one height all along: a wall with a wide gap below its roof in `sight.buildings` invites it down for a moment. Print where `ride` in `tests/ride.ts` has it, past the whole station, both ways (#151)
 - [ ] What `replaces` asks is asked for every building and platform of the region, several times: look at the distance first
 - [ ] What moves calls `updateMatrix()` and sets `matrixWorldNeedsUpdate`, as things in the world keep their place, and `update` returns `true` when it did, or it stands still while the trip is paused
 - [ ] Stopped at the platform, camera 1 shows the train: columns, girders, name boards and walls close to a track are in `sight.close`, and no name board fills the picture (#191)

@@ -47,9 +47,13 @@ export function make({ file, line }: WorldData): Landmark {
   const slim = (from: Flat, to: Flat, half: number, [low, high]: Flat): Close => ({ from: site.flat(...from), to: site.flat(...to), half, z: site.rail(from[0]) + low, top: site.rail(from[0]) + high });
   /** The roof of a platform in pieces, as it falls with the line; the wall behind it leaves a slot at eye level for camera 3, which stands there to watch trains on the other side */
   const cover = (way: Way) => {
-    const { roof: [a, b], rear } = SIDES[way];
+    const { roof: [a, b], rear, glass } = SIDES[way];
     const n = Math.ceil((b - a) / 55);
-    return Array.from({ length: n }, (_, i): Flat => [a + ((b - a) * i) / n, a + ((b - a) * (i + 1)) / n]).map((u) => block(u, span(way, ROOF.out, rear), [TOP + 1.83, ROOF.front + ROOF.deep]));
+    return Array.from({ length: n }, (_, i): Flat => [a + ((b - a) * i) / n, a + ((b - a) * (i + 1)) / n]).flatMap((u) => [
+      block(u, span(way, ROOF.out, rear), [TOP + 1.83, ROOF.front + ROOF.deep]),
+      // Below the slot too, or camera 1 comes down to look through the glass and has to leave again where the next wall begins.
+      block(u, span(way, glass, rear), [-1, TOP + 1.63]),
+    ]);
   };
 
   return {

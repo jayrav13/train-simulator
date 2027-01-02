@@ -1,10 +1,15 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PerspectiveCamera } from 'three';
 import { expect, it } from 'vitest';
-import { addressOf, sheetOf } from '../tools/agents/camera.mjs';
+import { Lost } from '../tools/agents/browser.mjs';
+import { addressOf, again, loaded, sheetOf, shots } from '../tools/agents/camera.mjs';
 import { pick } from '../tools/agents/games.mjs';
 import { folderOf, read } from '../tools/agents/health.mjs';
 import { published, verdict } from '../tools/agents/merge.mjs';
-import { chainage, every, MILE, say, trips } from '../tools/agents/places.mjs';
+import { level, pointOf, within } from '../tools/agents/pick.mjs';
+import { chainage, every, listed, MILE, MOST, say, stretch, trips } from '../tools/agents/places.mjs';
 import { order } from '../tools/agents/queue.mjs';
 import { lines, reviewOf } from '../tools/agents/review.mjs';
 import { keyOf, miles, steps } from '../tools/agents/steps.mjs';
@@ -52,16 +57,88 @@ it('says where the train is as the game does', () => {
 });
 
 it('plans trips that pass every place, and says which cannot be reached', () => {
-  const { trips: all, beyond } = trips([15_000, 50, 10_100, 41_000], stations);
+  const plan = (places, cameras = ['chase']) => trips(places.map((s) => ({ s, cameras })), stations);
+  const at = (trip) => trip.places.map((p) => p.s);
+  const { trips: all, beyond } = plan([15_000, 50, 10_100, 41_000]);
   // Too close behind Middle to begin there
-  expect(all).toEqual([{ from: 'south-end', to: 'middle-park', places: [10_100, 15_000] }]);
+  expect(all.map((t) => [t.from, t.to, at(t)])).toEqual([['south-end', 'middle-park', [10_100, 15_000]]]);
   expect(beyond).toEqual([50, 41_000]);
-  expect(trips([19_000], stations).trips[0]).toMatchObject({ from: 'middle', to: 'san-jose' });
-  expect(trips([40_000], stations).trips[0]).toMatchObject({ from: 'middle-park', to: 'san-jose' });
+  expect(plan([19_000]).trips[0]).toMatchObject({ from: 'middle', to: 'san-jose' });
+  expect(plan([40_000]).trips[0]).toMatchObject({ from: 'middle-park', to: 'san-jose' });
   const many = Array.from({ length: 30 }, (_, i) => 11_000 + i * 100);
-  const split = trips(many, stations, 3).trips;
-  expect(split.every((t) => t.places.length <= 4)).toBe(true);
-  expect(split.flatMap((t) => t.places)).toEqual(many);
+  const split = plan(many, ['chase', 'left', 'nose']).trips;
+  expect(split.every((t) => t.places.length * 3 <= MOST)).toBe(true);
+  expect(split.flatMap(at)).toEqual(many);
+  // Asked for twice, it is passed once, with all the cameras.
+  expect(trips([{ s: 15_000, cameras: ['chase'] }, { s: 15_000, cameras: ['chase', 'nose'] }], stations).trips[0].places).toEqual([{ s: 15_000, cameras: ['chase', 'nose'] }]);
+});
+
+it('reads a list of places, each with its directions and cameras', () => {
+  const [a, b, c] = listed('# first look\n\nboth | Middle to Middle Park every 5000 | chase, left\nsouth|0.5 mi before Middle|nose\nnorth | s=12345\n');
+  expect([a.ways, a.cameras, a.places(stations)]).toEqual([['north', 'south'], ['chase', 'left'], [10_000, 15_000, 20_000]]);
+  expect([b.ways, b.cameras, b.places(stations)]).toEqual([['south'], ['nose'], [10_000 - MILE / 2]]);
+  expect([c.ways, c.cameras, c.places(stations)]).toEqual([['north'], ['chase'], [12_345]]);
+  expect(() => listed('north | Middle\nwest | Middle')).toThrow('line 2');
+  expect(() => listed('north | Middle | roof')).toThrow('Cameras are');
+  // Names and distances are only looked at when the stations are known.
+  expect(() => listed('# one\nnorth | Nowhere')[0].places(stations)).toThrow('line 2 of the list, "north | Nowhere": "Nowhere" is no station');
+  expect(() => listed('north | Middle to Middle Park every 0')[0].places(stations)).toThrow('line 1');
+  expect(() => listed('# nothing\n\n')).toThrow('no places');
+});
+
+it('takes a stretch from where trains of either direction stop', () => {
+  // 50 km long; southbound they stop 200 m further south.
+  const line = { stations: { north: stations, south: stations.map((t) => ({ ...t, mark: 50_000 - (t.mark - 200) })) }, south: Array.from({ length: 501 }, (_, i) => 50_000 - i * 100) };
+  expect(stretch('Middle', 'Middle Park', line)).toEqual([9800, 20_000]);
+  expect(stretch('Middle Park', 'Middle', line)).toEqual([9800, 20_000]);
+  expect(stretch('s=12000', 's=13000', line)).toEqual([12_000, 13_000]);
+});
+
+it('tells a lost browser from a game that fails, also while it loads', async () => {
+  await expect(loaded(async () => { throw new Lost('Chrome ended'); })).rejects.toBeInstanceOf(Lost);
+  const out = mkdtempSync(join(tmpdir(), 'shots-'));
+  try {
+    const all = { plan: { strict: true, after: 'after', shots: ['a', 'b', 'c'].map((name) => ({ name, js: name, wait: 0 })) }, out, say: () => {}, taken: [], failed: new Set(), signal: new AbortController().signal };
+    const browser = (answers) => ({ run: async (js) => { const v = answers[js]; if (v instanceof Error) throw v; return v; }, picture: async () => Buffer.from('x') });
+    await expect(shots(browser({ a: new Error('NOT REACHED'), b: 'there', after: 7, c: new Lost('Chrome ended') }), all)).rejects.toBeInstanceOf(Lost);
+    expect([all.taken.map((t) => t.name), [...all.failed]]).toEqual([['b'], ['a']]);
+    expect(JSON.parse(readFileSync(join(out, 'b.json'), 'utf8'))).toEqual({ size: [1200, 750], after: 7 });
+    // The second time only what is missing. An error of `after` costs no picture.
+    all.failed.clear();
+    await shots(browser({ b: new Error('not again'), after: new Error('no camera') }), all);
+    expect([all.taken.map((t) => t.name), [...all.failed]]).toEqual([['b', 'a', 'c'], ['a', 'c']]);
+    expect(readFileSync(join(out, 'c.jpg'), 'utf8')).toBe('x');
+  } finally { rmSync(out, { recursive: true }); }
+});
+
+it('begins again once when the browser is lost, and only then', async () => {
+  const tries = async (...results) => {
+    const said = [];
+    let n = 0;
+    const end = await again(async () => { const r = results[n++]; if (r instanceof Error) throw r; return r; }, (t) => said.push(t)).catch((e) => e.message);
+    return { n, end, said: said.join() };
+  };
+  expect(await tries('done')).toEqual({ n: 1, end: 'done', said: '' });
+  expect(await tries(new Error('the game did not load'))).toEqual({ n: 1, end: 'the game did not load', said: '' });
+  expect(await tries(new Lost('Chrome ended'), 'done')).toMatchObject({ n: 2, end: 'done', said: expect.stringContaining('BROWSER WAS LOST') });
+  expect(await tries(new Lost('Chrome ended'), new Lost('Chrome ended'))).toMatchObject({ n: 2, end: expect.stringContaining('lost twice') });
+});
+
+it('finds points of a picture with the camera saved beside it', () => {
+  // 10 m above the rails at 100, 200, and looking north with an angle of 90 degrees from top to bottom
+  const camera = new PerspectiveCamera(90, 2, 1, 1000);
+  camera.position.set(100, 15, -200);
+  camera.updateMatrixWorld();
+  const shot = { size: [1000, 500], rail: 5, eye: [100, 200, 15], back: camera.matrixWorld.clone().multiply(camera.projectionMatrixInverse).elements };
+  const near = (point, high) => level(shot, point, high)?.map((v) => +v.toFixed(3));
+  // Halfway down the lower half it looks down by 1 in 2.
+  expect(near([500, 375])).toEqual([100, 220, 5]);
+  expect(near([750, 375])).toEqual([120, 220, 5]);
+  expect(near([500, 375], 5)).toEqual([100, 210, 10]);
+  expect(near([500, 100])).toBeUndefined();
+  expect(pointOf('640,400,6')).toEqual([640, 400, 6]);
+  expect(() => pointOf('640')).toThrow('a point is');
+  expect(() => within([1100, 400], [1000, 600])).toThrow('outside the picture');
 });
 
 it('lets the oldest living one use the browser', () => {

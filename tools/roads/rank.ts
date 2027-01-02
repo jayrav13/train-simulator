@@ -1,6 +1,8 @@
 import { KINDS, type Kind, type Raw } from './check';
 import { Near, type Region } from './region';
 
+type Spot = Pick<Raw, 'x' | 'y' | 'z'>;
+
 /** One fault, after what belongs together was joined */
 export interface Fault extends Raw {
   /** From one end to the other, m */
@@ -20,6 +22,7 @@ const TOGETHER = 16;
 const WEIGHT: Record<Kind, [number, number]> = {
   steep: [0.8, 0.5], hump: [0.8, 2.5], tilt: [0.7, 3.5], jagged: [0.7, 4], bank: [0.35, 6], mound: [0.7, 2],
   hanging: [1, 5], sunk: [0.8, 4], loose: [0.35, 1], buried: [0.8, 2], blocked: [0.6, 3], through: [0.9, 2], pier: [0.25, 1], pole: [0.2, 1], fence: [0.8, 1], building: [0.25, 4], track: [0.25, 1], crossing: [0.7, 1],
+  stub: [1, 4], mast: [0.8, 4], crowded: [1, 2], torn: [0.5, 8],
 };
 
 /** Joins what belongs together, and puts what looks worst from a train first. */
@@ -74,7 +77,7 @@ function join(r: Region, group: Raw[]): Fault {
   const long = Math.hypot(...box);
   const seen = view(r, worst);
   // What is uneven catches the eye where it goes on for a while. A street that breaks off needs little, and a bridge that ends in the air nothing.
-  const enough = { jagged: 35, tilt: 35, bank: 35, mound: 20, hump: 5, steep: 5 }[group[0].kind as string];
+  const enough = { jagged: 35, tilt: 35, bank: 35, mound: 20, torn: 20, hump: 5, steep: 5 }[group[0].kind as string];
   const wide = enough ? 0.4 + 0.6 * Math.min(long / enough, 1) : 1;
   return { ...worst, long, seen, score: 100 * top * bad(worst) * wide * (seen ? 0.15 + 0.85 * seen : 0), ...r.along(worst.x, worst.y) };
 }
@@ -90,13 +93,13 @@ const inTunnel = (r: Region, x: number, y: number, z: number) => {
   return !r.open(s) && z < r.main.z[Math.round(s / r.file.step)] + 11;
 };
 
-/** From how many of the places within 200 m along the line a fault can be seen: no land, tunnels, buildings, platforms, bridges or trees are in between. */
-function view(r: Region, h: Raw): number {
+/** From how many of the places within 200 m along the line a fault can be seen: no land, tunnels, buildings, platforms, bridges or trees are in between. Only places between `from` and `to` count. */
+function view(r: Region, h: Spot, [from, to] = [-Infinity, Infinity]): number {
   const { s } = r.along(h.x, h.y);
   let [all, free] = [0, 0];
   for (let at = s - 200; at <= s + 200; at += 25) {
     const i = Math.round(at / r.file.step);
-    if (i < 0 || i >= r.main.x.length) continue;
+    if (i < 0 || i >= r.main.x.length || at < from || at > to) continue;
     all++;
     if (!r.open(at)) continue;
     // The eye of camera 1, a little above the train
@@ -116,6 +119,16 @@ function view(r: Region, h: Raw): number {
     if (clear) free++;
   }
   return free / Math.max(all, 1);
+}
+
+/**
+ * The chainages at which trains of either direction pass a place. `beyond` is how far it lies past the stop where all trips begin or end, m, and 0
+ * where one passes, or where a train at that stop or close to it still has the place in view.
+ */
+export function passed(r: Region, { x, y, z }: Spot): { north: number; south: number; beyond: number } {
+  const { s } = r.along(x, y);
+  const over = Math.max(r.reach[0] - s, s - r.reach[1], 0);
+  return { north: r.chainage(x, y, 'north'), south: r.chainage(x, y, 'south'), beyond: over && !view(r, { x, y, z }, r.reach) ? Math.round(over) : 0 };
 }
 
 /** Where a player says it is: miles before the next station, and the side of the train. */

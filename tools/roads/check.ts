@@ -1,8 +1,9 @@
 import { railed, type Deck } from '../../src/route-file';
+import { beside } from './beside';
 import { middle, topOf, WIDE, type Point, type Region, type Span } from './region';
 
 /**
- * What can be wrong with a road, each with how large it has to be to count, and what its size is measured in. The limits
+ * What can be wrong with a road or close beside the line, each with how large it has to be to count, and what its size is measured in. The limits
  * lie above what real streets do: a hit should look wrong to somebody who passes in a train.
  */
 export const KINDS = {
@@ -24,6 +25,10 @@ export const KINDS = {
   building: { limit: 4, unit: 'm', says: 'the road runs through a building' },
   track: { limit: 1, unit: 'place', says: 'the road lies on a track or stops at one, without a crossing' },
   crossing: { limit: 0.35, unit: 'm', says: 'a level crossing ends in a step' },
+  stub: { limit: 1, unit: 'm', says: 'a side track runs into the land, without buffers' },
+  mast: { limit: 0.3, unit: 'm', says: 'the foundation of a mast hangs in the air' },
+  crowded: { limit: 0.1, unit: 'm', says: 'a building on a platform leaves no way along the train' },
+  torn: { limit: 4, unit: 'teeth', says: 'a low wall comes out of the ground in separate pieces' },
 } as const;
 export type Kind = keyof typeof KINDS;
 
@@ -139,6 +144,7 @@ export function check(r: Region, part = 0, parts = 1): Raw[] {
     }
   }
 
+  if (part === Math.min(1, parts - 1)) beside(r, hit);
   if (part) return raws;
 
   for (const d of r.decks) {

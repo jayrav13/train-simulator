@@ -48,7 +48,8 @@ export function* poles(site: Site, look: Look, line: WorldData['line'], material
       }
       // Rust where the paint ends, a collar of concrete at the foot, a plate with a number.
       kit.box(look.plain, [u - half - 0.006, u + half + 0.006], [o - half - 0.03, o + half + 0.03], [yellow - 0.05, yellow + 0.1], HUE.poleRust);
-      kit.box(look.plain, [u - 0.3, u + 0.3], [o - 0.3, o + 0.3], [TOP - 0.02, TOP + 0.07], HUE.pier);
+      const foot = u > SIDES[way].from && u < SIDES[way].to ? TOP : -0.72;
+      kit.box(look.plain, [u - 0.3, u + 0.3], [o - 0.3, o + 0.3], [foot - 0.3, foot + 0.07], HUE.pier);
       for (const h of arms) {
         kit.box(look.plain, [u - 0.06, u + 0.06], [o - 1.6, o + 1.6], [h - 0.08, h + 0.08], HUE.pole);
         for (const e of [-1.45, 1.45]) disc(u, o + e, h + 0.42);

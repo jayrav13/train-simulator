@@ -44,6 +44,13 @@ function lip(kit: Kit, look: Look, a: P, b: P, half: number, high: number, rise:
   }
 }
 
+/** The end of an arch where a way turns, closed with red, seen by who stands before `a` */
+function close(kit: Kit, look: Look, a: P, b: P, half: number, high: number, rise: number) {
+  const side = leftOf(a, b);
+  const at = (t: number): P => { const x = -Math.cos((t / 8) * Math.PI); return shift(a, side, x * (half + 0.16), high + 0.06 + Math.sin((t / 8) * Math.PI) ** 0.85 * rise); };
+  for (let i = 0; i < 8; i++) { const [p, q, m] = [at(i), at(i + 1), shift(a, side, 0, high)]; kit.tri(look.plain, m, p, q, HUE.red); kit.tri(look.plain, m, q, p, 0xbfc0bc); }
+}
+
 /** Glass in dark frames along both sides of a way, upright and a little above the floor */
 function sides(kit: Kit, look: Look, a: P, b: P, half: number, high: number) {
   const side = leftOf(a, b);
@@ -104,16 +111,17 @@ function covered(kit: Kit, look: Look, { at, half }: Walk, land: number, open: [
 export function* stairs(site: Site, look: Look): Making {
   const kit = new Kit(site.at);
   for (const { u, half, path } of STAIRS) { covered(kit, look, { at: path.map(([o, h]): P => [u, o, h]), half }, FOOT); yield; }
-  const { down, half, first, half1, along, middle, half2, to, last, at } = TURN;
+  const { down, half, first, half1, along, middle, half2, to, last, at, foot } = TURN;
   covered(kit, look, { at: [[down, first[0], TOP], [down, first[1], half1]], half }, FOOT, [false, false]);
   // The corner, the second flight along the platform, and the landing under the lift's bridge.
   kit.box(look.paving, [down - half - 0.1, along[0]], [middle - half, first[1]], [half1 - 0.3, half1], 0xe8e8e4, 6.1);
   vault(kit, look, [down - half, middle, half1], [along[0], middle, half1], half, HIGH, RISE);
+  close(kit, look, [down - half, middle, half1], [along[0], middle, half1], half, HIGH, RISE);
   frame(kit, look, [[down - half, middle - half, half1], [along[0], middle - half, half1]], [0.12, 0.9, 1.6, HIGH], 2, look.glass, { thick: 0.085 });
   frame(kit, look, [[down - half, first[1], half1], [down - half, middle - half, half1]], [0.12, 0.9, 1.6, HIGH], 2, look.glass, { thick: 0.085 });
   covered(kit, look, { at: [[along[0], middle, half1], [along[1], middle, half2], [to, middle, half2]], half }, FOOT, [false, false]);
   for (const u of [down - half, along[1], 127.5, to - 0.2]) for (const o of [middle - half, middle + half]) kit.box(look.plain, [u - 0.1, u + 0.1], [o - 0.1, o + 0.1], [FOOT - 0.3, half2 - 0.2], HUE.steel);
-  covered(kit, look, { at: [[at, last[0], half2], [at, last[1], FOOT]], half: 1.5 }, FOOT);
+  covered(kit, look, { at: [[at, last[0], half2], [at, last[1], foot]], half: 1.5 }, FOOT);
   yield;
   yield* meshes(kit, 'Metropark stairs', [look.glass]);
 }

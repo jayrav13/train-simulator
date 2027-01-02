@@ -67,12 +67,12 @@ export const FOOT = -6.15;
 
 /** The covered stairs: along, half the width, and how they go down: how far out, and how high. The first is the edge of the platform */
 export const STAIRS: { u: number; half: number; path: Flat[] }[] = [
-  { u: 7, half: 1.15, path: [[-6.2, TOP], [-10.1, -0.95], [-11.8, -0.95], [-15.8, -3.2], [-18.4, -3.2], [-23.7, -6.35]] },
-  { u: 82.25, half: 1.15, path: [[-6.2, TOP], [-10.2, -0.95], [-12, -0.95], [-15.7, -3.2], [-18.2, -3.2], [-23.2, -5.95]] },
-  { u: 193, half: 1.25, path: [[-6.2, TOP], [-10.4, -0.95], [-12, -0.95], [-16, -3.1], [-18, -3.1], [-22.7, -5.8]] },
+  { u: 7, half: 1.15, path: [[-6.2, TOP], [-10.1, -0.95], [-11.8, -0.95], [-15.8, -3.2], [-18.4, -3.2], [-23.7, -6.15]] },
+  { u: 82.25, half: 1.15, path: [[-6.2, TOP], [-10.2, -0.95], [-12, -0.95], [-15.7, -3.2], [-18.2, -3.2], [-23.2, -5.45]] },
+  { u: 193, half: 1.25, path: [[-6.2, TOP], [-10.4, -0.95], [-12, -0.95], [-16, -3.1], [-18, -3.1], [-22.7, -5.5]] },
 ];
 /** The stair beside the clock tower goes down, along the platform, and down again */
-export const TURN = { down: 114.6, half: 1.5, first: [-6.2, -10.5] as Flat, half1: -1.2, along: [116.4, 119.9] as Flat, middle: -12, half2: -3.1, to: 133, last: [-13.6, -19.3] as Flat, at: 131.35 };
+export const TURN = { down: 114.6, half: 1.5, first: [-6.2, -10.5] as Flat, half1: -1.2, along: [116.4, 119.9] as Flat, middle: -12, half2: -3.1, to: 133, last: [-13.6, -19.3] as Flat, at: 131.35, foot: -5.65 };
 
 /** The long bridge to the west garage: the middle of its ends, half the width, and its floor there */
 export const BRIDGE = { from: [95.6, -6.3] as Flat, to: [93.6, -49.8] as Flat, half: 1.75, floor: [TOP, 0.05] as Flat, posts: [-34.6, -46.5] };
@@ -106,8 +106,8 @@ export const OFFICE = { u: [155, 184.3] as Flat, o: [55.5, 85.3] as Flat, foot: 
 export const LOW = { top: 0.2, one: { u: [-41, -2.9] as Flat, o: [-5, -1.66] as Flat }, two: { u: [-63, -28] as Flat, o: [14.11, 17.1] as Flat } };
 
 /** The ramp from the south-west end of the platform towards Trenton up to the pavement of Route 27, and the way to it near the traffic lights */
-export const RAMP = { o: [17.35, 18.95] as Flat, u: [-37, -14] as Flat, street: 0.25, out: 22.2 };
-export const LINKWAY = { u: [201.6, 204.4] as Flat, to: 22.1, street: 0.95 };
+export const RAMP = { o: [17.35, 18.95] as Flat, u: [-37, -14] as Flat, street: -0.22, out: 22.2 };
+export const LINKWAY = { u: [201.6, 204.4] as Flat, to: 22.1, street: 0.88 };
 
 /** Which buildings of the map these take the place of, by a point inside each. Those of the station lie between the tracks and the street. */
 export const REPLACED: Flat[] = [[120, -80], [250, -80], [191, -59], [191, -115], [170, 70]];

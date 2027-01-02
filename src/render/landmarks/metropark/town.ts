@@ -113,9 +113,9 @@ export function* house(site: Site, look: Look): Making {
   kit.box(look.plain, [104.5, 109.2], [-18.3, -18], [top + 0.15, top + 0.35], 0x8f918c);
   // The shelter where tickets were sold to those who leave their car: a red hat on dark posts.
   const s = { u: [134.2, 141] as Flat, o: [-24.6, -18.4] as Flat };
-  for (const a of s.u) for (const b of s.o) kit.box(look.plain, [a - 0.1, a + 0.1], [b - 0.1, b + 0.1], [FOOT - 0.5, -3.2], HUE.steel);
-  hat(kit, look, s.u, s.o, -3.2, 0.7);
-  for (const u0 of [-5, 38, 76.6]) { const v: Flat = [u0, u0 + 3.4]; for (const a of v) for (const b of [-26.2, -24.6]) kit.box(look.plain, [a - 0.06, a + 0.06], [b - 0.06, b + 0.06], [FOOT - 0.7, -3.75], HUE.steel); hat(kit, look, v, [-26.4, -24.4], -3.75, 0.35); }
+  for (const a of s.u) for (const b of s.o) kit.box(look.plain, [a - 0.1, a + 0.1], [b - 0.1, b + 0.1], [FOOT - 0.5, -2.9], HUE.steel);
+  hat(kit, look, s.u, s.o, -2.9, 0.7);
+  for (const [u0, h] of [[-5, -3.9], [38, -3.4], [76.6, -3.2]] as Flat[]) { const v: Flat = [u0, u0 + 3.4]; for (const a of v) for (const b of [-26.2, -24.6]) kit.box(look.plain, [a - 0.06, a + 0.06], [b - 0.06, b + 0.06], [FOOT - 0.9, h], HUE.steel); hat(kit, look, v, [-26.4, -24.4], h, 0.35); }
   yield;
   yield* meshes(kit, 'Metropark house', [look.sheet]);
 }

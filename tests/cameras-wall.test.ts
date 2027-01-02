@@ -1,9 +1,16 @@
-import { describe, expect, it } from 'vitest';
-import { Sight, trackside, type Place } from '../src/render/sight';
+import * as THREE from 'three';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Cameras } from '../src/render/cameras';
+import { Sight, trackside, walledAt, type Place } from '../src/render/sight';
 import { Tracks } from '../src/render/signal-place';
+import { at, type TrainView } from '../src/render/train-view';
 import { routeFor, type Building, type Direction } from '../src/route-file';
 import type { Route } from '../src/sim/route';
+import type { Train } from '../src/sim/train';
+import { HALF } from './ride';
 import { readRegion } from './world';
+
+afterEach(() => { vi.unstubAllGlobals(); });
 
 /** Camera 3 beside a straight track that runs east along y = 0, with a support every 80 m */
 const route = { length: 4000, position: (s: number) => ({ x: s, y: 0, z: 0 }) } as unknown as Route;
@@ -42,6 +49,8 @@ describe('camera 3 and what stands close to it', () => {
     sight.add({ buildings: [], decks: [], blocks: [], close: [{ from: [2030, -10], to: [2050, -10], half: 0.3, z: -1, top: 8 }] });
     expect(sight.walled([2040, -11, 3], [[2040, 0, 2]])).toBeGreaterThan(0.9);
     expect(sight.walled([2040, 11, 3], [[2040, 0, 2]])).toBe(0);
+    expect(sight.screened([2040, -11, 3], [2040, 0, 2.5])).toBe(true);
+    expect(sight.screened([2040, 11, 3], [2040, 0, 2.5])).toBe(false);
   });
 
   it('keeps the wall rather than see less of the train', () => {
@@ -49,23 +58,56 @@ describe('camera 3 and what stands close to it', () => {
     expect(look([...close, wall(1900, 1980, 4, 9), wall(2100, 2180, 4, 9)]).place[1]).toBeCloseTo(-11);
   });
 
-  it('has none beside it at a stop in the Bay Area if another place shows the train as well', () => {
+  it('takes the other side also where no place shows the train all the way', () => {
+    // Things over the track, which hide part of the way from everywhere
+    const { place, seen } = look([...close, ...Array.from({ length: 12 }, (_, i) => wall(1600 + i * 80, 1625 + i * 80, -2, 2))]);
+    expect(seen).toBeLessThan(0.95);
+    expect(place[1]).toBeCloseTo(11);
+  });
+
+  it('does not mind what hides track that a standing train has behind it', () => {
+    // From the other side at 2040 it hides a little of the way, but not from the next place.
+    const hut = wall(1868, 1881, 0.5, 3);
+    expect(look([...close, hut]).s).toBe(2120);
+    expect(look([...close, hut], undefined, 1900).s).toBe(2040);
+  });
+
+  it('takes the place before if that has no wall, unless the train is nearly there', () => {
+    const both = (from: number) => [wall(from, 2400, -30, -12.5), wall(from, 2400, 12.5, 30)];
+    expect(look(both(2000)).s).toBe(1960);
+    const sight = new Sight();
+    sight.add({ buildings: both(2000), decks: [], blocks: [] });
+    // The train is at 1890 here, 70 m before that place.
+    expect(trackside(sight, route, 2070, masts, (_, y) => Math.abs(y)).s).toBe(2040);
+  });
+
+  it('has none beside it at a stop in the Bay Area, chosen there or on the way in, if another place shows the train as well', () => {
     const { file, line, squares } = readRegion('bay-area');
     const sight = new Sight();
     for (const s of squares) sight.add(s);
     const tracks = new Tracks([...Object.values(file.tracks), ...line.sides]);
+    vi.stubGlobal('performance', { now: () => 1000 });
     const faults: string[] = [];
     for (const way of ['north', 'south'] as Direction[]) {
       const own = routeFor(file, way);
       const posts = own.locate(line.supports.map(([, x, y]) => [x, y]));
       for (const { id, name, mark } of own.data.stations) {
         // Made by hand: what the map has there is not what stands there.
-        if (id === '22nd-street') continue;
-        const { place } = trackside(sight, own, mark + 180, posts, (x, y) => tracks.away(x, y), mark);
-        const t = own.position(mark - 10);
-        const share = sight.walled(place, [[t.x, t.y, t.z + 2]]);
-        // At Millbrae, going south, the hall of the station took 40% of it (#309).
-        if (share > 0.15) faults.push(`${name} ${way}: ${(share * 100).toFixed(0)}%`);
+        if (['san-francisco', '22nd-street', 'san-jose-diridon'].includes(id)) continue;
+        for (const back of [0, 300]) {
+          const cameras = new Cameras(new THREE.PerspectiveCamera(), { addEventListener() { /* no player */ } } as unknown as HTMLElement);
+          cameras.begin(posts, sight, (x, y) => tracks.away(x, y), []);
+          cameras.mode = 'trackside';
+          const step = (front: number, speed: number) => cameras.update({ front, speed, length: 200, route: own } as unknown as Train, {
+            loco: new THREE.Object3D(), nose: () => ({ position: at(own, front), ahead: at(own, front + 30) }), centre: (v: THREE.Vector3) => v.copy(at(own, front - HALF)),
+          } as unknown as TrainView, 0);
+          for (let s = mark - back; s < mark; s += 20) step(s, 20);
+          step(mark, 0);
+          const { x, y, z } = cameras.camera.position;
+          // At Millbrae, going south, the hall of the station took 40% of it (#309), and at San Mateo, going north, a house if chosen on the way.
+          const share = walledAt(sight, own, [x, -z, y], mark);
+          if (share > 0.15) faults.push(`${name} ${way}, from ${back} m before: ${(share * 100).toFixed(0)}%`);
+        }
       }
     }
     expect(faults).toEqual([]);

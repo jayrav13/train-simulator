@@ -4,7 +4,7 @@ import { Look, type Limits } from './cab/look';
 import { closest, EYE, SIGHT } from './cab/plan';
 import { place as inCab } from './cab/shape';
 import { ease } from './ease';
-import { clearOrbit, clearWires, lens, orbitPlace, runsThrough, sees, shows, trackside, type Beam, type Offset, type Orbit, type Place, type Room, type Sight } from './sight';
+import { clearOrbit, clearWires, lens, LESS, orbitPlace, runsThrough, screenedAt, sees, shows, trackside, WALLED, walledAt, type Beam, type Offset, type Orbit, type Place, type Room, type Sight, type Spot } from './sight';
 import type { TrainView } from './train-view';
 
 /** Nothing closer to the camera than this is drawn, m. The less, the worse far things are told apart. */
@@ -392,6 +392,11 @@ export class Cameras {
     this.fresh = true;
   }
 
+  /** Camera 3 goes to a place, picked with the train at `from` */
+  private stand({ s, place: [x, y, z] }: Spot, from: number) {
+    this.spot = { s, from, position: new THREE.Vector3(x, z, -y) };
+  }
+
   /** `rate`: how much faster than life the trip runs */
   update(train: Train, view: TrainView, ahead: number, rate = 1) {
     const { camera } = this;
@@ -457,14 +462,20 @@ export class Cameras {
     } else {
       const s = train.front;
       const stands = Math.abs(train.speed) < STILL;
-      // A train that has come to a stand behind something is looked at from elsewhere, once.
-      const lost = stands && !this.stood && this.spot && !sees(this.sight!, train.route, [this.spot.position.x, -this.spot.position.z, this.spot.position.y], s);
+      // A train that has come to a stand behind something, or beside a wall that fills the picture, is looked at from elsewhere, once.
+      const came = stands && !this.stood && this.spot ? [this.spot.position.x, -this.spot.position.z, this.spot.position.y] as Place : null;
+      const lost = came && !sees(this.sight!, train.route, came, s);
+      const shut = came && !lost ? walledAt(this.sight!, train.route, came, s) : 0;
       this.stood = stands;
       if (!this.spot || lost || s > this.spot.s + train.length + 60 || (s < this.spot.s - 400 && Math.abs(s - this.spot.from) > AGAIN)) {
-        const { s: there, place: [x, y, z] } = trackside(this.sight!, train.route, s + 180, this.masts, this.toTrack, stands ? s : undefined);
-        this.spot = { s: there, from: s, position: new THREE.Vector3(x, z, -y) };
+        this.stand(trackside(this.sight!, train.route, s + 180, this.masts, this.toTrack, stands ? s : undefined), s);
+      } else if (shut > WALLED) {
+        const other = trackside(this.sight!, train.route, s + 180, this.masts, this.toTrack, s);
+        const [now, then] = [came!, other.place].map((place) => screenedAt(this.sight!, train.route, place, s));
+        // Not behind a row of columns instead
+        if (then <= now && sees(this.sight!, train.route, other.place, s) && walledAt(this.sight!, train.route, other.place, s) <= shut - LESS) this.stand(other, s);
       }
-      camera.position.copy(this.spot.position);
+      camera.position.copy(this.spot!.position);
       view.centre(this.focus).y += 2;
       camera.lookAt(this.focus);
       fov = lens(camera.position.distanceTo(this.focus));

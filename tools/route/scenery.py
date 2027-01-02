@@ -880,11 +880,14 @@ def crossbeams(masts, hung, ref, step, limit):
 
 def feet(masts, hung, held, ground, painted, limit, ref, step):
     """What masts stand on where the land is further down than their foundation, as beside a raised platform: a pier of concrete down to
-    it, or, where that would stand in a street, a bracket out from what is beside it (`held`: platforms and bridges of the line)."""
+    it, or, where that would stand in a street, a bracket out from what is beside it (`held`: platforms and bridges of the line).
+    `ground` is the land as it is drawn, as on a steep bank its grid can be half a metre below the exact one."""
     without, high = {s for s, _ in hung}, long_bridges(ref, step, limit)
     at = [(Point(x - dy * o, y + dx * o), np.array([-dy, dx]) * (-1 if o > 0 else 1), (dx, dy), z, s) for s, x, y, dx, dy, z, *poles in masts
           if round(s, 1) not in without and not high[min(int(s / step), len(high) - 1)] for o in poles[:2]]
-    low = ground(*np.array([p.coords[0] for p, *_ in at]).T)
+    # On a slope one side of a foundation is further down than its middle.
+    around = np.array([p.coords[0] for p, *_ in at])[:, None] + [[a * SOLE, b * SOLE] for a, b in ((0, 0), (1, 1), (1, -1), (-1, 1), (-1, -1))]
+    low = ground(*around.reshape(-1, 2).T).reshape(-1, 5).min(1)
     streets, near = STRtree([p.buffer(w / 2 + 0.3) for w, p in painted]), STRtree(held)
     out = []
     for (p, inward, d, z, s), foot in zip(at, low):
@@ -1024,8 +1027,8 @@ def supports(ref, tracks, structures, solid, platforms, lines, step, reach, road
                 # Side tracks between them can push both poles there into each other's place.
                 if max(second[1] - poles[1], poles[0] - second[2]) < 1:
                     continue
-            span = LineString([q[i] + n * o for o in poles]).buffer(3)
-            if span.intersects(structures) or (not through and len(rows_of.query(LineString([q[i] + n * o for o in poles]).buffer(0.5), "intersects"))):
+            beams = [LineString([q[i] + n * o for o in two]) for two in ([poles, second[1:]] if second else [poles])]
+            if any(b.buffer(3).intersects(structures) or (not through and len(rows_of.query(b.buffer(0.5), "intersects"))) for b in beams):
                 continue
             best = [i * step, *q[i], *d[i], z[i], *poles, *offsets]
             at = round(float(i * step), 3)
@@ -1138,6 +1141,7 @@ def fences(lines, solid, bridges, painted, ground):
     return out
 
 
+SOLE = 0.45  # half as wide as that foundation, m
 FOUNDATION = 1.7  # how far below the rails the foundation of a mast ends, as drawn in src/render/catenary.ts, m
 STRIP = 0.7  # width of the warning strip along the edge of a platform, m
 

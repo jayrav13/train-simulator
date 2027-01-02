@@ -25,6 +25,7 @@ SAMPLE = 2.0
 TRENCH = 2.4  # from the middle of a track to the wall between it and a higher one, at most, m
 CLOSE = 7.0  # tracks this far apart have a wall between them rather than a bank
 CLOSE_OWN = 8.5  # the same beside a main track on a level of its own, whose bank would reach over the ties of the others through the grid of the ground, m
+PIECE = 3.0  # a little more than half the way between two points of a track, for the piece of it that is nearest to one of them, m
 ROUND = 30.0  # what lies this far around such a track is looked at with that, m
 BANK = 14.0  # from the middle of a track to where the land is as the survey has it, m
 HALF = 2.3  # a little less than half the way between two points of a track, m
@@ -119,7 +120,10 @@ class Beside:
             far, j = self.others.query(p[k])
             here, close = d[k], np.full(len(k), CLOSE)
             if (new := self.anew[i[k]]).any():
-                off = lambda m: np.abs(((p[k] - self.q[m])[:, ::-1] * self.way[m] * [1, -1]).sum(1))
+                def off(m):
+                    """To the piece of track around a point of it: past its end, and where the next points are in a trench, that is all there is of it."""
+                    away, way = p[k] - self.q[m], self.way[m]
+                    return np.hypot((away[:, ::-1] * way * [1, -1]).sum(1), np.maximum(np.abs((away * way).sum(1)) - PIECE, 0))
                 far, here, close = np.where(new, off(self.rest[j]), far), np.where(new, off(i[k]), here), np.where(new, CLOSE_OWN, close)
             # Only from a track that is itself close. Where the gap opens it is shared halfway again, step by step, or the bank would end at once.
             share = np.clip((close - far - here) / 2, 0, 1)

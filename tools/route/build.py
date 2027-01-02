@@ -1720,6 +1720,22 @@ def main():
         parted[k] = pieces, edges_of
         low_streets.walled += walled
     print(f"{sum(len(w) for _, w in parted.values())} pieces of wall between streets and the line")
+    cells_cut = {(*k, *piece[:2]) for k, (pieces, _) in parted.items() for piece in pieces}
+
+    def drawn(x, y):
+        """The ground as the browser draws it: in two triangles between the points of its grid. Squares that a wall runs through are cut exactly."""
+        p = np.column_stack([x, y])
+        exact = ground(x, y)
+        out = exact.copy()
+        for k in set(map(tuple, np.floor(p / CHUNK).astype(int).tolist())) & heights.keys():
+            at = np.flatnonzero((np.floor(p / CHUNK) == k).all(1))
+            h, cell = heights[k], FINE_CELL if k in fine else CELL
+            (i, j), (u, v) = np.array(np.divmod((p[at] - np.array(k) * CHUNK) / cell, 1)).transpose(0, 2, 1)
+            i, j = i.astype(int), j.astype(int)
+            a, b, c, d = h[j, i], h[j, i + 1], h[j + 1, i], h[j + 1, i + 1]
+            flat = np.where(u + v <= 1, a + (b - a) * u + (c - a) * v, d + (c - d) * (1 - u) + (b - d) * (1 - v))
+            out[at] = np.where([(*k, *c) in cells_cut for c in zip(i.tolist(), j.tolist())], exact[at], flat)
+        return out
     stage("cuts and walls of the land")
     crossings = scenery.crossings(osm, geometry, main_lines, lines, tree, all_z, ground, ways) if sides else []
     crossed = [scenery.outline(c) for c in crossings]
@@ -1769,7 +1785,7 @@ def main():
     # Stairs, ramps and shelters beside the platforms
     fitted = [s for p, about in to_furnish if about is not None for s in furnishing.beside(p)]
     painted, marks, walks = streets.streets(ways, geometry, lines, [scenery.outline(d) for d in rail_decks], shapes, crossed, lifted, all_ways)
-    rail_blocks += scenery.feet(poles, hung, [*shapes, *[scenery.outline(d) for d in rail_decks]], ground, [(w, p) for _, w, p in painted], conf.get("longBridge", 200), ref, STEP)
+    rail_blocks += scenery.feet(poles, hung, [*shapes, *[scenery.outline(d) for d in rail_decks]], drawn, [(w, p) for _, w, p in painted], conf.get("longBridge", 200), ref, STEP)
     stage("streets")
     fences = scenery.fences(lines, [*near_line, *shapes, *decks, *crossed, *fitted], [scenery.outline(d) for d in rail_decks], painted, ground)
     print(f"{sum(p.length for *_, p in painted) / 1000:.0f} km of streets and paths, {len(marks)} marked stretches, {len(walks)} crosswalks")

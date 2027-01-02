@@ -380,7 +380,7 @@ class Beds:
             out.append(own.difference(unary_union([*lower.get(i, []), *level[np.sort(near.query(own))]])))
         return out
 
-    def __call__(self, p, z, upper=False):
+    def __call__(self, p, z, upper=None):
         """The land at places where it is `z` without streets. Where a street lies close above another one or a track, there are two
         answers: on the `upper` side of the wall between them, and below it."""
         if self.pieces is None or not len(p):
@@ -388,18 +388,29 @@ class Beds:
         points = shapely.points(p)
         i, j = self.tree.query(points, predicate="intersects")
         scale = np.where(self.fine(p), 1.0, 2.0)[i]
-        beyond = np.maximum(shapely.distance(self.pieces[j], points[i]) - self.half[j], 0)
+        edge = shapely.distance(self.pieces[j], points[i]) - self.half[j]
+        beyond = np.maximum(edge, 0)
         good = beyond / scale < FOOT
         if not good.any():
             return z
-        i, j, beyond, off = i[good], j[good], beyond[good], (beyond / scale)[good]
+        i, j, edge, beyond, off = i[good], j[good], edge[good], beyond[good], (beyond / scale)[good]
         level = np.interp(shapely.line_locate_point(self.pieces[j], points[i]) + self.jump[j], self.chain, self.heights)
         weight = (off + 0.3) ** -2.0 * (1 - off / FOOT)
         # Of two close to each other only the one on this side of the wall counts.
         ends = []
+        closest = np.full(len(p), np.inf)
+        np.minimum.at(closest, i, beyond)
         for sign in (1, -1):
             # A nearer one goes before one that is hardly higher, or lower.
-            order = np.lexsort((0.15 * beyond - sign * level, i))
+            best, turn = 0.15 * beyond - sign * level, np.zeros(len(i))
+            if upper and sign > 0:
+                # Above the wall it is the street that the place is on, and not one that lies higher still and ends close by, such as at a
+                # bridge over it, or all of this one would be as high as that, up to where the land is cut. Where two lie over each other it
+                # is the lower one, as `ledges` leaves that out of what is kept high for the other. Not right at its edge, which is where the wall stands.
+                on = edge < -VERGE
+                turn = np.where(on, 0, np.where(beyond <= closest[i] + VERGE, 1, 2))
+                best = np.where(on, level, best)
+            order = np.lexsort((best, turn, i))
             order = order[np.concatenate([[True], np.diff(i[order]) > 0])]
             top, far, which = np.zeros(len(p)), np.zeros(len(p)), np.full(len(p), -1)
             top[i[order]], far[i[order]], which[i[order]] = level[order], beyond[order], j[order]
@@ -418,7 +429,15 @@ class Beds:
                 walled[k] *= np.clip((np.sqrt(((p[k][:, None] - met[0]) ** 2).sum(2)).min(1) - met[1]) / 6, 0, 1)
         other = (top[i] - level if upper else level - low[i]) / np.maximum(apart[i], 0.01)
         # In powers, as the weight of the nearer one is a hundred times that of the other.
-        weight = weight * 1e-4 ** (walled[i] * np.clip(2 * other, 0, 1)) + 1e-9
+        apart_from = walled[i] * np.clip(2 * other, 0, 1)
+        if upper:
+            # No wall stands between two that are both kept high, side by side, so a low step between them is a slope.
+            at = shapely.line_interpolate_point(self.pieces[j], shapely.line_locate_point(self.pieces[j], points[i]))
+            apart_from *= 1 - shapely.contains_properly(upper, at) * np.clip(2.5 - apart[i], 0, 1)
+        weight = weight * 1e-4 ** apart_from + 1e-9
+        if upper:
+            # One that passes well above the street that the place is on has its own ground, and no part in this.
+            weight *= 1e-4 ** (np.clip(level - top[i] - 1, 0, 1) * np.clip(1 - beyond / 3, 0, 1))
         total, own, least = np.zeros(len(p)), np.zeros(len(p)), np.full(len(p), np.inf)
         np.add.at(total, i, weight)
         np.add.at(own, i, weight * level)
@@ -593,6 +612,8 @@ class Streets:
             whole = unary_union(found).difference(unary_union([self.clear, *self.parts])).buffer(-0.2).buffer(0.2).simplify(0.1)
             self.high = [p for p in shapely.get_parts(whole) if p.geom_type == "Polygon" and p.area > 4]
         self.ledge = STRtree(self.high)
+        self.kept = unary_union(self.high)
+        prepare(self.kept)
 
     def spared(self, platforms):
         """The parts of platforms that the bed of a street, or the slope from it, would reach over."""
@@ -669,7 +690,7 @@ class Streets:
 
     def above(self, p):
         """Height of a street right above a track or another street."""
-        return self.dug(p, self.beds(p, self.natural(*p.T), True))[0]
+        return self.dug(p, self.beds(p, self.natural(*p.T), self.kept))[0]
 
     def bare(self, lines):
         """Streets are painted in their full width, but not on top of a wall beside them."""

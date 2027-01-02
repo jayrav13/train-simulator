@@ -54,7 +54,11 @@ describe.each(REGIONS)('stations of $name', ({ id }) => {
   };
 
   it('no building stands in the way along a platform', () => {
-    const buildings = squares.flatMap((s) => s.buildings).filter((b) => b.kind !== 'roof');
+    const buildings = squares.flatMap((s) => s.buildings).filter((b) => b.kind !== 'roof').map((b) => {
+      const [xs, ys] = [0, 1].map((k) => b.p.map((q) => q[k]));
+      return { ...b, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+    });
+    const found: string[] = []; // one check at the end, as one for each building at each place takes minutes
     for (const p of platforms) {
       const floor = Math.max(...p.top.flat().map((q) => q[2])) + high;
       const near = buildings.filter((b) => b.z < floor + 2 && b.top > floor + 0.5);
@@ -62,9 +66,10 @@ describe.each(REGIONS)('stations of $name', ({ id }) => {
       for (const piece of p.strip) {
         const [x, y] = [0, 1].map((k) => piece.reduce((sum, q) => sum + q[k], 0) / piece.length);
         if (buried(x, y)) continue;
-        for (const b of near) expect(inside(x, y, b.p), `${p.name}: a ${b.kind} at ${x.toFixed()}, ${y.toFixed()}`).toBe(false);
+        for (const b of near) if (x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1 && inside(x, y, b.p)) found.push(`${p.name}: a ${b.kind} at ${x.toFixed()}, ${y.toFixed()}`);
       }
     }
+    expect(found).toEqual([]);
   });
 
   it('masts beside a platform stand on something', () => {

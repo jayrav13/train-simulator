@@ -224,8 +224,6 @@ async function main() {
     const group = new THREE.Group().add(view.group, signals.group, ...parked.map((p) => p.group));
     if (leader) group.add(leader.group);
     soak(group);
-    // Made here, or the first look at them on the way in would wait for it.
-    for (const p of parked) void picture.compile(p.group, scene, camera);
     // Not part of the world, so it does not get wet.
     group.add(marker.group);
     if (run) {
@@ -249,7 +247,7 @@ async function main() {
     run = { sim, view, leader, signals, marker, parked, group, choice, cues: new Cues(sim), listener: new Listener(sim, covers.map(({ at, half }) => {
       const [s] = route.locate([at]);
       return [s - half, s + half];
-    })), reported: false, saved: null, turned: false };
+    })), reported: false, saved: null, turned: false, drawn: false };
     pause(false);
     if (loading.open) {
       // Draw it unseen until the ground photos around the train have arrived.
@@ -275,6 +273,8 @@ async function main() {
     saved: string | null;
     /** Whether a run back has been offered since the train last came to the end of the line */
     turned: boolean;
+    /** Whether its first picture has been drawn */
+    drawn: boolean;
   };
   let run = null as Run | null;
   let clock = new Clock(() => {});
@@ -595,6 +595,11 @@ async function main() {
     sound(attempt, sounds, () => cues.next(clock.rate), () => (running ? listener.next(ear(), horn, world.bells.values(), clock.rate) : null));
     // Behind the loading page it is drawn too: that puts everything on the graphics card.
     if (still.needs(running || loading.open, camera, now) && !picture.render(scene, camera)) still.wake();
+    if (!run.drawn) {
+      run.drawn = true;
+      // What comes into view later, or the first look at it would wait for its programs. Not before the first picture, as the light of the sky is part of them.
+      for (const o of [marker.group, ...parked.map((p) => p.group)]) void picture.compile(o, scene, camera);
+    }
   };
   renderer.setAnimationLoop(frame);
   // Chrome can stop drawing a tab without calling it hidden, and the last horn would go on.

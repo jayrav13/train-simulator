@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { LineFile, Rails, RouteFile } from '../route-file';
 import { ACS64, AMFLEET } from '../sim/config';
 import type { Trip } from '../sim/plan';
+import { CONTACT } from './catenary';
 import { toScene } from './geometry';
 import type { TrainModels, VehicleModel } from './models';
 import type { Close, Sight } from './sight';
@@ -23,14 +24,14 @@ export interface Parked {
   coaches: [few: number, many: number];
   /** Whether the tracks end at `to`. Elsewhere a train stands anywhere along its platform */
   ends: boolean;
-  /** Whether that is below ground, where no wires are over these tracks: the pantograph is down, and there is no sun to cast a shadow */
-  below: boolean;
+  /** The wire over a track that trains touch, in the scene. None below ground, where there is no sun to cast a shadow either */
+  wire?: (track: string) => THREE.Vector3[];
 }
 
 /** A stand with its rails: metres along them, counted from their first point */
 export interface Berth extends Stand { rails: Rails; /** Chainage of each point */ at: number[]; s: [from: number, to: number] }
 /** A vehicle of a standing train: its middle on the rails, and whether its front faces the way these count */
-export interface Standing { berth: Berth; cars: { loco: boolean; s: number; way: 1 | -1 }[]; below: boolean }
+export interface Standing { berth: Berth; cars: { loco: boolean; s: number; way: 1 | -1 }[]; /** Whether the pantograph is down, as no wire is over it */ down: boolean; below: boolean }
 
 /** A track runs this close to both ends of its stand, m */
 const ON = 0.6;
@@ -119,6 +120,21 @@ function close(a: Berth, b: Berth): boolean {
   return false;
 }
 
+/** The head of the raised pantograph: how far behind the middle of the locomotive, and how far to each side and up or down the wire may be, m */
+const HEAD = { behind: 4.56, side: 0.6, high: 0.06 };
+
+/** Whether a wire lies on the raised pantograph of a locomotive there. */
+function wired(wire: THREE.Vector3[], berth: Berth, s: number, way: 1 | -1): boolean {
+  const p = toScene(...placeOn(berth, s - way * HEAD.behind));
+  return wire.some((b, i) => {
+    if (!i) return false;
+    const a = wire[i - 1];
+    const [dx, dz] = [b.x - a.x, b.z - a.z];
+    const u = Math.min(Math.max(((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1), 0), 1);
+    return Math.hypot(a.x + dx * u - p.x, a.z + dz * u - p.z) < HEAD.side && Math.abs(a.y + (b.y - a.y) * u - p.y - CONTACT) < HEAD.high;
+  });
+}
+
 /** Numbers from 0 to 1 that are always the same for the same text */
 function dice(text: string) {
   let h = 2166136261;
@@ -135,7 +151,7 @@ function dice(text: string) {
 export const keyOf = ({ from, calls, open }: Pick<Trip, 'from' | 'calls' | 'open'>) => [from, ...calls.map((c) => c.station), open ? 'open' : ''].join(' ');
 
 /** Which trains stand at a station during a trip: worked out from the trip alone, so that it looks the same each time. */
-export function choose({ trains, coaches, ends, below }: Omit<Parked, 'stands'>, all: Berth[], key: string): Standing[] {
+export function choose({ trains, coaches, ends, wire }: Omit<Parked, 'stands'>, all: Berth[], key: string): Standing[] {
   const roll = dice(key);
   const between = ([few, many]: [number, number]) => few + Math.floor(roll() * (many - few + 1));
   const order = all.map((berth) => ({ berth, by: roll() })).sort((a, b) => a.by - b.by).map(({ berth }) => berth);
@@ -165,13 +181,12 @@ export function choose({ trains, coaches, ends, below }: Omit<Parked, 'stands'>,
     const way = (leaves ? -on : on) as 1 | -1;
     /** The end that the locomotive faces */
     let s = leaves ? to - on * (back + long) : to - on * back;
-    out.push({
-      berth, below, cars: specs.map((spec) => {
-        const middle = s - way * (spec.length / 2);
-        s -= way * spec.length;
-        return { loco: spec === ACS64, s: middle, way };
-      }),
+    const cars = specs.map((spec) => {
+      const middle = s - way * (spec.length / 2);
+      s -= way * spec.length;
+      return { loco: spec === ACS64, s: middle, way };
     });
+    out.push({ berth, below: !wire, down: !wire || !wired(wire(berth.track), berth, cars[0].s, way), cars });
   }
   return out;
 }
@@ -228,17 +243,22 @@ function pieces(model: VehicleModel): Piece[] {
 
 /** The roof of the locomotive ends below this, and its pantograph is above, m; and how much of its height is left when it is down */
 const [DECK, FOLDED] = [4.2, 0.15];
-const down = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
+const folded = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
+/** Whether a shape reaches above the roof */
+function high(shape: THREE.BufferGeometry): boolean {
+  if (!shape.boundingBox) shape.computeBoundingBox();
+  return shape.boundingBox!.max.y > DECK;
+}
 /** A shape with the pantograph down. Everything but the places of its points is that of the model, so it stays as long as that. */
 export function lowered(shape: THREE.BufferGeometry): THREE.BufferGeometry {
-  let low = down.get(shape);
+  let low = folded.get(shape);
   if (low) return low;
   const points = shape.getAttribute('position').clone() as THREE.BufferAttribute;
   for (let i = 0; i < points.count; i++) if (points.getY(i) > DECK) points.setY(i, DECK + (points.getY(i) - DECK) * FOLDED);
   low = new THREE.BufferGeometry();
   for (const [name, a] of Object.entries(shape.attributes)) low.setAttribute(name, name === 'position' ? points : a);
   low.setIndex(shape.index);
-  down.set(shape, low);
+  folded.set(shape, low);
   return low;
 }
 
@@ -250,7 +270,7 @@ export class ParkedView {
 
   constructor(trains: Standing[], models: TrainModels) {
     this.group.name = 'standing trains';
-    const cars = trains.flatMap(({ berth, cars: some, below }) => some.map((c, i) => ({ ...c, berth, below, last: i === some.length - 1 })));
+    const cars = trains.flatMap(({ berth, cars: some, down }) => some.map((c, i) => ({ ...c, berth, down, last: i === some.length - 1 })));
     // Near the trains, as large numbers are too coarse on the graphics card
     this.centre = toScene(...placeOn(cars[0].berth, cars[0].s)).round();
     this.group.position.copy(this.centre);
@@ -262,11 +282,11 @@ export class ParkedView {
       node.updateMatrix();
       return node.matrix.clone();
     };
-    const placed = cars.map(({ berth, s, way, loco, below, last }) => {
+    const placed = cars.map(({ berth, s, way, loco, down, last }) => {
       const offset = (loco ? models.loco : models.coach).trucks[0].position.z;
       const on = (d: number) => toScene(...placeOn(berth, s + way * d)).sub(this.centre);
       const [front, back] = [on(offset), on(-offset)];
-      return { loco, below, last, body: facing(back.clone().lerp(front, 0.5), front), trucks: [facing(front, on(offset + 1.3)), facing(back, on(-offset + 1.3))] };
+      return { loco, down, last, body: facing(back.clone().lerp(front, 0.5), front), trucks: [facing(front, on(offset + 1.3)), facing(back, on(-offset + 1.3))] };
     });
     const add = (shape: THREE.BufferGeometry, material: THREE.Material | THREE.Material[], shadow: boolean, at: THREE.Matrix4[]) => {
       if (!at.length) return;
@@ -284,10 +304,11 @@ export class ParkedView {
       // The lamps at its front are part of one of its two materials. They are off.
       const dark = all.find((p) => p.at[0].truck !== undefined)?.material;
       for (const { shape, material, shadow, at } of all) {
-        for (const below of [true, false]) {
-          // Of the locomotive only the body has anything above its roof.
-          add(below && loco && shadow ? lowered(shape) : shape, loco && dark ? dark : material, shadow && !below,
-            some.filter((p) => p.below === below).flatMap((p) => at.map(({ place, truck }) => (truck === undefined ? p.body : p.trucks[truck]).clone().multiply(place))));
+        // Only what has the pantograph differs where that is down.
+        const tall = loco && shadow && high(shape);
+        for (const down of tall ? [true, false] : [false]) {
+          add(down ? lowered(shape) : shape, loco && dark ? dark : material, shadow && !trains[0].below,
+            some.filter((p) => !tall || p.down === down).flatMap((p) => at.map(({ place, truck }) => (truck === undefined ? p.body : p.trucks[truck]).clone().multiply(place))));
         }
       }
     }

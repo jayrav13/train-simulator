@@ -10,7 +10,7 @@ import { DEPOT, HUTS, LAMP, LAMPS, NAMES, PLATFORMS, POLE, POLES, ROOF, ROOFS, S
 import { columns, sheds } from './sheds';
 import { Site } from './site';
 import { furniture } from './things';
-import { hung, pole, wires } from './wires';
+import { hung, pole, side, wires } from './wires';
 
 /** San Jose Diridon (#152): a brick depot of 1935, red-brown sheds over low platforms, and nine tracks below black poles. */
 export function make({ file, line }: WorldData): Landmark {
@@ -56,7 +56,7 @@ export function make({ file, line }: WorldData): Landmark {
       stands: PLATFORMS.flatMap(({ u: [from, to], tracks }, platform) => tracks.filter((n) => n > 4).map((n) => ({
         track: `${n}`, platform, from: site.flat(from + 3, site.across(n, from + 3)), to: site.flat(to - 3, site.across(n, to - 3)),
       }))),
-      trains: [2, 4], coaches: [4, 6], ends: false, below: false,
+      trains: [2, 4], coaches: [4, 6], ends: false, wire: (track) => side(site, Number(track)).contact,
     },
     roofs: hung(site, line),
     poles: POLES.map((p) => site.flat(p.u, pole(site, p))),

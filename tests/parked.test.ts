@@ -3,7 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { choices, type Journey } from '../src/network';
 import { prepare, REGIONS } from '../src/regions';
 import { EYES, NOSE } from '../src/render/cameras';
+import { CONTACT } from '../src/render/catenary';
 import { landmarks, without } from '../src/render/landmarks';
+import type { Look as SanFrancisco } from '../src/render/landmarks/san-francisco/look';
+import { Site as FourthStreet } from '../src/render/landmarks/san-francisco/site';
+import { wires as sanFrancisco } from '../src/render/landmarks/san-francisco/wires';
+import type { Look as Diridon } from '../src/render/landmarks/san-jose-diridon/look';
+import { Site as DiridonSite } from '../src/render/landmarks/san-jose-diridon/site';
+import { wires as sanJose } from '../src/render/landmarks/san-jose-diridon/wires';
 import type { TrainModels, VehicleModel } from '../src/render/models';
 import { APART, berths, choose, keyOf, lowered, ParkedView, placeOn, solids, type Standing } from '../src/render/parked';
 import { sees, Sight, trackside, type Place } from '../src/render/sight';
@@ -123,6 +130,40 @@ describe.each(PLACES)('trains standing at $station', ({ id, station, tracks }) =
         for (const p of points(t)) for (const q of points(o)) expect(Math.hypot(p[0] - q[0], p[1] - q[1]), `${t.berth.track} and ${o.berth.track}, ${name(journey)}`).toBeGreaterThan(2 * SIDE + 0.15);
       }));
     }
+  });
+
+  it('has its pantograph up only where a wire lies on it, by the wires that are drawn', async () => {
+    const { file, line, trips } = await all();
+    /** Stands in for the colours, which are not looked at */
+    const look = new Proxy({}, { get: () => new THREE.MeshBasicMaterial() });
+    const material = new THREE.ShaderMaterial();
+    const made = station === 'san-francisco' ? [...sanFrancisco(new FourthStreet({ file, line }), look as SanFrancisco, line, material)]
+      : station === 'san-jose-diridon' ? [...sanJose(new DiridonSite({ file, line }), look as Diridon, line, material)] : [];
+    const pieces: [THREE.Vector3, THREE.Vector3][] = [];
+    for (const m of made) {
+      if (!(m instanceof THREE.Mesh) || !m.geometry.attributes.along) continue;
+      const { position, edge } = m.geometry.attributes as Record<string, THREE.BufferAttribute>;
+      // Four points for each piece. The wire that trains touch is the one this thick.
+      for (let i = 0; i < position.count; i += 4) if (Math.abs(edge.getY(i) - 0.011) < 1e-6) pieces.push([0, 2].map((k) => new THREE.Vector3().fromBufferAttribute(position, i + k).add(m.position)) as [THREE.Vector3, THREE.Vector3]);
+    }
+    const faults = new Set<string>();
+    const count = { up: 0, down: 0 };
+    const near = new THREE.Vector3();
+    for (const { journey, trains } of trips) for (const { berth, cars: [loco], down } of trains) {
+      count[down ? 'down' : 'up']++;
+      const [x, y, z] = placeOn(berth, loco.s - loco.way * 4.56);
+      const head = new THREE.Vector3(x, z + CONTACT, -y);
+      // Right at the limit either will do.
+      const [side, high] = down ? [0.55, 0.05] : [0.65, 0.07];
+      const on = pieces.some(([a, b]) => {
+        new THREE.Line3(a, b).closestPointToPoint(head, true, near);
+        return Math.hypot(near.x - head.x, near.z - head.z) < side && Math.abs(near.y - head.y) < high;
+      });
+      if (on === down) faults.add(`${down ? 'down below a wire' : 'up without one'} on ${berth.track}, ${name(journey)}`);
+    }
+    expect([...faults]).toEqual([]);
+    // All of them at San Francisco, and none below ground
+    expect([count.up > 0, count.down > 0]).toEqual({ 'san-francisco': [true, false], 'san-jose-diridon': [true, true], 'new-york-penn': [false, true] }[station]);
   });
 
   it('hides neither a signal nor the mark nor the platform from the driver', async () => {
@@ -249,7 +290,8 @@ describe('the shapes of standing trains', () => {
   };
   const sides = [0, 1, 2].map((n): Rails => ({ x: [0, 100, 200, 300], y: [0, 0, 0, 0].map(() => n * 10), z: [5, 5, 5, 5] }));
   const stands = [0, 1, 2].map((n) => ({ track: `${n}`, platform: n, from: [10, n * 10] as [number, number], to: [290, n * 10] as [number, number] }));
-  const some = (below: boolean) => choose({ trains: [2, 2], coaches: [3, 3], ends: true, below }, berths({ file: { tracks: {} }, line: { sides } }, stands), 'a trip');
+  /** Over all of their tracks, or none */
+  const some = (wired: boolean) => choose({ trains: [2, 2], coaches: [3, 3], ends: true, wire: wired ? (n) => [new THREE.Vector3(0, 5 + CONTACT, -10 * Number(n)), new THREE.Vector3(300, 5 + CONTACT, -10 * Number(n))] : undefined }, berths({ file: { tracks: {} }, line: { sides } }, stands), 'a trip');
 
   // What `keepOnCard` or `free` did to them would leave them blank in the next region (#294).
   it('are those of the models, which keep their points and are never freed, whatever becomes of a trip or a region', () => {
@@ -258,8 +300,8 @@ describe('the shapes of standing trains', () => {
     for (const { body, trucks } of Object.values(models) as VehicleModel[]) for (const o of [body, ...trucks]) o.traverse((m) => { if (m instanceof THREE.Mesh) shapes.add(m.geometry as THREE.BufferGeometry); });
     let freed = 0;
     for (const g of shapes) g.addEventListener('dispose', () => { freed++; });
-    for (const below of [false, true, false]) {
-      const view = new ParkedView(some(below), models);
+    for (const wired of [true, false, true]) {
+      const view = new ParkedView(some(wired), models);
       const meshes = view.group.children as THREE.InstancedMesh[];
       // One draw for each shape, however many vehicles there are
       expect(meshes.length).toBeLessThanOrEqual(9);
@@ -289,7 +331,7 @@ describe('the shapes of standing trains', () => {
 
   it('stand on their rails with the front where the locomotive is', () => {
     const models: TrainModels = { loco: vehicle(), coach: vehicle() };
-    const [train] = some(false);
+    const [train] = some(true);
     const view = new ParkedView([train], models);
     const place = new THREE.Matrix4();
     (view.group.children[0] as THREE.InstancedMesh).getMatrixAt(0, place);

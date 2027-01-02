@@ -45,7 +45,7 @@ export function make({ file, line }: WorldData): Landmark {
         const at = layout.beside(p, side);
         return at ? [{ track: p.tracks[side], platform, from: toRoute(...at.from), to: toRoute(...at.to) }] : [];
       })),
-      trains: [3, 5], coaches: [6, 8], ends: false, below: true,
+      trains: [3, 5], coaches: [6, 8], ends: false,
     },
     parts: [
       part((site.start + FAN) / 2, box), part((FAN + LOW) / 2, yard), part(-250, hall),

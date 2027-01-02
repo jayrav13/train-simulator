@@ -53,7 +53,9 @@ export function* platforms(site: Site, look: Look): Making {
       // Sides of what stands out behind.
       for (const [a, next, way1] of [[u[0], u[0] - 0.1, -1], [u[1], u[1] + 0.1, 1]] as const) {
         const d = next < s.from || next > s.to ? EDGE : depth(way, next);
-        if (d < back) kit.cross(look.plain, a, span(way, Math.max(d - 0.3, EDGE), back), [-1.5, TOP], way1, 0x8e8c85);
+        if (d >= back) continue;
+        kit.cross(look.plain, a, span(way, Math.max(d - 0.3, EDGE), back), [TOP - 0.45, TOP], way1, 0x8e8c85);
+        kit.cross(look.plain, a, span(way, Math.max(d - 0.3, EDGE + 0.5), back - 0.3), [-1.5, TOP - 0.45], way1, 0x3a3835);
       }
       if (++n % 10 === 0) yield;
     }

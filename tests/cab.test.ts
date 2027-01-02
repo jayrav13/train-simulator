@@ -9,6 +9,7 @@ import { place } from '../src/render/cab/shape';
 import { NEAR } from '../src/render/cameras';
 import { Driver } from '../src/sim/driver';
 import { Simulation } from '../src/sim/simulation';
+import { panel } from './panel';
 import { routeFile } from './route-files';
 
 /** Whether the driver sees a place: metres to the right of the track, above the rails, and ahead of the nose */
@@ -69,12 +70,12 @@ it.each([[900, 600], [1200, 650], [1440, 800], [1920, 950], [2560, 940], [3840, 
   let step = work.next();
   while (!step.done) step = work.next();
   const shell = new THREE.Mesh(step.value.still, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
-  // As in cameras.ts, with the panel of the game about 130 pixels high
+  // As in cameras.ts, above the panel of the game
   const camera = new THREE.PerspectiveCamera(60, width / height, 0.01, 100);
   const slope = Math.tan(Math.PI / 6);
   camera.position.copy(place(EYE));
   camera.lookAt(camera.position.clone().add(new THREE.Vector3(0, 0, 1)));
-  camera.rotateX(Math.atan((1 - 260 / height) * slope) - SIGHT);
+  camera.rotateX(Math.atan((1 - (2 * panel(width)) / height) * slope) - SIGHT);
   camera.updateMatrixWorld();
   const way = camera.getWorldDirection(new THREE.Vector3());
   const near = Math.min(NEAR, closest(slope * camera.aspect));
@@ -119,7 +120,7 @@ describe('looking around', () => {
   it.each([[900, 600], [1200, 750], [1440, 800], [1920, 950], [2560, 940], [3840, 1080], [5120, 1080]])('shows no gap, and nothing cut away, as far as the head turns, at %i x %i', (width, height) => {
     const camera = new THREE.PerspectiveCamera(60, width / height, 0.01, 100);
     const slope = Math.tan(Math.PI / 6);
-    const tilt = Math.atan((1 - 260 / height) * slope) - SIGHT;
+    const tilt = Math.atan((1 - (2 * panel(width)) / height) * slope) - SIGHT;
     const near = Math.min(NEAR, closest(slope * camera.aspect, true));
     const wrong = new Set<string>();
     let looked = 0;

@@ -153,6 +153,7 @@ export class Safety {
       if (soon) speed ??= 'curve';
       advised(`limit ${l.s}`, (was) => {
         const a = advise(train, 'limit', target, room, was, early);
+        if (a) a.at = l.s;
         return a && !a.enough ? allow(a, warn(l.mph).left) : a;
       });
       if (soon || v > penaltySpeed(target, room)) {

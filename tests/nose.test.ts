@@ -5,13 +5,14 @@ import { within } from '../src/render/cab/look';
 import { Cameras, EYES, level, NEAR, NOSE, OPEN } from '../src/render/cameras';
 import type { TrainView } from '../src/render/train-view';
 import type { Train } from '../src/sim/train';
+import { panel } from './panel';
 
 const WINDOWS = [[900, 600], [1200, 650], [1440, 800], [1920, 950], [2560, 940], [3840, 1080], [5120, 1080]];
 const SLOPE = Math.tan(Math.PI / 6);
 /** The nose ahead of the middle of the locomotive, m */
 const COUPLER = 10.16;
-/** The panel of the game is about 130 pixels high. */
-const free = (height: number) => 1 - 130 / height;
+/** The share of the height above the panel of the game */
+const free = (width: number, height: number) => 1 - panel(width) / height;
 
 /** Every corner of the locomotive's shapes: to the left, up and ahead of its middle, m */
 function corners(): THREE.Vector3[] {
@@ -44,7 +45,7 @@ describe('camera 4, at the front of the train', () => {
   const ahead = (width: number, height: number) => {
     const cameras = new Cameras(new THREE.PerspectiveCamera(50, width / height), { addEventListener: () => {} } as unknown as HTMLElement);
     cameras.mode = 'nose';
-    cameras.free = free(height);
+    cameras.free = free(width, height);
     cameras.update({ speed: 0 } as Train, { nose: () => ({ position: new THREE.Vector3(), ahead: new THREE.Vector3(0, 0, 30) }) } as unknown as TrainView, 0);
     cameras.camera.updateMatrixWorld();
     return cameras.camera;
@@ -54,7 +55,7 @@ describe('camera 4, at the front of the train', () => {
     const camera = ahead(width, height);
     const seen = (right: number, up: number, far: number) => {
       const { x, y } = new THREE.Vector3(-right, up, far).project(camera);
-      return Math.abs(x) < 1 && y < 1 && (1 - y) / 2 < free(height);
+      return Math.abs(x) < 1 && y < 1 && (1 - y) / 2 < free(width, height);
     };
     for (let far = 8.01; far < 2000; far *= 1.3) for (const rail of [-0.72, 0.72]) expect(seen(rail, 0, far), `rail ${rail} at ${far}`).toBe(true);
     for (let far = 15; far < 1000; far *= 1.2) for (const [right, up] of [[2.8, 3.5], [3.5, 5], [-2.8, 5], [0, 6.5]]) expect(seen(right, up, far), `${right}, ${up} at ${far}`).toBe(true);
@@ -62,8 +63,8 @@ describe('camera 4, at the front of the train', () => {
   });
 
   it('looks almost level where there is room, and lower the more the panel takes', () => {
-    expect(level(free(800), SLOPE)).toBe(-0.01);
-    expect(level(free(600), SLOPE)).toBeLessThan(-0.03);
+    expect(level(free(1920, 1080), SLOPE)).toBe(-0.01);
+    expect(level(free(900, 600), SLOPE)).toBeLessThan(-0.03);
     expect(level(0.5, SLOPE)).toBeLessThan(level(0.7, SLOPE));
   });
 
@@ -76,7 +77,7 @@ describe('camera 4, at the front of the train', () => {
   it.each(WINDOWS)('never shows the locomotive, as far as it turns, at %i x %i', (width, height) => {
     expect(Math.max(...train.map((p) => p.z))).toBeGreaterThan(COUPLER - 0.5);
     const wide = (SLOPE * width) / height;
-    const tilt = level(free(height), SLOPE);
+    const tilt = level(free(width, height), SLOPE);
     const camera = new THREE.PerspectiveCamera(60, width / height, 0.01, 100);
     const near: THREE.Vector3[] = train.filter((p) => p.z > 5);
     const wrong: string[] = [];

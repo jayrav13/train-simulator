@@ -175,7 +175,7 @@ export class Hud {
     this.countdown('ack', safety.pending, rate);
     this.advice(safety, rate);
 
-    const next = nextLimit(route, rear, front);
+    const next = nextLimit(route, rear, front, safety.advice);
     this.set('nextLabel', next?.clearing ? CLEARING : 'Next limit');
     this.set('next', next ? `${next.mph} mph in ${distance(next.away)}` : 'no change ahead');
 

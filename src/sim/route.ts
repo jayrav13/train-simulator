@@ -16,6 +16,9 @@ export interface SignalSite {
   kind: 'home' | 'block' | 'end';
 }
 
+/** Applies from `s` until the next one */
+export interface Limit { s: number; mph: number }
+
 /** Route geometry: a single main track sampled at even spacing, addressed by chainage in metres. */
 export interface RouteData {
   name: string;
@@ -32,8 +35,7 @@ export interface RouteData {
   grade: number[];
   /** 1/m, positive for a left-hand curve. */
   curvature: number[];
-  /** Speed limits: each applies from `s` until the next entry. */
-  speedLimits: { s: number; mph: number }[];
+  speedLimits: Limit[];
   stations: Station[];
   mileposts: { mile: number; s: number }[];
   /** Signals facing the player, in order */

@@ -227,8 +227,10 @@ dd { margin: 0; text-align: right; }
 .hint { margin: 0; padding: 8px 16px; border-radius: 8px; font-size: 16px; font-weight: 600; color: #ffc02e; background: #11171ce6; }
 .hint:empty { display: none; }
 
-/* From under the top row down: the map takes what the desk and the details leave */
+/* From under the top row down: the map takes what the desk and the details leave. Only the map gives way: a map that asks for all of the
+   height and then shrinks takes the others with it, in Chrome down to what they hold. */
 #bottom { position: fixed; top: var(--under); bottom: 24px; left: var(--edge); right: var(--edge); display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; pointer-events: none; }
+#bottom > * { flex: none; }
 #bottom > .panel { pointer-events: auto; }
 .row, .lamps { display: flex; align-items: center; gap: 6px; }
 .row > button, #map-button { pointer-events: auto; min-height: 30px; padding: 2px 4px 2px 10px; font-size: 13px; white-space: nowrap; border-color: #ffffff24; background: #11171ce6; }
@@ -241,7 +243,7 @@ dd { margin: 0; text-align: right; }
 /* The compressor often runs and needs nothing done, so it shows only with the pressures. */
 #bottom:has(#details[hidden]) [data-hud=compressor] { display: none; }
 /* The map of the line. The colours it is drawn in, and the one in Career, are here, as the canvas reads them once. */
-#line-map { flex: 0 1 auto; display: grid; grid-template: 34px minmax(0, 1fr) 42px / minmax(0, 1fr); width: var(--map); height: 100%; min-height: 0; margin-bottom: 2px; overflow: hidden; }
+#line-map { flex: 1 1 0; display: grid; grid-template: 34px minmax(0, 1fr) 42px / minmax(0, 1fr); width: var(--map); min-height: 0; margin-bottom: 2px; overflow: hidden; }
 #line-map, #career-map {
   --ground: #11171c; --water: #1d4a6bb0; --street: #cfdbe3; --ahead: #7fc4f5; --behind: #76838c; --own: #fff; --core: #1f5f8f;
   --name: #e6ebee; --quiet: #a4afb6; --note: #a9d8fa; --mark: #cfd6da; }

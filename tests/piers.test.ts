@@ -50,7 +50,7 @@ describe.each(REGIONS)('$name', ({ id }) => {
     const [SOLE, FOUNDATION] = [0.45, 1.7];
     const blocks = squares.flatMap((s) => s.blocks);
     const middles = new Map(line.supports.map(([s, x, y, dx, dy, , right, left]) => [s, [x - (dy * (right + left)) / 2, y + (dx * (right + left)) / 2, left - right + 1.2]]));
-    const stands = new Map<string, number[][]>();
+    const stands = new Map<string, typeof blocks>();
     for (const b of blocks) stands.set(`${Math.floor(b[0] / 10)}_${Math.floor(b[1] / 10)}`, [...(stands.get(`${Math.floor(b[0] / 10)}_${Math.floor(b[1] / 10)}`) ?? []), b]);
     const near = (x: number, y: number) => [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => stands.get(`${Math.floor(x / 10) + i}_${Math.floor(y / 10) + j}`) ?? []));
     const hang: string[] = [];

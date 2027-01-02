@@ -1,11 +1,11 @@
 // npm run roads [-- <region> …] [--from <place> --to <place>] [--top <n>] [--json <file>] [--known]
 // Lists what is malformed about the roads, and some other things beside the line, in the built route data, the worst place first. Repairs nothing.
-// --from and --to take only a stretch of one region, as `npm run ride` writes places. After each direction is the chainage there, for its `--near`.
+// --from and --to take only a stretch of one region, as `npm run ride` writes places, and all that it passes either way; s=… is northbound. After each direction is the chainage there, for its `--near`.
 // --json writes all of it to a file, and --known what tests/roads-*.test.ts compares with, after a repair.
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { chainage } from '../agents/places.mjs';
+import { stretch } from '../agents/places.mjs';
 import { bundled } from './bundle.mjs';
 
 const args = process.argv.slice(2);
@@ -24,8 +24,8 @@ const found = await Promise.all(regions.map((id) => new Promise((done, fail) => 
     .on('exit', (code) => (code ? fail(new Error(`${id} failed`)) : done(JSON.parse(readFileSync(out, 'utf8')))));
 })));
 if ((from || to) && !(from && to && regions.length === 1)) { console.error('Say both --from and --to, and one region.'); process.exit(1); }
-const [low, high] = from ? [from, to].map((p) => chainage(p, found[0].stations)).sort((a, b) => a - b) : [-Infinity, Infinity];
-const places = found.flatMap((f) => f.places).filter(({ faults: [f] }) => f.at.north >= low && f.at.north <= high).sort((a, b) => b.score - a.score);
+const [low, high] = from ? stretch(from, to, found[0]) : [-Infinity, Infinity];
+const places = found.flatMap((f) => f.places).filter(({ faults: [f] }) => f.s >= low && f.s <= high).sort((a, b) => b.score - a.score);
 if (json) writeFileSync(json, JSON.stringify(places));
 if (known) {
   const list = 'tests/roads-known.json';

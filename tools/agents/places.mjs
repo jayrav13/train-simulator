@@ -35,6 +35,16 @@ export function every(from, to, step) {
   return b - a < 1 ? [a] : Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n);
 }
 
+/** From where to where a stretch goes in northbound chainages, for both directions: their trains stop at different ends of a platform. `south` has
+ *  the northbound chainage of every 100 m southbound. A chainage given as such is northbound. */
+export function stretch(from, to, { stations, south }) {
+  const all = [from, to].flatMap((place) => {
+    const north = chainage(place, stations.north);
+    return /^\s*s\s*=/.test(place) ? [north] : [north, south[Math.min(Math.max(Math.round(chainage(place, stations.south) / 100), 0), south.length - 1)]];
+  });
+  return [Math.min(...all), Math.max(...all)];
+}
+
 /** How a player would say it: miles before the next station, or after the last one */
 export function say(s, stations) {
   const next = stations.find((t) => t.mark >= s - 30);
@@ -56,17 +66,20 @@ export const camerasOf = (text) => {
  * Without cameras it is `chase`. Lines that begin with # are left out. Gives each with `places`, which finds the chainages with the stations of a direction.
  */
 export function listed(text) {
-  return text.split('\n').map((line, i) => ({ line: line.trim(), nr: i + 1 })).filter(({ line }) => line && !line.startsWith('#')).map(({ line, nr }) => {
-    try {
+  const all = text.split('\n').map((line, i) => ({ line: line.trim(), nr: i + 1 })).filter(({ line }) => line && !line.startsWith('#')).map(({ line, nr }) => {
+    const named = (work) => { try { return work(); } catch (e) { throw new Error(`line ${nr} of the list, "${line}": ${e.message}`, { cause: e }); } };
+    return named(() => {
       const [way, where, cameras = 'chase', ...more] = line.split('|').map((t) => t.trim());
       if (!['north', 'south', 'both'].includes(way) || !where || more.length) throw new Error('write north, south or both | a place, or "A to B every 500" | cameras');
-      const stretch = /^(.+) to (.+) every ([\d.]+)$/i.exec(where);
+      const part = /^(.+) to (.+) every ([\d.]+)$/i.exec(where);
       return {
         ways: way === 'both' ? ['north', 'south'] : [way], cameras: camerasOf(cameras),
-        places: (stations) => (stretch ? every(chainage(stretch[1], stations), chainage(stretch[2], stations), Number(stretch[3])) : [chainage(where, stations)]),
+        places: (stations) => named(() => (part ? every(chainage(part[1], stations), chainage(part[2], stations), Number(part[3])) : [chainage(where, stations)])),
       };
-    } catch (e) { throw new Error(`line ${nr} of the list, "${line}": ${e.message}`, { cause: e }); }
+    });
   });
+  if (!all.length) throw new Error('the list has no places');
+  return all;
 }
 
 /** Trips begin and end at least this far from the places, where there is a station for it, as a train that leaves or stops shows less than one that passes, m */

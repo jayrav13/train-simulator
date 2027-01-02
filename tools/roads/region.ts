@@ -52,30 +52,37 @@ export function topOf({ a, b }: Span, x: number, y: number) {
   return a[4] + (b[4] - a[4]) * w;
 }
 
-/** Pieces of wall put together into lines, each piece going on where the one before ends */
+/** Pieces of wall put together into lines, each piece going on where the one before ends, whatever their order in the file */
 export function joined(pieces: [Wall, Wall][]): Wall[][] {
-  // To a tenth of a metre, as the files round each end for itself.
-  const key = (x: number, y: number) => `${Math.round(x * 10)},${Math.round(y * 10)}`;
-  const from = new Map<string, number[]>();
-  pieces.forEach(([p], i) => { const k = key(p.x, p.y); const own = from.get(k); if (own) own.push(i); else from.set(k, [i]); });
+  /** Ends that meet lie this close, as the files round each of them for itself, m */
+  const CLOSE = 0.1;
+  const [starts, ends] = [new Near<number>(1), new Near<number>(1)];
+  pieces.forEach(([p, q], i) => {
+    starts.add(i, p.x - CLOSE, p.y - CLOSE, p.x + CLOSE, p.y + CLOSE);
+    ends.add(i, q.x - CLOSE, q.y - CLOSE, q.x + CLOSE, q.y + CLOSE);
+  });
   const done = new Set<number>();
-  const next = ({ x, y }: Wall) => {
-    for (const a of [0, -0.1, 0.1]) for (const b of [0, -0.1, 0.1]) {
-      const i = from.get(key(x + a, y + b))?.find((k) => !done.has(k));
-      if (i !== undefined) return i;
+  /** The nearest free piece that begins (0) or ends (1) at a place, or -1 */
+  const nearest = ({ x, y }: Wall, all: Near<number>, end: 0 | 1, not?: Set<number>) => {
+    let [best, found] = [CLOSE, -1];
+    for (const i of all.at(x, y)) {
+      const d = Math.hypot(pieces[i][end].x - x, pieces[i][end].y - y);
+      if (d < best && !done.has(i) && !not?.has(i)) [best, found] = [d, i];
     }
-    return -1;
+    return found;
   };
-  const ends = new Set(pieces.map(([, q]) => key(q.x, q.y)));
   const lines: Wall[][] = [];
-  const follow = (first: number) => {
-    const line = [pieces[first][0]];
-    for (let i = first; i >= 0; i = next(line[line.length - 1])) { done.add(i); line.push(pieces[i][1]); }
-    lines.push(line);
-  };
-  pieces.forEach(([p], i) => { if (!done.has(i) && !ends.has(key(p.x, p.y))) follow(i); });
-  // What is left goes round in a circle.
-  pieces.forEach((_, i) => { if (!done.has(i)) follow(i); });
+  pieces.forEach((_, i) => {
+    while (!done.has(i)) {
+      // Back to where its line begins, or once round if it is a circle
+      const back = new Set([i]);
+      let first = i;
+      for (let k = nearest(pieces[i][0], ends, 1, back); k >= 0; k = nearest(pieces[k][0], ends, 1, back)) { back.add(k); first = k; }
+      const line = [pieces[first][0]];
+      for (let k = first; k >= 0; k = nearest(pieces[k][1], starts, 0)) { done.add(k); line.push(pieces[k][1]); }
+      lines.push(line);
+    }
+  });
   return lines;
 }
 
@@ -115,6 +122,8 @@ export function region(id: string) {
       if (d < best) [best, at] = [d, i];
     };
     for (const [,, i] of middles.at(x, y)) look(i);
+    // Further off than those are listed
+    if (best === Infinity) main.x.forEach((_, i) => look(i));
     for (let i = Math.max(at - 4, 0), to = Math.min(at + 4, main.x.length - 1); i <= to; i++) look(i);
     const k = Math.min(at, main.x.length - 2);
     const left = (main.x[k + 1] - main.x[k]) * (y - main.y[k]) - (main.y[k + 1] - main.y[k]) * (x - main.x[k]) > 0;
@@ -129,6 +138,12 @@ export function region(id: string) {
     for (let i = 0; i < u.length; i++) { const d = (u[i] - x) ** 2 + (v[i] - y) ** 2; if (d < best) [best, at] = [d, i]; }
     return at * step;
   };
+
+  /** From where to where trains go, as `along` counts: to the last stop of either direction, where their front stands */
+  const reach = (['north', 'south'] as const).flatMap((way) => file.directions[way].stations.map(({ mark }) => {
+    const { x, y } = trains[way].position(mark);
+    return along(x, y).s;
+  })).reduce<[number, number]>(([a, b], s) => [Math.min(a, s), Math.max(b, s)], [Infinity, -Infinity]);
 
   // Streets on the ground, without what lies on top of a wall, where nothing is painted
   const ways: Way[] = [];
@@ -167,9 +182,14 @@ export function region(id: string) {
   const spansAt = (x: number, y: number) => spans.at(x, y).filter(({ p }) => inside(x, y, p));
 
   const [buildings, roofs] = [new Near<Building>(25), new Near<Building>(25)];
+  /** Those that stand over the line, open below */
+  const halls = new Near<Building>(25);
+  const over = squares.flatMap((s) => s.buildings).filter((b) => b.over);
+  for (const b of over) halls.add(b, ...bounds(b.p));
   for (const b of squares.flatMap((s) => s.buildings)) if (!b.over) (b.kind === 'roof' ? roofs : buildings).add(b, ...bounds(b.p));
   /** A roof on posts, open below */
   const roofAt = (x: number, y: number) => roofs.at(x, y).find((b) => inside(x, y, b.p));
+  const hallAt = (x: number, y: number) => halls.at(x, y).find((b) => inside(x, y, b.p) && !b.courts?.some((c) => inside(x, y, c)));
   const buildingAt = (x: number, y: number) => buildings.at(x, y).find((b) => inside(x, y, b.p) && !b.courts?.some((c) => inside(x, y, c)));
 
   /** Platforms, which hide what lies behind them, with the height of their top */
@@ -222,7 +242,7 @@ export function region(id: string) {
 
   const all = <K extends 'blocks' | 'fences' | 'crossings'>(k: K) => squares.flatMap((s) => s[k] as SquareFile[K][number][]);
   return {
-    id, file, line, route, main, open, ground, away, along, chainage, ways, paved, unpainted, decks, spansAt, buildingAt, roofAt, platformAt, treeAt, railAt, poles, walls, walled, chains,
+    id, file, line, route, main, open, ground, away, along, chainage, trains, reach, ways, paved, unpainted, decks, spansAt, buildingAt, over, hallAt, roofAt, platformAt, treeAt, railAt, poles, walls, walled, chains,
     modern: file.look.wires === 'modern', blocks: all('blocks'), fences: all('fences'), crossings: all('crossings'),
   };
 }

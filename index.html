@@ -18,7 +18,7 @@
   <div class="alerts">
     <div id="alarm" data-hud="alarm" role="alert"></div>
     <div class="countdown" data-hud="ack" hidden>
-      <p role="alert">Press <kbd>Z</kbd> or brake to answer</p>
+      <p role="alert">Press <kbd>Z</kbd> <span data-hud="ackHow"></span></p>
       <b data-hud="ackLeft"></b>
       <div class="time"><s data-hud="ackBar"></s></div>
     </div>
@@ -89,7 +89,7 @@
           <svg class="strip" viewBox="0 4 268 52" aria-hidden="true"></svg>
           <p data-signal="ahead"></p>
         </div>
-        <div class="grade" title="Slope under the train"><h2>Grade</h2><b data-hud="grade"></b><span data-hud="slope"></span></div>
+        <div class="grade" data-hud="gradePart" title="Slope under the train"><h2>Grade</h2><b data-hud="grade"></b><span data-hud="slope"></span></div>
       </div>
     </section>
   </div>

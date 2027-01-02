@@ -38,7 +38,7 @@ export function heading({ trip: { open }, next, lastCall, doors, train, canFinis
   // Reversing is worth it only where the stop would earn no points.
   const close = far <= SCORE.stopNone;
   const hint = () => {
-    if (canFinish) return back ? `Back up to the mark, or ${finish.toLowerCase()}` : close ? finish : `${finish}, or R to reverse`;
+    if (canFinish || (there && !back)) return back ? `Back up to the mark, or ${finish.toLowerCase()}` : close ? finish : `${finish}, or R to reverse`;
     if (back) return 'In reverse: back up to the mark';
     if (close) return 'Brake to a stop';
     return stopped ? 'Press R, then back up to the mark' : 'Stop, then reverse to the mark';

@@ -6,12 +6,15 @@ import { advise, curveSpeed, overTrack, penaltySpeed, slopeTo, stopRate, urgent,
 import { SAFETY } from './config';
 import { CAB, type CabAspect, type Signals } from './signals';
 import type { Train } from './train';
-import { MPH } from './units';
+import { clamp, MPH } from './units';
 
 /** Seconds */
 export interface Countdown { left: number; total: number }
 
 export type Alarm = 'signal' | 'cab-speed' | 'track-speed' | 'curve' | 'stop' | 'alerter';
+
+/** How long the alerter waits for a movement of a control, s */
+export const patienceAt = (mph: number) => clamp(SAFETY.alerterBySpeed / Math.max(mph, 1), SAFETY.alerter, SAFETY.alerterSlow);
 
 export class Safety {
   cab: CabAspect = CAB.restricting;
@@ -29,7 +32,7 @@ export class Safety {
   stopped = 0;
 
   /** What Z must answer and the seconds left before the penalty brake; null if nothing is waiting */
-  pending: Countdown | null = null;
+  pending: (Countdown & { alarm: 'signal' | 'alerter' }) | null = null;
   /** Time left to slow down for the cab signal; null if not speeding or already braking hard */
   slowing: Countdown | null = null;
   /** How to avoid the automatic stop that is nearest; after a penalty, what would have */
@@ -39,6 +42,8 @@ export class Safety {
   private sinceDowngrade = 0;
   private speeding = 0;
   private idle = 0;
+  /** How long the alerter waits before it sounds, s, at this speed. Once it sounds, that stays. */
+  private patience: number = SAFETY.alerter;
   private lastControls = 0;
   private lastBrake: number;
   private lastSpeed = 0;
@@ -180,8 +185,9 @@ export class Safety {
     const controls = c.throttle + 2 * c.brake + 4 * c.independent + 8 * Number(c.emergency) + 16 * Number(c.sand);
     this.idle = v < 0.5 || Math.abs(controls - this.lastControls) > 1e-3 ? 0 : this.idle + dt;
     this.lastControls = controls;
-    if (this.idle > SAFETY.alerter) alarm ??= 'alerter';
-    if (this.idle > SAFETY.alerter + SAFETY.alerterWarning) penalty ??= 'alerter';
+    if (this.idle <= this.patience) this.patience = patienceAt(v / MPH);
+    if (this.idle > this.patience) alarm ??= 'alerter';
+    if (this.idle > this.patience + SAFETY.alerterWarning) penalty ??= 'alerter';
 
     if (over > SAFETY.alarmOver) {
       const left = this.speeding > 0 ? Math.max(SAFETY.brakeWithin - this.speeding, 0) : null;
@@ -203,9 +209,9 @@ export class Safety {
       ? { left: Math.max(SAFETY.brakeWithin - this.speeding, 0), total: SAFETY.brakeWithin } : null;
     if (!this.penalty) {
       const signalLeft = this.unacknowledged ? SAFETY.acknowledge - this.sinceDowngrade : Infinity;
-      const alerterLeft = this.idle > SAFETY.alerter ? SAFETY.alerter + SAFETY.alerterWarning - this.idle : Infinity;
-      if (signalLeft <= alerterLeft && this.unacknowledged) this.pending = { left: Math.max(signalLeft, 0), total: SAFETY.acknowledge };
-      else if (alerterLeft < Infinity) this.pending = { left: Math.max(alerterLeft, 0), total: SAFETY.alerterWarning };
+      const alerterLeft = this.idle > this.patience ? this.patience + SAFETY.alerterWarning - this.idle : Infinity;
+      if (signalLeft <= alerterLeft && this.unacknowledged) this.pending = { left: Math.max(signalLeft, 0), total: SAFETY.acknowledge, alarm: 'signal' };
+      else if (alerterLeft < Infinity) this.pending = { left: Math.max(alerterLeft, 0), total: SAFETY.alerterWarning, alarm: 'alerter' };
     }
   }
 }

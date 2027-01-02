@@ -9,20 +9,22 @@ import { MPH } from './units';
 const BRAKING = 0.5;
 const MARGIN = 2;
 const STEP = 10;
+/** From this close, m, the way is looked at metre by metre: in steps of 10 m, a train at a stand would need half a minute for the last 9 */
+const CLOSE = 50;
 
 /**
  * Seconds needed to reach a place and stop there from where the train is now, if every
  * signal ahead is clear. Wet rail counts as dry, which the timetable has room for; leaves do not.
  */
 export const timeTo = ({ route, front, vehicles, speed, rail }: Train, mark: number) =>
-  runTime(route, vehicles.map((u) => u.spec), front, mark, speed, rail);
+  runTime(route, vehicles.map((u) => u.spec), front, mark, speed, rail, mark - front < CLOSE ? 1 : STEP);
 
 /** The same for any train, from standing unless `speed` is given. */
-export function runTime(route: Route, vehicles: VehicleSpec[], front: number, mark: number, speed = 0, rail: RailCondition = 'dry'): number {
+export function runTime(route: Route, vehicles: VehicleSpec[], front: number, mark: number, speed = 0, rail: RailCondition = 'dry', step = STEP): number {
   const distance = mark - front;
   // Past it: the train has to back up slowly.
   if (distance <= 0) return -distance / 2;
-  const { ds, v } = run(route, vehicles, front, distance, speed, rail);
+  const { ds, v } = run(route, vehicles, front, distance, speed, rail, step);
   let time = 0;
   for (let i = 1; i < v.length; i++) time += seconds(v, i, ds);
   return time;
@@ -32,9 +34,9 @@ export function runTime(route: Route, vehicles: VehicleSpec[], front: number, ma
 const seconds = (v: Float64Array, i: number, ds: number) => (2 * ds) / Math.max(v[i - 1] + v[i], 0.5);
 
 /** Speeds along the quickest sensible run, at points `ds` apart. */
-function run(route: Route, vehicles: VehicleSpec[], front: number, distance: number, speed: number, rail: RailCondition) {
+function run(route: Route, vehicles: VehicleSpec[], front: number, distance: number, speed: number, rail: RailCondition, step = STEP) {
   const length = vehicles.reduce((m, u) => m + u.length, 0);
-  const n = Math.max(Math.ceil(distance / STEP), 1);
+  const n = Math.max(Math.ceil(distance / step), 1);
   const ds = distance / n;
   const mass = vehicles.reduce((m, u) => m + u.mass, 0);
   const leaves = rail === 'leaves';

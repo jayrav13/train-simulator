@@ -158,7 +158,7 @@ export class CareerPage {
     };
     const latest = [...runs].reverse();
     let unfolded: HTMLElement | null = null;
-    this.trips.replaceChildren(...longTable(['Finished', 'Trip', 'Score', 'Time', 'Smooth', 'Stop', 'Stops'], latest, (run) => {
+    this.trips.replaceChildren(...longTable(['Finished', 'Trip', 'Score', 'Time', 'Ride', 'Stop', 'Stops'], latest, (run) => {
       const { result: r } = run;
       const when = small(dayOf(run.at), new Date(run.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }));
       const trip = make('details');

@@ -74,6 +74,8 @@ export function partsOf({ parts }: Arrival): HTMLElement[] {
     const row = make('div');
     const bar = make('dd', '', 'bar');
     const full = make('i');
+    // A point is as long in every bar.
+    bar.style.width = `${(of / SCORE.time) * 100}%`;
     full.style.width = `${(got / of) * 100}%`;
     bar.append(full);
     row.append(make('dt', name), make('dd', `${got} of ${of}`, 'n'), bar, make('dd', note));

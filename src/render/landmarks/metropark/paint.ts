@@ -165,18 +165,18 @@ export const fins = () => canvas(64, 256, (c) => {
  * real one: washes of colour that drift from pane to pane, upright bars like the poles of the line, and arcs like its wires.
  */
 export const art = () => canvas(512, 256, (c) => {
-  for (const [k, tones] of ([[[98, 62, 128], [150, 66, 122], [72, 84, 142]], [[214, 158, 74], [184, 86, 52], [138, 42, 48]]] as const).entries()) {
+  for (const [k, tones] of ([[[122, 96, 138], [160, 98, 130], [104, 114, 150]], [[214, 158, 74], [184, 86, 52], [138, 42, 48]]] as const).entries()) {
     const r = random(20 + k);
     c.save(); c.translate(k * 256, 0); c.beginPath(); c.rect(0, 0, 256, 256); c.clip();
     for (let pane = 0; pane < 3; pane++) {
       // The colours of a pane are those of the one before, moved on by one.
       const g = c.createLinearGradient(pane * 86, 0, pane * 86 + 50, 256);
-      for (const [i, at] of [0, 0.45, 1].entries()) g.addColorStop(at, `rgba(${tones[(i + pane) % 3].join()},${[0.72, 0.8, 0.86][i]})`);
+      for (const [i, at] of [0, 0.45, 1].entries()) g.addColorStop(at, `rgba(${tones[(i + pane) % 3].join()},${[0.56, 0.62, 0.68][i]})`);
       c.fillStyle = g; c.fillRect(pane * 86, 0, 86, 256);
-      for (let i = 0; i < 9; i++) { const t = tones[Math.floor(r() * 3)]; c.fillStyle = `rgba(${t.join()},${(0.25 + 0.35 * r()).toFixed(2)})`; c.beginPath(); c.ellipse(pane * 86 + r() * 86, r() * 256, 12 + r() * 34, 20 + r() * 60, r(), 0, 7); c.fill(); }
+      for (let i = 0; i < 9; i++) { const t = tones[Math.floor(r() * 3)]; c.fillStyle = `rgba(${t.join()},${(0.12 + 0.22 * r()).toFixed(2)})`; c.beginPath(); c.ellipse(pane * 86 + r() * 86, r() * 256, 12 + r() * 34, 20 + r() * 60, r(), 0, 7); c.fill(); }
     }
     // Upright bars of several lengths, and arcs that run through all three panes.
-    for (let i = 0; i < 24; i++) { const [x, l, up] = [3 + i * 10.7, 40 + r() * 130, r() < 0.5]; c.fillStyle = `rgba(${r() < 0.3 ? '236,220,190' : tones[2].map((v) => Math.round(v * 0.6)).join()},${(0.25 + 0.4 * r()).toFixed(2)})`; c.fillRect(x, up ? 0 : 256 - l, 2.5 + r() * 3, l); }
+    for (let i = 0; i < 24; i++) { const [x, l, up] = [3 + i * 10.7, 40 + r() * 130, r() < 0.5]; c.fillStyle = `rgba(${r() < 0.15 ? '214,200,178' : tones[2].map((v) => Math.round(v * 0.6)).join()},${(0.25 + 0.4 * r()).toFixed(2)})`; c.fillRect(x, up ? 0 : 256 - l, 2.5 + r() * 3, l); }
     c.strokeStyle = 'rgba(240,226,196,0.34)'; c.lineWidth = 1.5;
     for (let i = 0; i < 4; i++) { c.beginPath(); c.moveTo(0, 50 + i * 30); c.quadraticCurveTo(128, 130 + i * 34, 256, 50 + i * 30); c.stroke(); }
     c.restore();

@@ -272,7 +272,7 @@ function room(kit: Kit, look: Look, way: Way, [a, b]: Flat, n: number) {
   const m = (a + b) / 2;
   // Its front: a door at each end, a pillar beside it, and low walls with glass between.
   for (const [door, pillar] of [[[a + 0.16, a + 1.3], a + 1.55], [[b - 1.3, b - 0.16], b - 1.55]] as [Flat, number][]) {
-    frame(kit, look, f > 0 ? [[door[1], o(front), TOP], [door[0], o(front), TOP]] : [[door[0], o(front), TOP], [door[1], o(front), TOP]], [0.05, 2.15], 1, look.glass, { tint: 0xc9cbc9, thick: 0.1 });
+    frame(kit, look, f > 0 ? [[door[1], o(front), TOP], [door[0], o(front), TOP]] : [[door[0], o(front), TOP], [door[1], o(front), TOP]], [0.05, 2.15], 1, look.glass, { tint: 0x9fa3a2, thick: 0.1 });
     frame(kit, look, [[door[0], o(front), TOP], [door[1], o(front), TOP]], [2.3, GLASS.top], 1, look.glass);
     kit.box(look.plain, [pillar - 0.24, pillar + 0.24], [o(front) - 0.24, o(front) + 0.24], [TOP, under(way, front) - 0.4], HUE.wall);
   }

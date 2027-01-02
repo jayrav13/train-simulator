@@ -4,6 +4,7 @@
  */
 import { DRAWN, LOW } from './arrival';
 import { LAST, LIGHTEST, MISS, MOST } from './coach';
+import { TINT } from './slope';
 import { GRADES } from './stop-marks';
 import { between, choices } from '../network';
 import { REGIONS, type Region } from '../regions';
@@ -107,7 +108,7 @@ ${about.invented ? `<p>${about.invented}</p>
     ['Main', 'Air supply for all of it, refilled by the compressor.'],
     ['Motors', 'Pulling force at the wheels, or electric braking force.'],
     ['Direction', 'Forward or reverse, in the details. Its button above the desk is dimmed when it cannot be changed: stop and set power to 0% first.'],
-    ['Grade', 'Slope under the train, at the right of the desk. Uphill slows you and downhill makes braking take longer.'],
+    ['Grade', `Slope under the train, at the right of the desk. Uphill slows you and is pink, downhill makes braking take longer and is blue. The steeper, the stronger the color, from white up to ${TINT.FROM}% to full at ${TINT.FULL}%.`],
   ])}</table><p>Pressures are in psi.</p>
 <p>At the right of the desk is the next signal, how far away it is and why it shows what it does. The strip in it covers the next 3 miles: you are the white arrow, the orange block is the train ahead, whose distance is below even when it is further away, and the lights are the next three signals (R red, Y yellow, YG yellow and green, G green). Real drivers cannot see the train ahead, so press <kbd>T</kbd> to hide the strip and the distance to it.</p></section>
 

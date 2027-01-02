@@ -9,6 +9,7 @@ import { Coach } from './coach';
 import { Dial } from './dial';
 import { heading, needsReverse, reverserLock } from './navigation';
 import { distance, duration } from './units';
+import { tint } from './slope';
 
 /** `cab` and `track` are the limits in force, mph. */
 export const alarmText = (alarm: Alarm, { cab, track, advice }: Pick<Safety, 'cab' | 'track' | 'advice'>): string => ({
@@ -58,6 +59,8 @@ export class Hud {
   private readonly coach = new Coach();
   /** The stop ahead when last looked at */
   private ahead = '';
+  /** The colour of the grade now, as it was last written to the page. */
+  private shade = '';
 
   constructor(root: HTMLElement) {
     root.querySelectorAll<HTMLElement>('[data-hud]').forEach((e) => { this.out[e.dataset.hud!] = e; });
@@ -218,6 +221,14 @@ export class Hud {
     const level = Math.abs(slope) < 0.005;
     this.set('grade', `${Math.abs(slope).toFixed(2)}%`);
     this.set('slope', level ? 'level' : slope > 0 ? 'up' : 'down');
+    const { way, strength } = tint(slope);
+    const shade = strength ? `${way} ${strength}` : '';
+    if (shade !== this.shade) {
+      this.shade = shade;
+      const { dataset, style } = this.out.gradePart;
+      dataset.way = way;
+      style.setProperty('--steep', strength.toFixed(2));
+    }
     const { brakes } = train;
     this.set('effort', train.electricBrake > 500
       ? `${Math.round(train.electricBrake / 1000)} kN braking`

@@ -19,7 +19,7 @@ Numbers are from one strong computer (Apple M5 Max, headless Chrome, 1440 × 800
 - `await sim.measure()` and `await sim.reload()` are described in `CLAUDE.md`. After a reload `sim.renderer.info.memory` must be the same.
 - JavaScript times do not show what the card does. Read a pixel back (`readPixels`) to wait for it.
 - Nothing in the repository compares two versions within one page yet, or counts bytes on the card (#169). Without such a tool calculate, and say what should be measured.
-- One browser at a time, muted, at low priority, and never while somebody plays on the same computer.
+- One browser at a time, muted, at low priority, and never while somebody plays on the same computer. A `camera` may run beside a game of `npm run play` that stands still, and then loads 0.2 to 0.5 s slower: a plan that measures says `"alone": true`. Plans that call `sim.measure`, `sim.reload` or a clock are taken for that by themselves.
 - Download sizes come from the published site: the dev server neither compresses nor bundles, and keeps nothing in the browser.
 
 ## The parts

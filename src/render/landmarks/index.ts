@@ -3,6 +3,7 @@ import type { Building, Deck, SquareFile, Tunnel } from '../../route-file';
 import type { Simulation } from '../../sim/simulation';
 import type { Making, Stretch } from '../geometry';
 import type { WorldData } from '../load';
+import type { Parked } from '../parked';
 import type { Sight } from '../sight';
 import { TREE_FIELDS, type Square } from '../world-file';
 
@@ -39,6 +40,8 @@ export interface Landmark {
   poles?: [number, number][];
   /** What stands in the way of a camera, as a square of the world says it: walls and other buildings that differ from the map, and a roof over the line as a deck, to go under with the train (`roof` if it is a building, which is not passed over from high up). What is slim and stands close beside a track, such as columns and girders, goes in `close`: camera 1 then takes the other side of the train */
   sight?: Parameters<Sight['add']>[0];
+  /** Tracks beside its platforms where trains stand that take no part in the trip, a few of them each time (`src/render/parked.ts`) */
+  parked?: Parked;
   /** Called in every frame, for things that move. Says when one of them looks different: while the trip is paused, nothing is drawn otherwise. Must cost next to nothing while the camera is far away. `sim` is the trip being driven, if any. */
   update?: (eye: THREE.Vector3, sim?: Simulation) => boolean | void;
 }

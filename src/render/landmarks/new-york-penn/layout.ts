@@ -49,6 +49,9 @@ export interface Board { index: number; u: number; v: number; half: number; foot
 /** How tall it is where the platform is wide enough, m */
 const BOARD = 0.56;
 
+/** A track no further than this from the edge of a platform belongs to it, m */
+const BESIDE = 2.6;
+
 /** Room kept between what stands on a platform and its edge, for people to pass, m */
 const PASS = 0.85;
 
@@ -98,6 +101,23 @@ export class Layout {
   static middle(p: Platform, u: number): [number, number] | null {
     const s = span(p.outline, u);
     return s ? [(s[0] + s[1]) / 2, s[1] - s[0]] : null;
+  }
+
+  /**
+   * Where a train can stand at one side of a platform: the longest stretch with a track right beside it, from and to along
+   * the station. None for a side without one.
+   */
+  beside(p: Platform, side: 0 | 1): { from: [number, number]; to: [number, number] } | null {
+    const [start, end] = extent(p.outline);
+    let [best, run]: [number, number][][] = [[], []];
+    for (let u = Math.ceil(start); u <= end; u += 1) {
+      const s = span(p.outline, u);
+      const v = s && this.site.across(u).find((o) => { const off = side ? o - s[1] : s[0] - o; return off > 1.4 && off < BESIDE; });
+      if (v) run.push([u, v]);
+      if (run.length > best.length) best = run;
+      if (!v) run = [];
+    }
+    return best.length > 1 ? { from: best[0], to: best.at(-1)! } : null;
   }
 
   private fits(p: Platform, u: number, along: number, across: number): number | null {

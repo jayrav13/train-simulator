@@ -9,6 +9,7 @@ import { toScene } from './render/geometry';
 import { installHaze } from './render/haze';
 import { Base, loadRouteFile, loadWorld } from './render/load';
 import { loadModels, type TrainModels } from './render/models';
+import type { ParkedView } from './render/parked';
 import { Picture } from './render/picture';
 import { Tracks } from './render/signal-place';
 import { SignalsView } from './render/signals-view';
@@ -163,6 +164,7 @@ async function main() {
       rail = run.sim.train.rail;
       scene.remove(run.group);
       run.marker.dispose();
+      for (const p of run.parked) p.dispose();
       run = keyboard.train = null;
     }
     place?.world.dispose();
@@ -200,7 +202,7 @@ async function main() {
     const { region, route, trip } = prepare(file, choice);
     const sim = new Simulation(route, trip);
     const { x, y, z } = route.position(sim.train.front);
-    return { region, route, sim, from: toScene(x, y, z) };
+    return { region, route, trip, sim, from: toScene(x, y, z) };
   };
 
   /** Everything that belongs to one trip. */
@@ -209,7 +211,7 @@ async function main() {
     history.replaceState(null, '', writeAddress(choice, auto));
     chooser.driving(choice);
     const { file, world, supports, covers, tracks, buried } = await enter(regionOf(choice.region), choice);
-    const { region, route, sim, from } = startOf(file, choice);
+    const { region, route, trip, sim, from } = startOf(file, choice);
     if (loading.open || !world.ready(from)) {
       if (!loading.open) wait(region);
       await world.settle(from, (share) => loading.step('Building the world', 0.5 + share * 0.4));
@@ -218,14 +220,18 @@ async function main() {
     const leader = sim.traffic ? new TrainView(sim.traffic, models!) : null;
     const signals = new SignalsView(route, tracks, sim.signals, buried);
     const marker = new StopMarker(route);
-    const group = new THREE.Group().add(view.group, signals.group);
+    const parked = world.park(trip, models!);
+    const group = new THREE.Group().add(view.group, signals.group, ...parked.map((p) => p.group));
     if (leader) group.add(leader.group);
     soak(group);
+    // Made here, or the first look at them on the way in would wait for it.
+    for (const p of parked) void picture.compile(p.group, scene, camera);
     // Not part of the world, so it does not get wet.
     group.add(marker.group);
     if (run) {
       scene.remove(run.group);
       run.marker.dispose();
+      for (const p of run.parked) p.dispose();
       rail = run.sim.train.rail;
     }
     sim.train.rail = rail;
@@ -240,7 +246,7 @@ async function main() {
     if (auto) sim.autopilot = new Driver(sim.train, sim.next);
     // A new trip starts at normal speed.
     clock = new Clock(() => sim.step());
-    run = { sim, view, leader, signals, marker, group, choice, cues: new Cues(sim), listener: new Listener(sim, covers.map(({ at, half }) => {
+    run = { sim, view, leader, signals, marker, parked, group, choice, cues: new Cues(sim), listener: new Listener(sim, covers.map(({ at, half }) => {
       const [s] = route.locate([at]);
       return [s - half, s + half];
     })), reported: false, saved: null, turned: false };
@@ -261,7 +267,7 @@ async function main() {
     begin(choice);
   };
   type Run = {
-    sim: Simulation; view: TrainView; leader: TrainView | null; signals: SignalsView; marker: StopMarker; group: THREE.Group;
+    sim: Simulation; view: TrainView; leader: TrainView | null; signals: SignalsView; marker: StopMarker; parked: ParkedView[]; group: THREE.Group;
     choice: Journey; cues: Cues; listener: Listener;
     /** Whether the score has been shown and saved */
     reported: boolean;
@@ -574,9 +580,10 @@ async function main() {
     cameras.cab = cab.ready;
     cameras.paused = !running;
     cameras.update(train, view, clock.owed, clock.rate);
-    const { marker, cues, listener } = run;
+    const { marker, parked, cues, listener } = run;
     const { world } = place;
     attempt('stop marker', () => marker.update(sim, camera.position));
+    for (const p of parked) p.update(camera.position);
     attempt('sky', () => sky.update(train.rail, camera.position, train.time, world.depth(camera.position)));
     const horn = running && keyboard.holding('KeyF');
     attempt('cab', () => { if (cab.update(cameras.mode === 'front' ? view.loco : null, sim, { horn, bell: listener.bell }, sky.outside, real)) still.wake(); });

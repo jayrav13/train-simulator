@@ -4,7 +4,7 @@ import type { WorldData } from '../../load';
 import type { Close } from '../../sight';
 import { house, SOLID } from './house';
 import { lookOf, type Look } from './look';
-import { HOUSE, LAMPS, REPLACED, ROOF, TOP, WIRES } from './plan';
+import { HOUSE, LAMPS, PLATFORM, REPLACED, ROOF, TOP, WIRES } from './plan';
 import { boards, columns, furniture, head, lamps, platforms, roofs } from './platforms';
 import { wireMaterial } from '../../wires';
 import { Site } from './site';
@@ -56,6 +56,11 @@ export function make({ file, line }: WorldData): Landmark {
       part(2000, -120, (s, l) => wires(s, l, line, wire), tower, tram),
       part(1500, -30, head, furniture),
     ],
+    // Our own trains use 5 and 6. From a little inside the platform to where the locomotive's coupler is clear of the buffer.
+    parked: {
+      stands: site.tracks.flatMap((t, i) => (t.main ? [] : [{ track: `${i + 1}`, platform: i >> 1, from: site.flat(PLATFORM.from + 3, site.across(i + 1, PLATFORM.from + 3)), to: site.flat(t.end - 2, site.across(i + 1, t.end - 2)) }])),
+      trains: [3, 5], coaches: [4, 5], ends: true, below: false,
+    },
     roofs: hung(site, { file, line }),
     resize: (height) => { wire.uniforms.height.value = height; },
     sight: {

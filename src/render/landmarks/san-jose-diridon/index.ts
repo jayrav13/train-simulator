@@ -6,7 +6,7 @@ import { wireMaterial } from '../../wires';
 import { depot, huts, tank } from './depot';
 import { cuts, platforms, railing } from './ground';
 import { lookOf, type Look } from './look';
-import { DEPOT, HUTS, LAMP, LAMPS, NAMES, POLE, POLES, ROOF, ROOFS, SHELTERS, TANK, TOP, WAY, WAYS, type Span } from './plan';
+import { DEPOT, HUTS, LAMP, LAMPS, NAMES, PLATFORMS, POLE, POLES, ROOF, ROOFS, SHELTERS, TANK, TOP, WAY, WAYS, type Span } from './plan';
 import { columns, sheds } from './sheds';
 import { Site } from './site';
 import { furniture } from './things';
@@ -51,6 +51,13 @@ export function make({ file, line }: WorldData): Landmark {
       part(2000, [-40, 60], (s, l) => wires(s, l, line, wire)),
       part(1500, [-20, 50], furniture, railing),
     ],
+    // Our own trains use 2 and 3. Platform 1 bends with its track 1 towards theirs, and on 4, right beside 3, a train would hide the signals beyond the bends.
+    parked: {
+      stands: PLATFORMS.flatMap(({ u: [from, to], tracks }, platform) => tracks.filter((n) => n > 4).map((n) => ({
+        track: `${n}`, platform, from: site.flat(from + 3, site.across(n, from + 3)), to: site.flat(to - 3, site.across(n, to - 3)),
+      }))),
+      trains: [2, 4], coaches: [4, 6], ends: false, below: false,
+    },
     roofs: hung(site, line),
     poles: POLES.map((p) => site.flat(p.u, pole(site, p))),
     resize: (height) => { wire.uniforms.height.value = height; },

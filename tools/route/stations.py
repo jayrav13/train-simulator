@@ -249,8 +249,8 @@ def parted(p, sections, up):
     free = LineString([(0, 0), (line.length, 0)]).difference(unary_union([box(a, -1, b, 1) for a, b in taken]))
     out = []
     for g in getattr(free, "geoms", [free]):
-        if g.length < 3:
-            continue
+        if g.length < min(8, 0.6 * line.length):
+            continue  # a scrap of a roof beside a building or a stair
         a, b = (c[0] for c in (g.coords[0], g.coords[-1]))
         rows = np.array([np.concatenate(s) for s in sections])
         out.append([(row[:2], row[2:]) for v in [a, *at[(at > a + 0.5) & (at < b - 0.5)], b] for row in [np.array([np.interp(v, at, rows[:, k]) for k in range(4)])]])
@@ -554,7 +554,7 @@ def furniture(p):
         at = at + d * off - left(d) * side * max(size[1] / 2 - 0.25, 0)
         shape = rectangle(*at, float(np.arctan2(*d[::-1])), *size)
         if not p.shape.contains(shape) or p.rails.distance(shape) < RAIL_CLEAR + 0.4 or not p.free(shape, keep) or (kind == "lamps" and np.isfinite(under(p, shape))) \
-                or (kind != "lamps" and wide < 3.2):
+                or wide < {"lamps": 0, "machines": 3.2}.get(kind, 2.6):
             return None
         # What has a front or an arm turns it to the track.
         angle = float(np.arctan2(*(d * (side or 1))[::-1]))

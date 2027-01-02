@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { REGIONS } from '../src/regions';
+import { surface } from '../src/render/streets';
 import { readRegion } from './world';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -14,9 +15,9 @@ describe.each(REGIONS)('stations of $name', ({ id }) => {
     const near = tracks.filter(([u, v]) => Math.abs(u - x) < 9 && Math.abs(v - y) < 9);
     return Math.min(...near.map(([u, v]) => Math.hypot(u - x, v - y)), 9);
   };
-  it('shelters, lamps, benches and stairs keep clear of every track', () => {
+  it('shelters, lamps, furniture and stairs keep clear of every track', () => {
     for (const p of platforms) {
-      for (const [x, y] of [...(p.lamps ?? []), ...(p.benches ?? []), ...(p.shelters ?? [])]) expect(clear(x, y), p.name).toBeGreaterThan(1.7);
+      for (const [x, y] of [...(p.lamps ?? []), ...(p.benches ?? []), ...(p.bins ?? []), ...(p.machines ?? []), ...(p.shelters ?? [])]) expect(clear(x, y), p.name).toBeGreaterThan(1.7);
       for (const f of p.flights ?? []) for (const [x, y] of f.p) expect(clear(x, y), `${p.name} stairs`).toBeGreaterThan(1.7);
       for (const r of p.rails ?? []) for (const [x, y] of r) expect(clear(x, y), `${p.name} railing`).toBeGreaterThan(1.7);
     }
@@ -33,6 +34,73 @@ describe.each(REGIONS)('stations of $name', ({ id }) => {
     const [dx, dy, c, s] = [px - x, py - y, Math.cos(angle), Math.sin(angle)];
     return Math.abs(dx * c + dy * s) < long / 2 - deep && Math.abs(dy * c - dx * s) < wide / 2 - deep;
   };
+
+  const inside = (x: number, y: number, p: readonly (readonly number[])[]) => p.reduce((odd, [x0, y0], i) => {
+    const [x1, y1] = p[(i + 1) % p.length];
+    return y0 > y !== y1 > y && x < x0 + ((y - y0) / (y1 - y0)) * (x1 - x0) ? !odd : odd;
+  }, false);
+  /** The square that a place lies in, and that place in it */
+  const size = file.world.square;
+  const placeIn = (x: number, y: number) => {
+    const k = [Math.floor(x / size), Math.floor(y / size)];
+    return { i: file.world.squares.findIndex(([kx, ky]) => kx === k[0] && ky === k[1]), at: [x - k[0] * size, y - k[1] * size] as const };
+  };
+  const heights = new Map<number, ReturnType<typeof surface>>();
+  const ground = (x: number, y: number) => {
+    const { i, at } = placeIn(x, y);
+    if (i < 0) return null;
+    if (!heights.has(i)) heights.set(i, surface(squares[i], [file.world.squares[i][0], file.world.squares[i][1]], file));
+    return heights.get(i)!(...at);
+  };
+
+  it('no building stands in the way along a platform', () => {
+    const buildings = squares.flatMap((s) => s.buildings).filter((b) => b.kind !== 'roof');
+    for (const p of platforms) {
+      const floor = Math.max(...p.top.flat().map((q) => q[2])) + high;
+      const near = buildings.filter((b) => b.z < floor + 2 && b.top > floor + 0.5);
+      // Where the strip along the edge lies
+      for (const piece of p.strip) {
+        const [x, y] = [0, 1].map((k) => piece.reduce((sum, q) => sum + q[k], 0) / piece.length);
+        if (buried(x, y)) continue;
+        for (const b of near) expect(inside(x, y, b.p), `${p.name}: a ${b.kind} at ${x.toFixed()}, ${y.toFixed()}`).toBe(false);
+      }
+    }
+  });
+
+  it('masts beside a platform stand on something', () => {
+    const without = new Set(line.hung.map(([s]) => s));
+    const blocks = squares.flatMap((s) => s.blocks);
+    for (const [s, x, y, dx, dy, z, ...poles] of line.supports) {
+      if (without.has(s)) continue;
+      for (const o of poles.slice(0, 2)) {
+        const [px, py] = [x - dy * o, y + dx * o];
+        if (buried(px, py) || !platforms.some((p) => p.p.some(([u, v]) => Math.hypot(u - px, v - py) < 12))) continue;
+        const land = ground(px, py);
+        // Foundations end 1.7 m below the rails.
+        if (land === null || land > z - 2.2) continue;
+        const held = blocks.some(([u, v, angle, along, across]) => within([px, py], u, v, angle, along, across, -0.1))
+          || squares.some((q) => q.decks.some((d) => d.kind === 'rail' && d.sections.some(([lx, ly, rx, ry]) => Math.hypot((lx + rx) / 2 - px, (ly + ry) / 2 - py) < 12)));
+        expect(held, `a mast at ${px.toFixed()}, ${py.toFixed()}, ${(z - land).toFixed(1)} m above the land`).toBe(true);
+      }
+    }
+  });
+
+  it('no parking bay beside a platform hangs over a ditch', () => {
+    const edges = platforms.flatMap((p) => p.p);
+    file.world.squares.forEach(([kx, ky], i) => {
+      for (const row of squares[i].rows) {
+        const [x0, y0, x1, y1] = row.map((v) => v / 10);
+        const long = Math.hypot(x1 - x0, y1 - y0);
+        const [ux, uy] = [(x1 - x0) / long, (y1 - y0) / long];
+        for (let at = 1.35; at < long; at += 2.7) {
+          const [x, y] = [kx * size + x0 + ux * at, ky * size + y0 + uy * at];
+          if (!edges.some(([u, v]) => Math.abs(u - x) < 25 && Math.abs(v - y) < 25)) continue;
+          const z = [-2.5, 0, 2.5].map((c) => ground(x + uy * c, y - ux * c));
+          for (const [a, b] of [[z[0], z[1]], [z[1], z[2]]]) if (a !== null && b !== null) expect(Math.abs(a - b), `a bay at ${x.toFixed()}, ${y.toFixed()}`).toBeLessThan(0.75);
+        }
+      }
+    });
+  });
 
   it('no railing stands in a shelter or behind the top of a stair', () => {
     for (const p of platforms) {
@@ -87,10 +155,6 @@ describe.each(REGIONS)('stations of $name', ({ id }) => {
   });
 
   it('no bridge lies on a platform', () => {
-    const inside = (x: number, y: number, p: [number, number][]) => p.reduce((odd, [x0, y0], i) => {
-      const [x1, y1] = p[(i + 1) % p.length];
-      return y0 > y !== y1 > y && x < x0 + ((y - y0) / (y1 - y0)) * (x1 - x0) ? !odd : odd;
-    }, false);
     for (const d of squares.flatMap((s) => s.decks)) {
       if (d.kind === 'rail') continue; // the line's own, which carries the platform
       for (const [lx, ly, rx, ry, z] of d.sections) {
